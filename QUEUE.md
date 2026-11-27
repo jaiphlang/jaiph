@@ -86,26 +86,6 @@ Messages (code stays `E_PARSE`, column points at the offending token, never colu
 - `docs/jaiph-skill.md` "common mistakes" section lists the same fixes; run `npm run build` so `src/runtime/embedded-assets.ts` matches it.
 - `npm test` and `bash e2e/test_all.sh` pass. CHANGELOG entry under Unreleased.
 
-## Use one failure-policy helper for exec steps in the workflow runtime #dev-ready
-
-Source: code audit 2026-11-15. No behaviour change.
-
-### Current behavior
-
-In `src/runtime/kernel/node-workflow-runtime.ts`, the catch / recover / retry handling around a step is written three times: for a call step (around lines 1253–1320), for an inline script step (1321–1384), and for the async variant (1220–1247). Each copy is about 65 lines. `runNamedDef` (around 694–716) stops the heartbeat without `try/finally`, unlike `runRoot`.
-
-### Required behavior
-
-- One function, for example `runWithFailurePolicy(step, scope, runOnce: (stdin?) => Promise<StepResult>)`, used by all three sites.
-- `runNamedDef` stops the heartbeat in `finally`.
-
-### Acceptance
-
-- Existing catch / recover / async tests pass unchanged.
-- New test: `runNamedDef` on a def that throws leaves no heartbeat timer running.
-- Before/after differential of journals over the e2e workflows that use `catch` and `recover` shows 0 diffs after normalisation.
-- `npm test`, `npm run lint`, `bash e2e/test_all.sh` pass; lint maximum for the file lowered.
-
 ## Launch host runs through one module #dev-ready
 
 Source: code audit 2026-11-15.
