@@ -18,13 +18,13 @@
  * helper signatures stable while still surfacing the full error set.
  */
 
-import { jaiphError } from "./errors";
+import { JaiphError, jaiphError, type DiagnosticCode } from "./errors";
 
 export interface JaiphDiagnostic {
   file: string;
   line: number;
   col: number;
-  code: string;
+  code: DiagnosticCode;
   message: string;
   fatal: boolean;
 }
@@ -41,18 +41,23 @@ export function isBailout(err: unknown): err is BailoutError {
   return err instanceof Error && (err as { __jaiphBailout?: unknown }).__jaiphBailout === true;
 }
 
-/** Parse `path:line:col CODE message` (the shape `jaiphError` produces). */
+/**
+ * Recover a diagnostic from a thrown `JaiphError` via its typed fields — no
+ * message parsing, so a file path or message shaped like `:1:2 X ` cannot be
+ * mis-split. Any non-`JaiphError` throw (including `BailoutError` and genuine
+ * bugs) returns null, keeping the old fallback where `capture()` re-throws it.
+ */
 export function diagnosticFromThrown(err: unknown, fatal = false): JaiphDiagnostic | null {
-  if (!(err instanceof Error)) return null;
-  if (isBailout(err)) return null;
-  const m = err.message.match(/^(.+):(\d+):(\d+) (\S+) ([\s\S]+)$/);
-  if (!m) return null;
+  if (!(err instanceof JaiphError)) return null;
+  // The message is `${file}:${line}:${col} ${code} ${message}`; strip the exact
+  // prefix the fields produced to recover the bare message without a regex.
+  const prefix = `${err.file}:${err.line}:${err.col} ${err.code} `;
   return {
-    file: m[1],
-    line: Number(m[2]),
-    col: Number(m[3]),
-    code: m[4],
-    message: m[5].trimEnd(),
+    file: err.file,
+    line: err.line,
+    col: err.col,
+    code: err.code,
+    message: err.message.startsWith(prefix) ? err.message.slice(prefix.length) : err.message,
     fatal,
   };
 }
@@ -69,7 +74,7 @@ export class Diagnostics {
    * unit via `BailoutError`. The nearest `capture()` boundary absorbs the
    * bailout so the next sibling unit still runs.
    */
-  error(file: string, line: number, col: number, code: string, message: string): never {
+  error(file: string, line: number, col: number, code: DiagnosticCode, message: string): never {
     this.errors.push({ file, line, col, code, message, fatal: false });
     throw new BailoutError();
   }
