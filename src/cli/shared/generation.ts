@@ -7,8 +7,8 @@ import {
   collectDiagnostics,
 } from "../../transpiler";
 import { resolveModuleMetadata, metadataToConfig } from "../../config";
-import { loadMergedHooks, isProjectHooksTrusted } from "../run/hooks";
-import { planUseEnvs } from "../run/use-envs";
+import { loadMergedHooks, isProjectHooksTrusted } from "./hooks";
+import { planUseEnvs } from "./use-envs";
 import { deriveTools } from "./mcp-tools";
 import type { GenerationState } from "./generation-state";
 

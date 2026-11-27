@@ -1,4 +1,4 @@
-import { basename, dirname, join } from "node:path";
+import { basename } from "node:path";
 import { errText } from "../../errors";
 import { writeFileSync } from "node:fs";
 import { loadModuleGraph, readModuleGraph } from "../../transpiler";
@@ -17,7 +17,6 @@ export const WORKFLOW_RUNNER_ARG = "__workflow-runner";
 interface RunnerArgs {
   metaFile: string;
   sourceFile: string;
-  builtScript: string;
   defName: string;
   runArgs: string[];
 }
@@ -25,29 +24,28 @@ interface RunnerArgs {
 function parseRunnerArgs(positional: string[]): RunnerArgs {
   const metaFile = positional[0] ?? "";
   const sourceFile = positional[1] ?? process.env.JAIPH_SOURCE_ABS ?? "";
-  const builtScript = positional[2] ?? "";
-  const defName = positional[3] ?? "main";
-  const runArgs = positional.slice(4);
+  const defName = positional[2] ?? "main";
+  const runArgs = positional.slice(3);
   if (!metaFile || !sourceFile) {
     throw new Error("node-workflow-runner requires meta file and source file");
   }
-  return { metaFile, sourceFile, builtScript, defName, runArgs };
+  return { metaFile, sourceFile, defName, runArgs };
 }
 
 /**
  * Run the workflow leader with the post-dispatch positional args
- * `[metaFile, sourceFile, builtScript, defName, ...runArgs]`.
+ * `[metaFile, sourceFile, defName, ...runArgs]`.
  *
  * Callable from `src/cli/index.ts` when the reserved `__workflow-runner` argv
  * arrives, so the bun-compiled binary self-spawns into the runner without
  * needing a separate `node-workflow-runner.js` script on disk.
+ *
+ * `JAIPH_SCRIPTS` is always set by the host launcher (`launchHostRun`), so the
+ * runner never has to derive the scripts dir from a built-script path.
  */
 export async function runWorkflowRunner(positional: string[]): Promise<number> {
-  const { metaFile, sourceFile, builtScript, defName, runArgs } = parseRunnerArgs(positional);
+  const { metaFile, sourceFile, defName, runArgs } = parseRunnerArgs(positional);
   process.env.JAIPH_SOURCE_FILE = basename(sourceFile);
-  if (!process.env.JAIPH_SCRIPTS && builtScript) {
-    process.env.JAIPH_SCRIPTS = join(dirname(builtScript), "scripts");
-  }
   const workspaceRoot = process.env.JAIPH_WORKSPACE || undefined;
   const graphFile = process.env.JAIPH_MODULE_GRAPH_FILE;
   const moduleGraph = graphFile ? readModuleGraph(graphFile) : loadModuleGraph(sourceFile, workspaceRoot);

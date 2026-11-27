@@ -1,4 +1,6 @@
-import { parseStepEvent, parseLogEvent } from "./events";
+import type { ChildProcess } from "node:child_process";
+import { parseStepEvent, parseLogEvent } from "../shared/events";
+import { createLineSplitter, type LineSplitter } from "../shared/line-splitter";
 import {
   colorize,
   formatStartLine,
@@ -249,4 +251,46 @@ export function registerTTYSubscriber(emitter: RunEmitter, ctx: TTYContext): voi
       process.stderr.write(`${data.line}\n`);
     }
   });
+}
+
+/**
+ * Wire the piped runner child's streams for the interactive progress tree:
+ * stdout rendered plainly (around the TTY bottom line), stderr fed through the
+ * one capped line splitter to `onLine` (the event parser). Returns the splitter
+ * so the caller can flush the trailing partial line once the child exits.
+ */
+export function wireStreams(
+  child: ChildProcess,
+  onLine: (line: string) => void,
+  ctx: TTYContext,
+): LineSplitter {
+  child.stdout?.setEncoding("utf8");
+  child.stderr?.setEncoding("utf8");
+
+  child.stdout?.on("data", (chunk: string) => {
+    writePlainStdout(chunk, ctx);
+  });
+
+  const splitter = createLineSplitter(onLine);
+  child.stderr?.on("data", (chunk: string) => splitter.push(chunk));
+  return splitter;
+}
+
+function clearTTYBottomLine(ctx: TTYContext): void {
+  if (ctx.isTTY && ctx.runningInterval !== undefined) {
+    process.stdout.write("\r[K[1A\r[K");
+  }
+}
+
+function redrawTTYBottomLine(ctx: TTYContext): void {
+  if (ctx.isTTY && ctx.runningInterval !== undefined) {
+    const elapsedSec = (Date.now() - ctx.startedAt) / 1000;
+    process.stdout.write(formatRunningBottomLine("main", elapsedSec));
+  }
+}
+
+function writePlainStdout(chunk: string, ctx: TTYContext): void {
+  clearTTYBottomLine(ctx);
+  process.stdout.write(chunk);
+  redrawTTYBottomLine(ctx);
 }

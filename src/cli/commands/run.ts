@@ -17,7 +17,7 @@ import {
   loadModuleGraph,
   writeModuleGraph,
 } from "../../transpiler";
-import { canUseAnsi, generateChainKey, writeChainKey } from "../../runtime";
+import { canUseAnsi } from "../../runtime";
 import { resolveModuleMetadata, metadataToConfig } from "../../config";
 import { buildStepDisplayParamPairs, formatNamedParamsForDisplay } from "../shared/format-params.js";
 import {
@@ -28,9 +28,10 @@ import {
   failedStepArtifactPaths,
   formatRunTimeoutMessage,
 } from "../shared/errors";
-import { readMetaFields, readReturnValue } from "../shared/run-meta";
+import { readReturnValue } from "../shared/run-meta";
 import { detectWorkspaceRoot } from "../shared/paths";
 import { hasHelpFlag, parseArgs, resolveEnvPairs } from "../shared/usage";
+import { launchHostRun } from "../shared/host-run";
 import type { jaiphModule } from "../../types";
 
 const RUN_USAGE =
@@ -47,21 +48,14 @@ const RUN_USAGE =
   "  jaiph run ./flows/review.jh \"review this diff\"\n" +
   "  jaiph run --workspace ./app ./flows/fix.jh\n";
 import {
-  spawnRunProcess,
-  setupRunSignalHandlers,
-  waitForRunExit,
-  armRunTimeout,
-  parseRunTimeoutSeconds,
-} from "../run/lifecycle";
-import {
   styleKeywordLabel,
   formatElapsedDuration,
   formatRunningBottomLine,
 } from "../run/progress";
 import { loadMergedHooks, registerHooksSubscriber, isProjectHooksTrusted } from "../run/hooks";
-import { resolveRuntimeEnv, applyEnvGrant, applyChainKeyFile } from "../run/env";
-import { preflightAgentCredentials } from "../run/preflight-credentials";
-import { planUseEnvs } from "../run/use-envs";
+import { resolveRuntimeEnv } from "../shared/env";
+import { preflightAgentCredentials } from "../shared/preflight-credentials";
+import { planUseEnvs } from "../shared/use-envs";
 import { colorize, formatJaiphRunningBannerLines } from "../run/display";
 import { createRunEmitter } from "../run/emitter";
 import { exportRunTelemetry } from "../telemetry/otlp";
@@ -72,6 +66,7 @@ import {
   registerTTYSubscriber,
   tickNonTTYHeartbeat,
   nonTTYHeartbeatTickMs,
+  wireStreams,
   type TTYContext,
 } from "../run/stderr-handler";
 
@@ -134,32 +129,21 @@ export async function runWorkflow(rest: string[]): Promise<number> {
 
   const outDir = target ? resolve(target) : mkdtempSync(join(tmpdir(), "jaiph-run-"));
   const shouldCleanup = !target;
-  let grantFile: string | undefined;
-  let chainKeyFile: string | undefined;
   try {
     const colorEnabled = canUseAnsi();
     const isTTY = !!process.stdout.isTTY;
     const startedAt = Date.now();
-
-    const runtimeEnv = resolveRuntimeEnv(effectiveConfig, workspaceRoot, inputAbs);
-    runtimeEnv.JAIPH_SOURCE_ABS = inputAbs;
     const runId = randomUUID();
-    runtimeEnv.JAIPH_RUN_ID = runId;
-    // Per-run audit-chain key: generated host-side, handed to the trusted runner
-    // out of band (a private tmpdir file, never on the leader's exec-time env),
-    // and persisted beside the journal after the run so read/export boundaries
-    // can verify it. `applyChainKeyFile` puts only the file path on the runner
-    // env; the key itself never rides on any process environment.
-    const chainKey = generateChainKey();
-    chainKeyFile = applyChainKeyFile(runtimeEnv, chainKey);
-    // `--env` is the grant. Its VALUES stay off the runner process env: the
-    // names go on `JAIPH_ENV_GRANT`, the values into an off-process grant file
-    // the detached leader reads. Set unconditionally so a stale grant never leaks.
-    grantFile = applyEnvGrant(runtimeEnv, extraEnv).grantFile;
+
+    // Preflight inspects the resolved runner env (backend + granted credentials)
+    // before launch. `launchHostRun` rebuilds the same env from `effectiveConfig`;
+    // this cheap pure call plus the `--env` merge reproduces the keys the preflight
+    // reads, so the gate matches what the runner would see.
+    const preflightEnv = { ...resolveRuntimeEnv(effectiveConfig, workspaceRoot, inputAbs), ...extraEnv };
     const credPreflight = preflightAgentCredentials({
       mod,
       inputAbs,
-      runtimeEnv,
+      runtimeEnv: preflightEnv,
     });
     if (reportPreflight(credPreflight.warnings, credPreflight.errors)) return 1;
     const usePlan = planUseEnvs(graph, new Set(Object.keys(extraEnv)));
@@ -168,11 +152,8 @@ export async function runWorkflow(rest: string[]): Promise<number> {
     process.stdout.write(formatJaiphRunningBannerLines(basename(inputAbs)));
 
     const { scriptsDir } = buildScriptsFromGraph(graph, outDir);
-    runtimeEnv.JAIPH_SCRIPTS = scriptsDir;
     const graphFile = join(outDir, ".jaiph-module-graph.json");
     writeModuleGraph(graphFile, graph);
-    runtimeEnv.JAIPH_MODULE_GRAPH_FILE = graphFile;
-    const metaFile = join(outDir, `.jaiph-run-meta-${Date.now()}-${process.pid}.txt`);
 
     const emitter = createRunEmitter();
     const runState = createRunState();
@@ -199,17 +180,28 @@ export async function runWorkflow(rest: string[]): Promise<number> {
       workspace: workspaceRoot,
     });
 
-    const execResult = spawnHostRun(runtimeEnv, outDir, workspaceRoot, metaFile, "main", runArgs);
-
-    const signalHandlers = setupRunSignalHandlers(execResult, {
-      forceKillAfterMs: 1500,
-    });
-    const hostRunTimeoutSec = parseRunTimeoutSeconds(runtimeEnv);
-    const runTimeout = armRunTimeout(execResult, hostRunTimeoutSec, {
-      onTimeout: () => {
-        runState.capturedStderr += `${formatRunTimeoutMessage(hostRunTimeoutSec)}\n`;
+    // The single host launcher owns runner env, the audit-chain key, the `--env`
+    // grant file, the meta file, the wall-clock timeout, SIGINT/SIGTERM handling
+    // (opted in here), and cleanup of the off-process files. This path adds the
+    // progress UI (stream wiring, TTY heartbeat) on top of the piped child.
+    const hostRun = launchHostRun({
+      inputAbs,
+      workspaceRoot,
+      outDir,
+      scriptsDir,
+      graphFile,
+      def: "main",
+      args: runArgs,
+      extraEnv,
+      effectiveConfig,
+      stdio: "pipe",
+      runId,
+      manageSignals: true,
+      onTimeout: (timeoutSec) => {
+        runState.capturedStderr += `${formatRunTimeoutMessage(timeoutSec)}\n`;
       },
     });
+
     if (isTTY) {
       ttyCtx.runningInterval = setInterval(() => {
         const elapsedSec = (Date.now() - startedAt) / 1000;
@@ -223,13 +215,10 @@ export async function runWorkflow(rest: string[]): Promise<number> {
     }
 
     const onLine = createStderrParser(emitter);
-    const buf: StreamBuffers = { stdout: "", stderr: "" };
+    const splitter = wireStreams(hostRun.child, onLine, ttyCtx);
+    const childExit = await hostRun.done;
+    splitter.flush();
 
-    wireStreams(execResult, onLine, buf, ttyCtx);
-    const childExit = await waitForRunExit(execResult, () => signalHandlers.remove());
-    drainBuffers(onLine, buf, ttyCtx);
-
-    runTimeout.cancel();
     if (childExit.signal && runState.capturedStderr.trim().length === 0) {
       runState.capturedStderr = `Process terminated by signal ${childExit.signal}`;
     }
@@ -245,15 +234,10 @@ export async function runWorkflow(rest: string[]): Promise<number> {
     }
 
     return await reportResult(
-      runState.capturedStderr, childExit.status, childExit.signal, startedAt, runtimeEnv,
-      emitter, runState.journalRunId, inputAbs, workspaceRoot, metaFile,
-      chainKey,
+      runState.capturedStderr, childExit.status, childExit.signal, startedAt, hostRun.runtimeEnv,
+      emitter, runState.journalRunId, inputAbs, workspaceRoot, childExit.runDir, childExit.summaryFile,
     );
   } finally {
-    // The leader removes the grant / chain-key files on read; clean up here too
-    // in case the spawn never reached it (each lives in a tmpdir dir of its own).
-    if (grantFile) rmSync(dirname(grantFile), { recursive: true, force: true });
-    if (chainKeyFile) rmSync(dirname(chainKeyFile), { recursive: true, force: true });
     if (shouldCleanup) {
       rmSync(outDir, { recursive: true, force: true });
     }
@@ -280,46 +264,35 @@ async function runWorkflowRaw(
   const effectiveConfig = metadataToConfig(resolvedModuleMetadata);
   const outDir = target ? resolve(target) : mkdtempSync(join(tmpdir(), "jaiph-run-"));
   const shouldCleanup = !target;
-  let grantFile: string | undefined;
-  let chainKeyFile: string | undefined;
   try {
-    const runtimeEnv = resolveRuntimeEnv(effectiveConfig, workspaceRoot, inputAbs);
-    runtimeEnv.JAIPH_SOURCE_ABS = inputAbs;
-    // Fresh per-run key handed off out of band (never on the leader env), same
-    // as the interactive path. `resolveRuntimeEnv` already strips any inherited
-    // chain-key value, so each run keys its own journal.
-    const chainKey = generateChainKey();
-    chainKeyFile = applyChainKeyFile(runtimeEnv, chainKey);
-    // Same `--env` grant hand-off as the interactive path: values stay off the
-    // runner env (off-process grant file), only the names go on JAIPH_ENV_GRANT.
-    // Raw mode skips the graph-wide `use` pre-flight (it loads no graph
-    // host-side); an ungranted `use` key is simply absent in the script spawn.
-    grantFile = applyEnvGrant(runtimeEnv, extraEnv).grantFile;
+    // Same single host launcher as the interactive path, with inherited stdio so
+    // `__JAIPH_EVENT__` lines flow to the caller. Raw mode now gets a run id
+    // (`JAIPH_RUN_ID`) and always a fresh chain key, so its journal is keyed and
+    // verifiable like every other run. Raw mode loads the graph in the runner
+    // (no `graphFile`) and skips the graph-wide `use` pre-flight.
     const { scriptsDir } = buildScripts(inputAbs, outDir, workspaceRoot);
-    runtimeEnv.JAIPH_SCRIPTS = scriptsDir;
-    const metaFile = join(outDir, `.jaiph-run-meta-${Date.now()}-${process.pid}.txt`);
-
-    const dummyBuiltPath = join(outDir, "entry.sh");
-    const defSymbol = "main";
-    const execResult = spawnRunProcess(
-      [metaFile, dummyBuiltPath, defSymbol, ...runArgs],
-      { cwd: workspaceRoot, env: runtimeEnv, stdio: "inherit" },
-    );
-
-    const childExit = await waitForRunExit(execResult);
-    const rawRunDir = readRunDirFromMeta(metaFile);
-    if (rawRunDir) writeChainKey(rawRunDir, chainKey);
+    const hostRun = launchHostRun({
+      inputAbs,
+      workspaceRoot,
+      outDir,
+      scriptsDir,
+      def: "main",
+      args: runArgs,
+      extraEnv,
+      effectiveConfig,
+      stdio: "inherit",
+      runId: randomUUID(),
+    });
+    const childExit = await hostRun.done;
     await exportRunTelemetry({
-      runDir: rawRunDir,
-      def: defSymbol,
+      runDir: childExit.runDir,
+      def: "main",
       exitStatus: childExit.status,
       signal: childExit.signal,
       env: process.env,
     });
     return childExit.status;
   } finally {
-    if (grantFile) rmSync(dirname(grantFile), { recursive: true, force: true });
-    if (chainKeyFile) rmSync(dirname(chainKeyFile), { recursive: true, force: true });
     if (shouldCleanup) {
       rmSync(outDir, { recursive: true, force: true });
     }
@@ -350,11 +323,6 @@ function reportPreflight(warnings: string[], errors: string[]): boolean {
   return false;
 }
 
-/** Read `run_dir=` from a runner meta file; undefined when absent/unwritten. */
-function readRunDirFromMeta(metaFile: string): string | undefined {
-  return readMetaFields(metaFile, ["run_dir"]).run_dir;
-}
-
 function writeWorkflowRootLabel(
   mod: ReturnType<typeof parsejaiph>,
   runArgs: string[],
@@ -380,90 +348,6 @@ function writeWorkflowRootLabel(
   }
 }
 
-function spawnHostRun(
-  runtimeEnv: Record<string, string | undefined>,
-  outDir: string,
-  workspaceRoot: string,
-  metaFile: string,
-  defSymbol: string,
-  runArgs: string[],
-): ReturnType<typeof spawnRunProcess> {
-  const dummyBuiltPath = join(outDir, "entry.sh");
-  return spawnRunProcess([metaFile, dummyBuiltPath, defSymbol, ...runArgs], {
-    cwd: workspaceRoot,
-    env: runtimeEnv,
-  });
-}
-
-type StreamBuffers = { stdout: string; stderr: string };
-
-function wireStreams(
-  execResult: ReturnType<typeof spawnRunProcess>,
-  onLine: (line: string) => void,
-  buf: StreamBuffers,
-  ttyCtx: TTYContext,
-): void {
-  execResult.stdout?.setEncoding("utf8");
-  execResult.stderr?.setEncoding("utf8");
-
-  execResult.stdout?.on("data", (chunk: string) => {
-    writePlainStdout(chunk, ttyCtx);
-  });
-
-  execResult.stderr?.on("data", (chunk: string) => {
-    buf.stderr += chunk;
-    let idx = buf.stderr.indexOf("\n");
-    while (idx !== -1) {
-      const line = buf.stderr.slice(0, idx).replace(/\r$/, "");
-      buf.stderr = buf.stderr.slice(idx + 1);
-      onLine(line);
-      idx = buf.stderr.indexOf("\n");
-    }
-  });
-}
-
-function drainBuffers(
-  onLine: (line: string) => void,
-  buf: StreamBuffers,
-  ttyCtx: TTYContext,
-): void {
-  if (buf.stdout.length > 0) {
-    const remaining = buf.stdout.replace(/\r$/, "").split(/\r?\n/);
-    for (const line of remaining) {
-      if (line.length > 0) {
-        writePlainStdout(`${line}\n`, ttyCtx);
-      }
-    }
-    buf.stdout = "";
-  }
-  if (buf.stderr.length > 0) {
-    const remaining = buf.stderr.replace(/\r$/, "").split(/\r?\n/);
-    for (const line of remaining) {
-      if (line.length > 0) onLine(line);
-    }
-    buf.stderr = "";
-  }
-}
-
-function clearTTYBottomLine(ttyCtx: TTYContext): void {
-  if (ttyCtx.isTTY && ttyCtx.runningInterval !== undefined) {
-    process.stdout.write("\r\u001b[K\u001b[1A\r\u001b[K");
-  }
-}
-
-function redrawTTYBottomLine(ttyCtx: TTYContext): void {
-  if (ttyCtx.isTTY && ttyCtx.runningInterval !== undefined) {
-    const elapsedSec = (Date.now() - ttyCtx.startedAt) / 1000;
-    process.stdout.write(formatRunningBottomLine("main", elapsedSec));
-  }
-}
-
-function writePlainStdout(chunk: string, ttyCtx: TTYContext): void {
-  clearTTYBottomLine(ttyCtx);
-  process.stdout.write(chunk);
-  redrawTTYBottomLine(ttyCtx);
-}
-
 async function reportResult(
   capturedStderr: string,
   exitStatus: number,
@@ -474,15 +358,13 @@ async function reportResult(
   journalRunId: string,
   inputAbs: string,
   workspaceRoot: string,
-  metaFile: string,
-  chainKey?: string,
+  runDir: string | undefined,
+  summaryFile: string | undefined,
 ): Promise<number> {
   const elapsedMs = Date.now() - startedAt;
   const elapsedLabel = formatElapsedDuration(elapsedMs);
-  const metaFields = readMetaFields(metaFile, ["run_dir", "summary_file"]);
-  const runDir: string | undefined = metaFields.run_dir;
-  const summaryFile: string | undefined = metaFields.summary_file;
-  if (runDir && chainKey) writeChainKey(runDir, chainKey);
+  // The run dir / summary file come from the launcher (which also persisted the
+  // audit-chain key beside the journal).
   await exportRunTelemetry({ runDir, def: "main", exitStatus, signal, env: process.env });
   const runtimeDebugEnabled = runtimeEnv.JAIPH_DEBUG === "true";
   const runtimeErrorPrinted = hasFatalRuntimeStderr(capturedStderr, runtimeDebugEnabled);

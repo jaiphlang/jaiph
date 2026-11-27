@@ -65,7 +65,6 @@ The long-lived servers `jaiph serve` and `jaiph mcp` resolve the effective env o
 | `JAIPH_INSTALL_COMMAND` | host | string | — | — | Operator override for `jaiph use` (forks, offline bundles, local scripts); run as-is. When unset, `jaiph use` fetches `${JAIPH_SITE}/install`, verifies it against `${JAIPH_SITE}/install.sha256`, and only then executes it (a mismatch fails closed). |
 | `JAIPH_LIB` | host | path | — | — | Removed from the product. The CLI strips it from the launched env before each run. |
 | `JAIPH_MAX_STEPS` | runtime | int | `0` (disabled) | — | Optional max-step circuit breaker. When set to a positive integer, the runtime counts every executed (non-trivia) step across the whole run — loop iterations and nested/recursive calls included — and aborts the run with `E_MAX_STEPS` once the count exceeds the cap, stopping a runaway program. `0`, empty, or invalid disables it. |
-| `JAIPH_META_FILE` | internal | path | — | — | Absolute path to the run-metadata file. Set on the detached runner child; stripped from the parent env before launch. |
 | `JAIPH_MOCK_PROMPT_ARMS_JSON` | runtime | string (JSON) | — | — | Test-only — injects a mock-arm dispatch table for `prompt` steps. Set by `jaiph test`. |
 | `JAIPH_MOCK_RESPONSES_JSON` | runtime | string (JSON) | — | — | Test-only — supplies sequential mock prompt responses. Set by `jaiph test`. |
 | `JAIPH_MODULE_GRAPH_FILE` | internal | path | — | — | Absolute path to the serialized `ModuleGraph` JSON. Set by the CLI on the default (non-`--raw`) `jaiph run` path. |
@@ -83,7 +82,7 @@ The long-lived servers `jaiph serve` and `jaiph mcp` resolve the effective env o
 | `JAIPH_PROMPT_RETRY_DELAYS` | runtime | int-list (ms) | `15000,60000,600000,1800000,7200000` | — | Override the prompt retry delay schedule. Invalid entries abort the prompt. |
 | `JAIPH_REGISTRY` | host | path or URL | `https://jaiph.org/registry` | — | Source of the lib registry index used by `jaiph install <name>`. Disk paths (no scheme or `file://`) are read locally and trusted. A remote source must use `https://` or `ssh://` (an `http://` value is rejected) and is signature-verified against a detached `<source>.minisig` before use, so a missing or tampered index fails closed. |
 | `JAIPH_RUN_DIR` | internal | path | — | — | Absolute path to the active run directory. Set by the runtime inside the runner. |
-| `JAIPH_RUN_ID` | internal | string (UUID) | runner-generated | — | Stable run identifier. Set by the host CLI on the default (non-`--raw`) `jaiph run` path; otherwise the runner generates one at startup. |
+| `JAIPH_RUN_ID` | internal | string (UUID) | runner-generated | — | Stable run identifier. Set by the host CLI on every `jaiph run` path (including `--raw`) and on the `jaiph serve` / `jaiph mcp` call path. The runner generates one at startup only when the host does not set it, such as the in-process `jaiph test` path. |
 | `JAIPH_RUN_SUMMARY_FILE` | internal | path | `<run_dir>/run_summary.jsonl` | — | Absolute path the runtime writes durable summary events to. |
 | `JAIPH_RUN_TIMEOUT` | host | int (seconds) | `0` (disabled) | — | Parent-enforced wall-clock timeout for a run (`jaiph run`, and the host spawn used by `jaiph serve` / `jaiph mcp` calls). On expiry the run child's process group is terminated (SIGTERM → SIGKILL) without a manual Ctrl-C, and the failure footer shows `E_RUN_TIMEOUT`. `0`, empty, or invalid disables it. |
 | `JAIPH_RUNS_DIR` | host, runtime | path | `.jaiph/runs` under the workspace | `run.logs_dir` | Root directory for run logs. |
@@ -129,7 +128,7 @@ The host CLI checks these before spawning the runner when [credential pre-flight
 
 To define a variable on the run process, use the per-key `--env` flag on `jaiph run`, `jaiph serve`, or `jaiph mcp`. `--env KEY=VALUE` sets an exact value, and `--env KEY` forwards the host's current value.
 
-Jaiph rejects some names before it spawns anything. A bare `--env KEY` that is unset on the host aborts with `E_ENV_MISSING`. An invalid name gives `E_ENV_INVALID`. Runtime-managed keys the CLI owns (`JAIPH_WORKSPACE`, `JAIPH_RUNS_DIR`, `JAIPH_RUN_ID`, `JAIPH_SCRIPTS`, `JAIPH_MODULE_GRAPH_FILE`, `JAIPH_SOURCE_ABS`, `JAIPH_META_FILE`, `JAIPH_ENV_GRANT`, `JAIPH_ENV_GRANT_FILE`, `JAIPH_AGENT_TRUSTED_WORKSPACE`, `JAIPH_TRUST_PROJECT_HOOKS`, `JAIPH_CHAIN_KEY`, `JAIPH_RUN_SUMMARY_FILE`) are rejected with `E_ENV_RESERVED`. Values are never path-remapped. See [CLI — `jaiph run` flags](cli.md#jaiph-run).
+Jaiph rejects some names before it spawns anything. A bare `--env KEY` that is unset on the host aborts with `E_ENV_MISSING`. An invalid name gives `E_ENV_INVALID`. Runtime-managed keys the CLI owns (`JAIPH_WORKSPACE`, `JAIPH_RUNS_DIR`, `JAIPH_RUN_ID`, `JAIPH_SCRIPTS`, `JAIPH_MODULE_GRAPH_FILE`, `JAIPH_SOURCE_ABS`, `JAIPH_ENV_GRANT`, `JAIPH_ENV_GRANT_FILE`, `JAIPH_AGENT_TRUSTED_WORKSPACE`, `JAIPH_TRUST_PROJECT_HOOKS`, `JAIPH_CHAIN_KEY`, `JAIPH_RUN_SUMMARY_FILE`) are rejected with `E_ENV_RESERVED`. Values are never path-remapped. See [CLI — `jaiph run` flags](cli.md#jaiph-run).
 
 ## Script subprocess environment
 {: #script-env}

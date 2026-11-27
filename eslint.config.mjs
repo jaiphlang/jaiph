@@ -65,7 +65,7 @@ export default [
     files: ["src/cli/commands/run.ts"],
     rules: {
       "import/max-dependencies": ["error", { max: 24, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 484, skipBlankLines: true, skipComments: true }],
+      "max-lines": ["error", { max: 382, skipBlankLines: true, skipComments: true }],
     },
   },
   {

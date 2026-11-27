@@ -10,9 +10,9 @@ import { callDef } from "./workflow-call";
 /**
  * AC2: the parent-enforced wall-clock timeout (`JAIPH_RUN_TIMEOUT`) shared with
  * `jaiph run` host mode also bounds the host spawn behind `jaiph serve` /
- * `jaiph mcp` calls (`callDef` → `callDefHost`). A workflow that would
+ * `jaiph mcp` calls (`callDef` → `launchHostRun`). A workflow that would
  * otherwise run for 30s is terminated by the timeout, returning an error result
- * — this fails if the arming is removed from `callDefHost`.
+ * — this fails if the arming is removed from `launchHostRun`.
  */
 test("callDef (serve/mcp host path): a run exceeding JAIPH_RUN_TIMEOUT is terminated", async () => {
   const root = mkdtempSync(join(tmpdir(), "jaiph-call-timeout-ws-"));

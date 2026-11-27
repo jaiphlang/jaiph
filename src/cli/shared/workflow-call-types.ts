@@ -1,6 +1,6 @@
 import type { JaiphConfig } from "../../config";
 import type { jaiphModule } from "../../types";
-import type { MergedHookConfig } from "../run/hooks";
+import type { MergedHookConfig } from "./hooks";
 import type { OperatorLog } from "./server-log";
 
 // Shared type surface and output-cap primitives for the workflow-call executor.

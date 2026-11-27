@@ -197,7 +197,7 @@ export const spawnInOwnGroup = process.platform !== "win32";
 /**
  * Grace before the leader SIGKILLs a child group that ignored the forwarded
  * signal. Must stay below the CLI's own leader-group force-kill grace
- * (`forceKillAfterMs`, default 1500ms in `src/cli/run/lifecycle.ts`): the leader
+ * (`forceKillAfterMs`, default 1500ms in `src/cli/shared/lifecycle.ts`): the leader
  * must land its SIGKILL and re-raise before the CLI force-kills it, after which
  * it can no longer signal the detached groups. A group that drains earlier (the
  * common case — the child dies on the first signal) is detected by polling and

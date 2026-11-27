@@ -6,7 +6,7 @@ import { interpolateDefMetadata } from "../../config";
 // mapping. Two consumers drive off this table:
 //  - the runtime's `applyMetadataScope` (below), which merges a module/def's
 //    `config { }` into the scoped env the kernel launches steps with, and
-//  - the CLI's `resolveRuntimeEnv` (`src/cli/run/env.ts`, via the runtime's
+//  - the CLI's `resolveRuntimeEnv` (`src/cli/shared/env.ts`, via the runtime's
 //    public entry), which seeds the runner env from the effective config.
 // Keeping the mapping here means a new config key is added in one place.
 

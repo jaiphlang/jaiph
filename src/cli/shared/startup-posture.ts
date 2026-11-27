@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { resolveModuleMetadata } from "../../config";
-import { resolveRuntimeEnv } from "../run/env";
-import { preflightAgentCredentials } from "../run/preflight-credentials";
+import { resolveRuntimeEnv } from "./env";
+import { preflightAgentCredentials } from "./preflight-credentials";
 import type { GenerationState } from "./generation-state";
 
 /** Startup posture of a workflow server, resolved once and applied to every call. */

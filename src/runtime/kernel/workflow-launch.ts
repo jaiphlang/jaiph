@@ -15,29 +15,28 @@ function isBunCompiledStandalone(): boolean {
 
 /**
  * Build argv/env for executing a workflow via the Node runtime.
- * Positional args: [meta_file, built_script, workflow_symbol, ...run_args]
+ * Positional args: [meta_file, workflow_symbol, ...run_args]
  */
 export function buildRunModuleLaunch(
   positionalArgs: string[],
   env: NodeJS.ProcessEnv,
 ): { command: string; args: string[]; env: NodeJS.ProcessEnv } {
-  const [metaFile, builtScript, defSymbol, ...runArgs] = positionalArgs;
-  if (!metaFile || !builtScript) {
-    throw new Error("jaiph run launch requires meta_file and built_script");
+  const [metaFile, defSymbol, ...runArgs] = positionalArgs;
+  if (!metaFile) {
+    throw new Error("jaiph run launch requires meta_file");
   }
   const sourceAbs = env.JAIPH_SOURCE_ABS;
   if (!sourceAbs) {
     throw new Error("JAIPH_SOURCE_ABS is required for workflow launch");
   }
-  const runnerArgv = [WORKFLOW_RUNNER_ARG, metaFile, sourceAbs, builtScript, defSymbol || "main", ...runArgs];
-  const launchEnv = { ...env, JAIPH_META_FILE: metaFile };
+  const runnerArgv = [WORKFLOW_RUNNER_ARG, metaFile, sourceAbs, defSymbol || "main", ...runArgs];
   if (isBunCompiledStandalone()) {
-    return { command: process.execPath, args: runnerArgv, env: launchEnv };
+    return { command: process.execPath, args: runnerArgv, env };
   }
   return {
     command: process.execPath,
     args: [join(__dirname, "..", "..", "cli.js"), ...runnerArgv],
-    env: launchEnv,
+    env,
   };
 }
 

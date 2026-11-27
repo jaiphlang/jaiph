@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { buildRunTreeRows } from "../../src/cli";
 import { formatRunningBottomLine } from "../../src/cli/run/progress";
-import { parseStepEvent } from "../../src/cli/run/events";
+import { parseStepEvent } from "../../src/cli/shared/events";
 import { parsejaiph } from "../../src/parser";
 
 import "./helpers";

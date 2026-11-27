@@ -193,7 +193,7 @@ Backend-specific flags come from `agent.cursor_flags` / `agent.claude_flags` (or
 ### Credential pre-flight
 {: #credential-pre-flight}
 
-Before `jaiph run` spawns the runner, the host CLI runs a credential pre-flight (`src/cli/run/preflight-credentials.ts`). It collects the distinct backend(s) declared in the entry file's module-level `config` block and each def-level block, plus the effective default (`JAIPH_AGENT_BACKEND` env, or `cursor` when unset). Deeper per-import overrides resolved at runtime are not followed.
+Before `jaiph run` spawns the runner, the host CLI runs a credential pre-flight (`src/cli/shared/preflight-credentials.ts`). It collects the distinct backend(s) declared in the entry file's module-level `config` block and each def-level block, plus the effective default (`JAIPH_AGENT_BACKEND` env, or `cursor` when unset). Deeper per-import overrides resolved at runtime are not followed.
 
 | Backend | Required credential | Host behaviour |
 |---|---|---|

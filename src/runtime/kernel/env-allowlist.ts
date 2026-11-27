@@ -15,7 +15,7 @@ export type AgentBackend = "cursor" | "claude" | "codex";
  * of the `ANTHROPIC_*` / `CLAUDE_*` / `CURSOR_*` / `OPENAI_*` families stay
  * with the workflow process. Anything else reaches a script only through its
  * `use` clause plus the `--env` grant. Must stay in sync with the credential
- * pre-flight (`src/cli/run/preflight-credentials.ts`) and docs/env-vars.md.
+ * pre-flight (`src/cli/shared/preflight-credentials.ts`) and docs/env-vars.md.
  */
 export const BACKEND_CREDENTIAL_KEYS: Record<AgentBackend, readonly string[]> = {
   cursor: ["CURSOR_API_KEY"],

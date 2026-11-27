@@ -1029,3 +1029,33 @@ In `src/runtime/kernel/node-workflow-runtime.ts`, the catch / recover / retry ha
 - New test: `runNamedDef` on a def that throws leaves no heartbeat timer running.
 - Before/after differential of journals over the e2e workflows that use `catch` and `recover` shows 0 diffs after normalisation.
 - `npm test`, `npm run lint`, `bash e2e/test_all.sh` pass; lint maximum for the file lowered.
+
+## Launch host runs through one module
+
+Completed: 2026-11-27
+
+Source: code audit 2026-11-15.
+
+### Current behavior
+
+Preparing and spawning a workflow leader (runtime env, `JAIPH_SOURCE_ABS`, run id, chain key, grant file, scripts dir, meta file, spawn, `writeChainKey`, cleanup) is written three times: `src/cli/commands/run.ts` lines 132–172, `run.ts` lines 275–303 (raw mode), and `src/cli/shared/workflow-call.ts` with `workflow-call-exec.ts`. The copies have drifted:
+
+- raw mode uses `runtimeEnv[CHAIN_KEY_ENV] ?? generateChainKey()`; the other two always generate
+- raw mode never sets `JAIPH_RUN_ID`
+
+Leftovers from the bash runtime: `dummyBuiltPath = join(outDir, "entry.sh")` (`run.ts` near 294 and 382, `workflow-call-exec.ts` near 46) names a file that never exists and is used only for a `JAIPH_SCRIPTS` fallback in `node-workflow-runner.ts`; `JAIPH_META_FILE` is set in `workflow-launch.ts` and never read. The stderr line splitter is duplicated (`run.ts` 404–413, `workflow-call-exec.ts` 146–153; the latter caps output per completed line, so a stream with no newline grows without limit). `buf.stdout` in `run.ts` is never written, so the stdout branch of `drainBuffers` is dead. `src/cli/shared` imports from `run/*` and `telemetry/*`, so `serve` depends on `run` transitively.
+
+### Required behavior
+
+- One module (for example `src/cli/shared/host-run.ts`) with `launchHostRun({ inputAbs, workspaceRoot, outDir, scriptsDir, graphFile?, def, args, extraEnv, effectiveConfig, stdio, runId? })` returning `{ child, done: Promise<{ status, signal, runDir, summaryFile }>, cancel() }`. It owns env construction, chain key, grant file, meta file, timeout and cleanup.
+- `jaiph run`, `jaiph run --raw`, serve and MCP all use it. Raw mode gets a run id and always generates a fresh chain key (state this in the CHANGELOG).
+- Remove `entry.sh`, the `JAIPH_SCRIPTS` fallback and `JAIPH_META_FILE` if nothing reads them (keep `docs/env-vars.md` in parity). One stderr line splitter with a maximum line length.
+- Move what the launcher needs out of `src/cli/run/` so `src/cli/shared` no longer imports from `src/cli/run`; add that as a dependency-cruiser rule.
+
+### Acceptance
+
+- Test: raw mode journal has a run id and verifies.
+- Test: a 10 MB stderr line with no newline does not grow the splitter's buffer past the cap.
+- `npm run arch:check` has a rule (with a synthetic-violation case in `src/arch-check.test.ts`) that `src/cli/shared` does not import `src/cli/run`.
+- `integration/signal-lifecycle.test.ts`, `serve-server.test.ts`, `mcp-server.test.ts`, `run-summary-jsonl.test.ts`, workflow-launch tests, `npm test`, `npm run lint`, `bash e2e/test_all.sh` pass.
+- `docs/architecture.md` describes the single launcher. CHANGELOG entry under Unreleased.

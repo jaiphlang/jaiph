@@ -1114,4 +1114,48 @@ describe("arch:check dependency-cruiser guard", () => {
       rmSync(bad, { recursive: true, force: true });
     }
   });
+
+  it("AC30: src/cli/shared importing src/cli/run is an error; shared->shared and shared->lower pass", () => {
+    // Failing case: a shared file reaches into the interactive `run` slice. That
+    // is exactly the edge that would make serve/mcp transitively depend on run.
+    const bad = makeFixture({
+      "src/cli/shared/host-run.ts":
+        'import { y } from "../run/lifecycle";\nexport const x = y;\n',
+      "src/cli/run/lifecycle.ts": "export const y = 1;\n",
+    });
+    try {
+      const { status, output } = depcruise(bad, [
+        "src",
+        "--config",
+        configPath,
+        "--output-type",
+        "err",
+      ]);
+      assert.notEqual(status, 0, "a shared -> run import must fail");
+      assert.match(output, /no-shared-imports-run/);
+    } finally {
+      rmSync(bad, { recursive: true, force: true });
+    }
+
+    // Passing case: shared importing a shared sibling or a lower-layer entry.
+    const good = makeFixture({
+      "src/cli/shared/host-run.ts":
+        'import { y } from "./lifecycle";\nimport { z } from "../../runtime";\nexport const x = y + z;\n',
+      "src/cli/shared/lifecycle.ts": "export const y = 1;\n",
+      "src/runtime/index.ts": "export const z = 2;\n",
+    });
+    try {
+      const { status, output } = depcruise(good, [
+        "src",
+        "--config",
+        configPath,
+        "--output-type",
+        "err",
+      ]);
+      assert.equal(status, 0, "shared -> shared and shared -> lower must pass");
+      assert.doesNotMatch(output, /no-shared-imports-run/);
+    } finally {
+      rmSync(good, { recursive: true, force: true });
+    }
+  });
 });

@@ -5,26 +5,27 @@ import { WORKFLOW_RUNNER_ARG } from "./node-workflow-runner";
 
 test("buildRunModuleLaunch routes through the __workflow-runner dispatch (node build)", () => {
   const launch = buildRunModuleLaunch(
-    ["/tmp/meta.txt", "/tmp/workflow.sh", "entry", "a"],
+    ["/tmp/meta.txt", "entry", "a"],
     { JAIPH_SOURCE_ABS: "/tmp/source.jh" },
   );
   assert.equal(launch.command, process.execPath);
-  // Node build: [cli.js, __workflow-runner, meta, source, built, defSymbol, ...runArgs]
+  // Node build: [cli.js, __workflow-runner, meta, source, defSymbol, ...runArgs]
   assert.match(launch.args[0]!, /cli\.js$/);
   assert.equal(launch.args[1], WORKFLOW_RUNNER_ARG);
   assert.equal(launch.args[2], "/tmp/meta.txt");
   assert.equal(launch.args[3], "/tmp/source.jh");
-  assert.equal(launch.args[4], "/tmp/workflow.sh");
-  assert.equal(launch.args[5], "entry");
-  assert.equal(launch.args[6], "a");
-  assert.equal(launch.env.JAIPH_META_FILE, "/tmp/meta.txt");
+  assert.equal(launch.args[4], "entry");
+  assert.equal(launch.args[5], "a");
+  // The launch env is the passthrough env (no leftover run-metadata-file key).
+  assert.equal(launch.env.JAIPH_SOURCE_ABS, "/tmp/source.jh");
+  assert.equal(Object.keys(launch.env).length, 1);
 });
 
 test("buildRunModuleLaunch passes the requested workflow symbol through to the runner argv", () => {
   // Pins the fixed hardcoded-"default" bug: the symbol must reach the runner
   // verbatim, otherwise every jaiph run / MCP call would execute `default`.
   const launch = buildRunModuleLaunch(
-    ["meta", "built.sh", "mywf", "arg1"],
+    ["meta", "mywf", "arg1"],
     { JAIPH_SOURCE_ABS: "/tmp/source.jh" },
   );
   assert.ok(launch.args.includes("mywf"), `argv should contain the workflow symbol: ${launch.args.join(" ")}`);
@@ -35,17 +36,17 @@ test("buildRunModuleLaunch passes the requested workflow symbol through to the r
 
 test("buildRunModuleLaunch falls back to 'main' when the workflow symbol is empty", () => {
   const launch = buildRunModuleLaunch(
-    ["/tmp/meta.txt", "/tmp/workflow.sh", "", "a"],
+    ["/tmp/meta.txt", "", "a"],
     { JAIPH_SOURCE_ABS: "/tmp/source.jh" },
   );
-  // [cli.js, __workflow-runner, meta, source, built, "main", "a"]
-  assert.equal(launch.args[5], "main");
-  assert.equal(launch.args[6], "a");
+  // [cli.js, __workflow-runner, meta, source, "main", "a"]
+  assert.equal(launch.args[4], "main");
+  assert.equal(launch.args[5], "a");
 });
 
 test("buildRunModuleLaunch throws without JAIPH_SOURCE_ABS", () => {
   assert.throws(
-    () => buildRunModuleLaunch(["/tmp/meta.txt", "/tmp/workflow.sh", "entry"], {}),
+    () => buildRunModuleLaunch(["/tmp/meta.txt", "entry"], {}),
     /JAIPH_SOURCE_ABS is required/,
   );
 });
