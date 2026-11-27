@@ -49,7 +49,13 @@ export function runInit(rest: string[]): number {
   }
   const workspaceArg = rest[0] ?? ".";
   const workspaceRoot = resolve(workspaceArg);
-  const stats = statSync(workspaceRoot);
+  let stats;
+  try {
+    stats = statSync(workspaceRoot);
+  } catch {
+    process.stderr.write(`jaiph init: cannot read ${workspaceArg}\n`);
+    return 1;
+  }
   if (!stats.isDirectory()) {
     process.stderr.write(`jaiph init expects a directory path, got: ${workspaceArg}\n`);
     return 1;

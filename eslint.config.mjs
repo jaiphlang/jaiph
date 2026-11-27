@@ -57,15 +57,19 @@ export default [
   // per-file max freezes the current size/fan-out, so growth fails lint and a
   // split must lower the number here in the same change.
   {
-    // 484 counted lines + 24 distinct runtime imports (measured 2026-11-27):
+    // 250 counted lines + 23 distinct runtime imports (measured 2026-11-27):
     // the `jaiph run` orchestrator wires parse/transpile/runtime + run-slice
-    // helpers. Reaching <= 8 needs the run command decomposed into per-phase
-    // modules (a change of its own), beyond grouping — deferred as explicit
-    // follow-up. Maxima pinned to the measured values; lower them on split.
+    // helpers. The pre-launch render (intro.ts), live progress session
+    // (progress-session.ts), and result report (report.ts) were extracted to
+    // run-slice siblings, so the file now fits the line cap; the remaining
+    // fan-out is the composition root wiring those phases together. Reaching
+    // <= 8 would need the parse/launch wiring pushed into shared helpers —
+    // deferred as explicit follow-up. Maxima pinned to the measured values;
+    // lower them on split.
     files: ["src/cli/commands/run.ts"],
     rules: {
-      "import/max-dependencies": ["error", { max: 24, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 382, skipBlankLines: true, skipComments: true }],
+      "import/max-dependencies": ["error", { max: 23, ignoreTypeImports: true }],
+      "max-lines": ["error", { max: 250, skipBlankLines: true, skipComments: true }],
     },
   },
   {

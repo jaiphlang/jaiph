@@ -35,8 +35,8 @@ fi
 run_missing_msg="$(cat "${run_missing_err}")"
 rm -f "${run_missing_err}"
 
-# assert_contains: error message includes absolute path which varies per machine
-e2e::assert_contains "${run_missing_msg}" "no such file or directory" "run with missing file reports ENOENT"
+# A missing input prints one clean line naming the path — no stack, no raw errno.
+e2e::assert_equals "${run_missing_msg}" "jaiph run: cannot read ${TEST_DIR}/does_not_exist.jh" "run with missing file reports a clean error"
 
 # ── 3. jaiph compile with non-existent file ─────────────────────────────────
 

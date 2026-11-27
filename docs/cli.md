@@ -51,6 +51,8 @@ Compile and execute `export def main` in the input file.
 jaiph run [--target <dir>] [--raw] [--workspace <dir>] [--env KEY[=VALUE]]... <file.jh> [--] [args...]
 ```
 
+The input must be a single existing `.jh` file. A missing or unreadable path exits non-zero and prints one line to stderr, `jaiph run: cannot read <path>`, naming the path you gave with no stack trace or raw errno text. A path that exists but is not a regular `.jh` file exits non-zero with `jaiph run expects a single .jh file`.
+
 Every run executes on the host. Isolation is an outer concern: wrap jaiph in a container, a pod, or a CI runner if wanted. Shared flags (`--workspace`, `--env`) mean the same thing on `jaiph run`, `jaiph serve`, and `jaiph mcp` (precedence: CLI flags > `JAIPH_*` env vars > module config metadata > defaults) — see [Configuration — Precedence](configuration.md#precedence) and [Environment variables — Precedence](env-vars.md#precedence). Flags belonging to another command (`--host`, `--port`) and unknown flags are usage errors, never positionals.
 
 ### Flags
@@ -203,6 +205,8 @@ Blank-line preservation: a single blank line between steps inside a def body is 
 ```text
 jaiph init [workspace-path]
 ```
+
+The workspace path must be an existing directory (default `.`). A missing or unreadable path exits non-zero and prints one line to stderr, `jaiph init: cannot read <path>`, naming the path you gave with no stack trace or raw errno text. An existing path that is not a directory exits non-zero with `jaiph init expects a directory path, got: <path>`.
 
 Creates the following under the target workspace:
 

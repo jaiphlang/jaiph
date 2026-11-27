@@ -30,6 +30,23 @@ function captureStreams(): { restore: () => void; stderr: () => string; stdout: 
   };
 }
 
+test("runWorkflow: a missing input path prints a one-line error and returns 1", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jaiph-run-missing-"));
+  const missing = join(dir, "missing.jh");
+  const cap = captureStreams();
+  let code: number;
+  try {
+    code = await runWorkflow([missing]);
+  } finally {
+    cap.restore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(code, 1);
+  assert.equal(cap.stderr(), `jaiph run: cannot read ${missing}\n`);
+  // No stack frame or raw errno text leaks through.
+  assert.doesNotMatch(cap.stderr(), /ENOENT|at |Error:/);
+});
+
 test("runWorkflow: --workspace without a value errors and returns 1", async () => {
   const cap = captureStreams();
   let code: number;
