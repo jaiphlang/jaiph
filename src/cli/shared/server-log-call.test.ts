@@ -9,7 +9,7 @@ import { createServerLog, type OperatorLog } from "./server-log";
 import { callDef, type DefCallContext } from "./workflow-call";
 
 // End-to-end operator-log coverage over the real host spawn path
-// (`callDef` → `callDefHost`), the shared choke point behind both
+// (`callDef` → `collectHostRun`), the shared choke point behind both
 // `jaiph mcp` tool calls and `jaiph serve` runs. Each test drives a captured
 // stderr `log` sink and asserts the operator lines land there — never on the
 // call result (the value that would go to the protocol channel).

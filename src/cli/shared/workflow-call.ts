@@ -1,14 +1,14 @@
-import { resolveRuntimeEnv, applyChainKeyFile } from "../run/env";
 import {
   runHooksForEvent,
   stepStartHookPayload,
   stepEndHookPayload,
-} from "../run/hooks";
-import { generateChainKey, writeChainKey, redactCredentials } from "../../runtime";
+} from "./hooks";
+import { redactCredentials } from "../../runtime";
+import { launchHostRun } from "./host-run";
 import { deliverRunTelemetryDetached } from "../telemetry/otlp";
-import type { StepEvent, LogEvent } from "../run/events";
+import type { StepEvent, LogEvent } from "./events";
 import { formatCallStartLine, formatCallEndLine } from "./server-log";
-import { callDefHost } from "./workflow-call-exec";
+import { collectHostRun } from "./workflow-call-exec";
 import { DEFAULT_OUTPUT_CAPS } from "./workflow-call-types";
 import type {
   OutputCaps,
@@ -17,11 +17,12 @@ import type {
   DefCallResult,
 } from "./workflow-call-types";
 
-// Public surface of the workflow-call slice. The heavy execution + result
-// composition lives in the sibling `workflow-call-exec.ts` (host spawn,
-// collect output, compose result), and the shared shapes + output-cap
-// primitives live in `workflow-call-types.ts`. They are re-exported here so
-// callers (and the executor tests) keep a single import site.
+// Public surface of the workflow-call slice. Execution owns the launch here
+// (`callDef` needs the resolved runner env for live-log redaction); output
+// capture + result composition live in the sibling `workflow-call-exec.ts`, and
+// the shared shapes + output-cap primitives live in `workflow-call-types.ts`.
+// They are re-exported here so callers (and the executor tests) keep a single
+// import site.
 export {
   attachOutputCollector,
   composeResult,
@@ -56,19 +57,6 @@ export async function callDef(
   ctx?: DefCallContext,
   caps: OutputCaps = DEFAULT_OUTPUT_CAPS,
 ): Promise<DefCallResult> {
-  const runtimeEnv = resolveRuntimeEnv(env.effectiveConfig, env.workspaceRoot, env.inputAbs);
-  runtimeEnv.JAIPH_SOURCE_ABS = env.inputAbs;
-  runtimeEnv.JAIPH_RUN_ID = runId;
-  runtimeEnv.JAIPH_SCRIPTS = env.scriptsDir;
-  // Per-run audit-chain key (finding H-3): handed to the trusted runner out of
-  // band (a private tmpdir file, never on the leader's exec-time env), scrubbed
-  // from script/agent subprocess envs, and persisted beside the journal below so
-  // read/export boundaries can verify integrity.
-  const chainKey = generateChainKey();
-  // Only the file path lands on `runtimeEnv`; `callDefHost` removes it after the
-  // spawn (the leader also removes it on read).
-  applyChainKeyFile(runtimeEnv, chainKey);
-
   const startedAt = Date.now();
   if (env.hooks) {
     runHooksForEvent(env.hooks, "run_start", {
@@ -92,10 +80,32 @@ export async function callDef(
       correlationId: ctx?.correlationId,
     }),
   );
-  const onLogEvent = buildLogMirrorHandler(operator, runId, runtimeEnv, env.extraEnv);
 
+  // The single host launcher owns env construction, the audit-chain key, the
+  // `--env` grant file, the meta file, the wall-clock timeout, cleanup, and
+  // persisting the chain key beside the journal.
+  const hostRun = launchHostRun({
+    inputAbs: env.inputAbs,
+    workspaceRoot: env.workspaceRoot,
+    outDir: env.outDir,
+    scriptsDir: env.scriptsDir,
+    graphFile: env.graphFile,
+    def: defSymbol,
+    args: positionalArgs,
+    extraEnv: env.extraEnv,
+    effectiveConfig: env.effectiveConfig,
+    stdio: "pipe",
+    runId,
+  });
+  ctx?.onCancelHandle?.(hostRun.cancel);
+
+  // Redaction is name-based over env values. `--env` values are off the runner
+  // env, so redact against them explicitly; the resolved runner env (backend
+  // credentials) is known once the launcher builds it.
+  const redactEnv = { ...hostRun.runtimeEnv, ...env.extraEnv };
+  const onLogEvent = buildLogMirrorHandler(operator, runId, redactEnv);
   const onStepEvent = buildStepEventHandler(env, ctx);
-  const result = await callDefHost(env, defSymbol, positionalArgs, runtimeEnv, runId, caps, onStepEvent, ctx, onLogEvent);
+  const result = await collectHostRun(hostRun, defSymbol, caps, onStepEvent, onLogEvent, redactEnv);
 
   if (operator) {
     const status = result.signal ? "cancelled" : result.isError ? "failed" : "ok";
@@ -129,8 +139,8 @@ export async function callDef(
   // the caller mark the run terminal and release its execution-concurrency slot
   // before best-effort delivery, so an unreachable backend can never delay a
   // terminal result or hold a slot. Delivery failures are tracked as bounded
-  // metrics; never changes the call result.
-  if (result.runDir) writeChainKey(result.runDir, chainKey);
+  // metrics; never changes the call result. (The audit-chain key was persisted
+  // beside the journal by `launchHostRun`.)
   deliverRunTelemetryDetached({
     runDir: result.runDir,
     def: defSymbol,
@@ -170,17 +180,15 @@ function buildStepEventHandler(
  * run LOG/LOGWARN/LOGERR event is mirrored to the operator log (stderr),
  * colorized by level with the same depth / async-branch subscript indent as the
  * interactive tree. The message is credential-redacted through the same
- * boundary as the durable journal / call-result text — redaction uses the
- * runtime env plus `--env` passthrough so a secret can never leak to stderr.
+ * boundary as the durable journal / call-result text — `redactEnv` is the
+ * runner env plus `--env` passthrough so a secret can never leak to stderr.
  */
 function buildLogMirrorHandler(
   operator: DefCallContext["operator"],
   runId: string,
-  runtimeEnv: Record<string, string | undefined>,
-  extraEnv: Record<string, string>,
+  redactEnv: Record<string, string | undefined>,
 ): ((ev: LogEvent) => void) | undefined {
   if (!operator || !operator.log.mirrorRunLog) return undefined;
-  const redactEnv = { ...runtimeEnv, ...extraEnv };
   return (ev) => {
     operator.log.mirror(ev.type, redactCredentials(ev.message, redactEnv), {
       runId,

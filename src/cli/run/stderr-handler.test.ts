@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRunEmitter } from "./emitter";
 import { registerTTYSubscriber, type TTYContext } from "./stderr-handler";
-import type { StepEvent } from "./events";
+import type { StepEvent } from "../shared/events";
 
 test("registerTTYSubscriber: STEP_END fallback indent uses event depth", () => {
   const emitter = createRunEmitter();

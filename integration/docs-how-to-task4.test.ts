@@ -7,7 +7,7 @@ import { join } from "node:path";
 // with `diataxis: how-to`, a `/how-to/...` permalink, the right `redirect_from`
 // for any retired slug, and a nav entry. The agent-auth recipe additionally
 // must name every backend credential and the credential-pre-flight error code
-// — that contract comes from src/cli/run/preflight-credentials.ts.
+// — that contract comes from src/cli/shared/preflight-credentials.ts.
 
 const REPO_ROOT = process.cwd();
 const DOCS_DIR = join(REPO_ROOT, "docs");
@@ -160,7 +160,7 @@ test("task-4: every how-to page is reachable from the nav exactly once", () => {
 });
 
 test("task-4: agent-auth how-to names every backend credential and the pre-flight error code", () => {
-  // The pre-flight implementation is src/cli/run/preflight-credentials.ts; the
+  // The pre-flight implementation is src/cli/shared/preflight-credentials.ts; the
   // recipe must name every credential it checks plus the stable error code so
   // a user hitting that error can find the page by searching for the literal.
   const body = readPage("agent-auth.md");
@@ -174,7 +174,7 @@ test("task-4: agent-auth how-to names every backend credential and the pre-fligh
   for (const literal of required) {
     assert.ok(
       body.includes(literal),
-      `agent-auth.md must mention the literal '${literal}' (matches the credential pre-flight in src/cli/run/preflight-credentials.ts)`,
+      `agent-auth.md must mention the literal '${literal}' (matches the credential pre-flight in src/cli/shared/preflight-credentials.ts)`,
     );
   }
   // Also assert that claude's setup-token instruction is present, since that

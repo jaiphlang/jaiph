@@ -136,6 +136,14 @@ module.exports = {
       to: { path: CLI_SLICE, pathNot: "^src/cli/$1/" },
     },
     {
+      name: "no-shared-imports-run",
+      comment:
+        "src/cli/shared is the slice-neutral host-execution core (env, lifecycle, events, hooks, the host launcher, the workflow-call executor). serve/mcp reach host runs through it, so it must not import the interactive `run` slice — that would make serve/mcp transitively depend on run. Move what shared needs down into shared instead.",
+      severity: "error",
+      from: { path: "^src/cli/shared/" },
+      to: { path: "^src/cli/run/" },
+    },
+    {
       name: "no-orphans",
       comment:
         "Orphan modules (no incoming or outgoing deps) are usually dead code or a missing wiring.",

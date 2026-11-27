@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { resolveRuntimeEnv, applyEnvGrant } from "./env";
-import { resolveEnvPairs } from "../shared/usage";
+import { resolveEnvPairs } from "./usage";
 import type { JaiphConfig } from "../../config";
 
 test("resolveRuntimeEnv: sets JAIPH_WORKSPACE from workspaceRoot", () => {
@@ -74,16 +74,13 @@ test("resolveRuntimeEnv: marks env-provided keys as locked", () => {
 
 test("resolveRuntimeEnv: cleans transient keys", () => {
   const saved = process.env.JAIPH_RUN_DIR;
-  const savedMeta = process.env.JAIPH_META_FILE;
   const savedGraph = process.env.JAIPH_MODULE_GRAPH_FILE;
   process.env.JAIPH_RUN_DIR = "/old/run";
-  process.env.JAIPH_META_FILE = "/stale/meta.txt";
   process.env.JAIPH_MODULE_GRAPH_FILE = "/stale/graph.json";
   try {
     const config: JaiphConfig = {};
     const env = resolveRuntimeEnv(config, "/ws", "/ws/main.sh");
     assert.equal(env.JAIPH_RUN_DIR, undefined);
-    assert.equal(env.JAIPH_META_FILE, undefined);
     assert.equal(env.BASH_ENV, undefined);
     assert.equal(env.JAIPH_PRECEDING_FILES, undefined);
     assert.equal(env.JAIPH_RUN_SUMMARY_FILE, undefined);
@@ -93,11 +90,6 @@ test("resolveRuntimeEnv: cleans transient keys", () => {
       process.env.JAIPH_RUN_DIR = saved;
     } else {
       delete process.env.JAIPH_RUN_DIR;
-    }
-    if (savedMeta !== undefined) {
-      process.env.JAIPH_META_FILE = savedMeta;
-    } else {
-      delete process.env.JAIPH_META_FILE;
     }
     if (savedGraph !== undefined) {
       process.env.JAIPH_MODULE_GRAPH_FILE = savedGraph;

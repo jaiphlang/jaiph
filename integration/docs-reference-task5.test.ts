@@ -64,7 +64,7 @@ function collectJaiphEnvNamesFromSource(): Set<string> {
   // Source-parity pattern: greppable `<anyIdentifier>env.JAIPH_X` /
   // `process.env.JAIPH_X` / `process.env["JAIPH_X"]` anywhere under src/.
   // The leading `[a-zA-Z]*` lets the test catch both `env.JAIPH_*` (the
-  // host-side runner env in `src/cli/run/env.ts`), `process.env.JAIPH_*`
+  // host-side runner env in `src/cli/shared/env.ts`), `process.env.JAIPH_*`
   // (callers that go through the full Node `process.env` namespace), and
   // `parentEnv.JAIPH_*` (the runtime's metadata-merge lock checks in
   // `src/runtime/kernel/node-workflow-runtime.ts`). All three forms are
