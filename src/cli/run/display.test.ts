@@ -363,17 +363,6 @@ test("formatStartLine: prompt with two params shows second as suffix", () => {
   assert.ok(result.includes("schema"), "second param key should appear in suffix");
 });
 
-test("formatStartLine: prompt with only internal params shows no preview", () => {
-  const params: Array<[string, string]> = [
-    ["impl", "mymod::impl"],
-    ["executor", "jaiph::prompt_impl"],
-  ];
-  const result = formatStartLine("  ", "prompt", "prompt", false, params);
-  // All values are internal (ends with ::impl or jaiph::prompt_impl), so no preview
-  const quoteCount = (result.match(/"/g) || []).length;
-  assert.equal(quoteCount, 0, "no quoted preview when all params are internal");
-});
-
 test("formatStartLine: prompt skips first param in suffix when it matches preview", () => {
   const params: Array<[string, string]> = [
     ["text", "Hello world"],

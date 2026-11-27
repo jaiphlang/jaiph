@@ -6,7 +6,7 @@ import { execSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { buildGitCloneArgs, parseUrlAndVersion, runInstall, type CloneRunner, type CloneOutcome, type InstallSpec } from "./install";
-import { makeMinisignFixture } from "./minisign-fixture";
+import { makeMinisignFixture } from "../../../test-infra/minisign-fixture";
 
 /**
  * Run a body with JAIPH_REGISTRY set to `value`. Restore the prior value

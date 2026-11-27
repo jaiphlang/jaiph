@@ -9,7 +9,7 @@ import {
   loadRegistryIndex,
   verifyMinisign,
 } from "./registry";
-import { makeMinisignFixture } from "./minisign-fixture";
+import { makeMinisignFixture } from "../../../test-infra/minisign-fixture";
 
 // Compiled to dist/src/cli/commands/registry.test.js — four levels up lands at repo root.
 const SHIPPED_REGISTRY = resolve(__dirname, "../../../../docs/registry");

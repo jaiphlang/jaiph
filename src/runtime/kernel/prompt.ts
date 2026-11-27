@@ -173,34 +173,3 @@ export async function executePrompt(
   }
   return { final, status: result.status };
 }
-
-/** Read prompt text from stdin. */
-function readStdin(): Promise<string> {
-  return new Promise((resolve) => {
-    if (process.stdin.isTTY) {
-      resolve("");
-      return;
-    }
-    let data = "";
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk) => { data += chunk; });
-    process.stdin.on("end", () => resolve(data));
-  });
-}
-
-// Main entry point when run as script
-async function main(): Promise<void> {
-  const stdinText = await readStdin();
-  const promptText = stdinText || process.argv.slice(2).join(" ");
-  const config = resolveConfig();
-  const result = await executePrompt(promptText, config, process.stdout);
-  process.exit(result.status);
-}
-
-// Run only when executed directly (not when imported for testing)
-if (require.main === module) {
-  main().catch((err) => {
-    process.stderr.write(`jaiph kernel: ${err}\n`);
-    process.exit(1);
-  });
-}

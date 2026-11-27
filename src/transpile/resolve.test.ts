@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve, sep } from "node:path";
-import { moduleSymbolForFile, resolveImportPath, toImportSource, JAIPH_EXT_REGEX } from "./resolve";
+import { resolve } from "node:path";
+import { moduleSymbolForFile, resolveImportPath, JAIPH_EXT_REGEX } from "./resolve";
 
 // --- JAIPH_EXT_REGEX ---
 
@@ -48,16 +48,4 @@ test("resolveImportPath: does not double-add .jh extension", () => {
 test("resolveImportPath: resolves relative to source file", () => {
   const result = resolveImportPath("/project/sub/main.jh", "../lib");
   assert.equal(result, resolve("/project", "lib.jh"));
-});
-
-// --- toImportSource ---
-
-test("toImportSource: produces relative .sh path", () => {
-  const result = toImportSource("lib", "/project/main.jh", "/project");
-  assert.equal(result, "lib.sh");
-});
-
-test("toImportSource: handles cross-directory imports", () => {
-  const result = toImportSource("../utils", "/project/sub/main.jh", "/project");
-  assert.equal(result, "../utils.sh");
 });

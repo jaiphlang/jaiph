@@ -78,25 +78,19 @@ export function resolveRuntimeEnv(
     env.JAIPH_AGENT_MODEL = "";
   }
   env.JAIPH_SOURCE_FILE = basename(inputAbs);
-  // JAIPH_STDLIB is no longer used; clean it from inherited env.
-  delete env.JAIPH_STDLIB;
 
   // Clean transient keys that must not leak across runs.
-  delete env.BASH_ENV;
   delete env.JAIPH_RUN_DIR;
   delete env.JAIPH_ARTIFACTS_DIR;
-  delete env.JAIPH_PRECEDING_FILES;
   delete env.JAIPH_RUN_SUMMARY_FILE;
-  // A parent shell may export JAIPH_SCRIPTS for its own module (e.g. nested `jaiph run` → npm → tests).
-  // `jaiph run` always builds scripts under that run's output dir; inherited JAIPH_SCRIPTS would shadow
-  // the per-module default in the emitted `export JAIPH_SCRIPTS="${JAIPH_SCRIPTS:-$(cd ...)}"`.
+  // A parent shell may export JAIPH_SCRIPTS for its own module (e.g. a nested
+  // `jaiph run` under `npm test`). Each run builds its own scripts dir, set by
+  // the host launcher; clear any inherited value so it can't shadow it.
   delete env.JAIPH_SCRIPTS;
   // Same for the serialized module graph: each run must load/build the graph for its own entry file.
   // Inherited JAIPH_MODULE_GRAPH_FILE (e.g. from `npm test` after a prior jaiph run) would make
   // `jaiph run --raw` execute the wrong workflows.
   delete env.JAIPH_MODULE_GRAPH_FILE;
-  // Strip stale JAIPH_LIB from a parent shell (removed from the product; scripts use JAIPH_WORKSPACE).
-  delete env.JAIPH_LIB;
   // Per-run audit-chain key and its off-process pointer are generated per run and
   // handed to the leader out of band (`applyChainKeyFile`). An inherited value
   // from a parent shell must never be reused or ride on the runner env.

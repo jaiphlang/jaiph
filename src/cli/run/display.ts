@@ -1,4 +1,4 @@
-import { formatNamedParamsForDisplay, isInternalParamValue } from "../shared/format-params.js";
+import { formatNamedParamsForDisplay } from "../shared/format-params.js";
 import { colorize } from "../shared/log-format";
 
 // `colorize` is a pure presentation helper shared with the operator log
@@ -43,8 +43,7 @@ export function formatStartLine(
   let namePart: string;
   let paramSuffix = "";
   if (kind === "prompt" && params != null && params.length > 0) {
-    const previewValue =
-      params.map(([, v]) => v).find((v) => !isInternalParamValue(v)) ?? "";
+    const previewValue = params[0]?.[1] ?? "";
     const oneLine = previewValue.replace(/\s+/g, " ").trim();
     const previewDisplay =
       oneLine.length > PROMPT_PREVIEW_MAX
@@ -55,9 +54,8 @@ export function formatStartLine(
     const modelPart = model != null && model.length > 0 ? ` ${model}` : "";
     const label = `${kindLabel}${backendPart}${modelPart}`;
     namePart = previewDisplay.length > 0 ? `${label} "${escaped}"` : label;
-    const restParams = params.filter(([, v]) => !isInternalParamValue(v));
-    const skipFirst = restParams.length > 0 && restParams[0][1] === previewValue ? 1 : 0;
-    const restForSuffix = restParams.slice(skipFirst);
+    const skipFirst = params.length > 0 && params[0][1] === previewValue ? 1 : 0;
+    const restForSuffix = params.slice(skipFirst);
     paramSuffix =
       restForSuffix.length > 0
         ? colorize(

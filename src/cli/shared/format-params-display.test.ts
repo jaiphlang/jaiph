@@ -2,42 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildStepDisplayParamPairs,
-  formatParamsForDisplay,
   formatNamedParamsForDisplay,
   normalizeParamValue,
 } from "./format-params.js";
-
-test("formatParamsForDisplay filters empty and whitespace-only params", () => {
-  const params: Array<[string, string]> = [
-    ["0", "text=Hello world"],
-    ["1", "line="],
-    ["2", "blank=   "],
-    ["3", "body=Some text"],
-  ];
-  const result = formatParamsForDisplay(params);
-  assert.equal(result, ' ("Hello world", "Some text")');
-});
-
-test("formatParamsForDisplay returns empty string when all params are empty after stripping", () => {
-  const params: Array<[string, string]> = [
-    ["0", "a="],
-    ["1", "b=  "],
-    ["2", "c=\t"],
-  ];
-  const result = formatParamsForDisplay(params);
-  assert.equal(result, "");
-});
-
-test("formatParamsForDisplay filters bare empty strings without key prefix", () => {
-  const params: Array<[string, string]> = [
-    ["0", "Hello"],
-    ["1", ""],
-    ["2", "   "],
-    ["3", "World"],
-  ];
-  const result = formatParamsForDisplay(params);
-  assert.equal(result, " (Hello, World)");
-});
 
 test("formatNamedParamsForDisplay shows key=value pairs", () => {
   const params: Array<[string, string]> = [
@@ -57,9 +24,8 @@ test("formatNamedParamsForDisplay shows positional numeric keys without $ prefix
   assert.equal(result, ' (1="Alice", 2="Bob")');
 });
 
-test("formatNamedParamsForDisplay filters internal values and empty", () => {
+test("formatNamedParamsForDisplay filters empty values", () => {
   const params: Array<[string, string]> = [
-    ["__prompt_impl", "jaiph::prompt_impl"],
     ["role", "role=engineer"],
     ["empty", "empty="],
   ];
@@ -102,14 +68,6 @@ test("formatNamedParamsForDisplay normalizes newlines in values", () => {
   assert.equal(result, ' (role="<role> You are a pragmatic engin...")');
 });
 
-test("formatParamsForDisplay normalizes newlines in values", () => {
-  const params: Array<[string, string]> = [
-    ["0", "text=Hello\nWorld\nFoo"],
-  ];
-  const result = formatParamsForDisplay(params);
-  assert.equal(result, ' ("Hello World Foo")');
-});
-
 test("normalizeParamValue collapses whitespace and trims", () => {
   assert.equal(normalizeParamValue("hello\nworld"), "hello world");
   assert.equal(normalizeParamValue("  a  b  "), "a b");
@@ -133,15 +91,6 @@ test("formatNamedParamsForDisplay does not produce backslash-quote escaping", ()
   assert.ok(!result.includes('\\"'), "no backslash-quote escaping in display output");
   assert.ok(result.includes('"auth"'), "inner quotes pass through for readability");
   assert.equal(result, ' (message="Found 3 issues in "auth" module")');
-});
-
-test("formatParamsForDisplay does not produce backslash-quote escaping", () => {
-  const params: Array<[string, string]> = [
-    ["message", 'Found 3 issues in "auth" module'],
-  ];
-  const result = formatParamsForDisplay(params);
-  assert.ok(!result.includes('\\"'), "no backslash-quote escaping in display output");
-  assert.ok(result.includes('"auth"'), "inner quotes pass through for readability");
 });
 
 test("buildStepDisplayParamPairs falls back to numeric or argN positional keys", () => {

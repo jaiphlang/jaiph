@@ -106,7 +106,7 @@ export function collectDefChildren(
         return arr;
       }
       if (body.kind === "prompt") {
-        return [{ label: formatPromptLabel(body.raw), stepFunc: "jaiph::prompt" }];
+        return [{ label: formatPromptLabel(body.raw) }];
       }
       if (body.kind === "inline_script") {
         return [{ label: "script (inline)" }];
