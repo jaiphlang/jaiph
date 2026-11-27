@@ -1007,3 +1007,25 @@ In `src/runtime/kernel/node-workflow-runtime.ts`:
 - Unit tests for `OutputHandles` and for the table-driven `applyMetadataScope` covering each key in locked, unlocked, entry-module and imported-module cases; expected values taken from the current implementation.
 - Existing runtime tests, `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh` pass.
 - `node-workflow-runtime.ts` counted lines drop; update its lint maximum.
+
+## Use one failure-policy helper for exec steps in the workflow runtime
+
+Completed: 2026-11-27
+
+Source: code audit 2026-11-15. No behaviour change.
+
+### Current behavior
+
+In `src/runtime/kernel/node-workflow-runtime.ts`, the catch / recover / retry handling around a step is written three times: for a call step (around lines 1253–1320), for an inline script step (1321–1384), and for the async variant (1220–1247). Each copy is about 65 lines. `runNamedDef` (around 694–716) stops the heartbeat without `try/finally`, unlike `runRoot`.
+
+### Required behavior
+
+- One function, for example `runWithFailurePolicy(step, scope, runOnce: (stdin?) => Promise<StepResult>)`, used by all three sites.
+- `runNamedDef` stops the heartbeat in `finally`.
+
+### Acceptance
+
+- Existing catch / recover / async tests pass unchanged.
+- New test: `runNamedDef` on a def that throws leaves no heartbeat timer running.
+- Before/after differential of journals over the e2e workflows that use `catch` and `recover` shows 0 diffs after normalisation.
+- `npm test`, `npm run lint`, `bash e2e/test_all.sh` pass; lint maximum for the file lowered.

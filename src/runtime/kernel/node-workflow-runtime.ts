@@ -173,6 +173,9 @@ type WorkflowContext = {
   defMeta?: DefMetadata;
 };
 
+/** Classified result of running an `exec` step body under its catch/recover policy. */
+type ExecOutcome = { kind: "value" | "swallowed" | "terminal"; result: StepResult };
+
 export class NodeWorkflowRuntime {
   private readonly env: NodeJS.ProcessEnv;
   private readonly cwd: string;
@@ -608,27 +611,31 @@ export class NodeWorkflowRuntime {
   }
 
   async runNamedDef(ref: string, args: string[]): Promise<{ status: number; output: string; error?: string; returnValue?: string }> {
-    const rootEnv = this.scrubKernelKeys({ ...this.env });
-    const rootScope: Scope = {
-      filePath: this.graph.entryFile,
-      vars: this.newScopeVars(this.graph.entryFile, undefined, rootEnv),
-      env: rootEnv,
-    };
-    const resolved = resolveDefRef(this.graph, this.graph.entryFile, {
-      value: ref,
-      loc: { line: 1, col: 1 },
-    });
-    if (!resolved) {
+    // Stop the heartbeat in `finally` so a throwing def body (or an unknown ref)
+    // never leaves the 10s interval timer running — matching `runRoot`.
+    try {
+      const rootEnv = this.scrubKernelKeys({ ...this.env });
+      const rootScope: Scope = {
+        filePath: this.graph.entryFile,
+        vars: this.newScopeVars(this.graph.entryFile, undefined, rootEnv),
+        env: rootEnv,
+      };
+      const resolved = resolveDefRef(this.graph, this.graph.entryFile, {
+        value: ref,
+        loc: { line: 1, col: 1 },
+      });
+      if (!resolved) {
+        return { status: 1, output: `Unknown def: ${ref}` };
+      }
+      // Bind args to declared parameter names by position.
+      resolved.def.params.forEach((name, i) => {
+        if (i < args.length) rootScope.vars.set(name, args[i]);
+      });
+      const result = await this.executeDef(resolved.filePath, resolved.def.name, rootScope, args, false);
+      return { status: result.status, output: result.output, error: result.error, returnValue: result.returnValue };
+    } finally {
       this.stopHeartbeat();
-      return { status: 1, output: `Unknown def: ${ref}` };
     }
-    // Bind args to declared parameter names by position.
-    resolved.def.params.forEach((name, i) => {
-      if (i < args.length) rootScope.vars.set(name, args[i]);
-    });
-    const result = await this.executeDef(resolved.filePath, resolved.def.name, rootScope, args, false);
-    this.stopHeartbeat();
-    return { status: result.status, output: result.output, error: result.error, returnValue: result.returnValue };
   }
 
   private resolveRunsRoot(): string {
@@ -1161,34 +1168,11 @@ export class NodeWorkflowRuntime {
                 this.asyncDefCtxStack.run(branchDefCtx, fn),
               ),
             );
-          let promise: Promise<StepResult>;
-          if (step.recover) {
-            const recoverLimit = this.resolveRecoverLimit(scope.filePath);
-            const recover = step.recover;
-            promise = runInBranch(async () => {
-              let lastResult = await this.executeRunRef(scope, ref, callArgs);
-              let attempt = 1;
-              while (lastResult.status !== 0 && attempt <= recoverLimit) {
-                const rr = await this.runRecoverBody(scope, recover, lastResult);
-                if (rr.status !== 0 || this.stepReturned(rr)) return rr;
-                lastResult = await this.executeRunRef(scope, ref, callArgs);
-                attempt += 1;
-              }
-              return lastResult;
-            });
-          } else if (step.catch) {
-            const recover = step.catch;
-            promise = runInBranch(async () => {
-              const result = await this.executeRunRef(scope, ref, callArgs);
-              if (result.status === 0) return result;
-              const rr = await this.runRecoverBody(scope, recover, result);
-              if (rr.status !== 0) return rr;
-              if (this.stepReturned(rr)) return { ...rr, recoverReturn: true };
-              return { status: 0, output: result.output, error: result.error };
-            });
-          } else {
-            promise = runInBranch(() => this.executeRunRef(scope, ref, callArgs));
-          }
+          const promise = runInBranch(async () =>
+            (await this.runWithFailurePolicy(step, scope, () =>
+              this.executeRunRef(scope, ref, callArgs),
+            )).result,
+          );
           const handleId = this.handles.create(ref, promise);
           localHandleIds.push(handleId);
           if (step.captureName) this.bindHandle(scope, step.captureName, handleId);
@@ -1199,15 +1183,11 @@ export class NodeWorkflowRuntime {
           // concurrently through bounded buffers and overlap. `recover` is
           // rejected at parse time, so only capture and a one-shot `catch` apply.
           if (step.stdin && this.isPipeline(step)) {
-            const runResult = await this.executePipeline(scope, step);
-            if (runResult.status === 0) {
-              if (step.captureName) scope.vars.set(step.captureName, forceValue(runResult));
-            } else if (step.catch) {
-              const rr = await this.runRecoverBody(scope, step.catch, runResult);
-              if (rr.status !== 0 || this.stepReturned(rr)) return this.mergeStepResult(accOut, accErr, rr);
-            } else {
-              return this.mergeStepResult(accOut, accErr, runResult);
-            }
+            const outcome = await this.runWithFailurePolicy(step, scope, () =>
+              this.executePipeline(scope, step),
+            );
+            const term = this.applyExecOutcome(step, scope, outcome);
+            if (term) return this.mergeStepResult(accOut, accErr, term);
             continue;
           }
           // Plain `stdin <value> -> script()` connect: resolve the value / bound
@@ -1226,40 +1206,11 @@ export class NodeWorkflowRuntime {
             }
             stdinSource = sr.source;
           }
-          if (step.recover) {
-            const limit = this.resolveRecoverLimit(scope.filePath);
-            const ref = body.callee.value;
-            const callArgs = body.args;
-            let lastResult = await this.executeRunRef(scope, ref, callArgs, stdinSource);
-            let attempt = 1;
-            while (lastResult.status !== 0 && attempt <= limit) {
-              const rr = await this.runRecoverBody(scope, step.recover, lastResult);
-              if (rr.status !== 0 || this.stepReturned(rr)) return this.mergeStepResult(accOut, accErr, rr);
-              lastResult = await this.executeRunRef(scope, ref, callArgs, stdinSource);
-              attempt += 1;
-            }
-            if (lastResult.status === 0) {
-              if (step.captureName) {
-                scope.vars.set(step.captureName, forceValue(lastResult));
-              }
-            } else {
-              return this.mergeStepResult(accOut, accErr, lastResult);
-            }
-            continue;
-          }
-          const runResult = await this.executeRunRef(
-            scope, body.callee.value, body.args, stdinSource,
+          const outcome = await this.runWithFailurePolicy(step, scope, () =>
+            this.executeRunRef(scope, body.callee.value, body.args, stdinSource),
           );
-          if (runResult.status === 0) {
-            if (step.captureName) {
-              scope.vars.set(step.captureName, forceValue(runResult));
-            }
-          } else if (step.catch) {
-            const rr = await this.runRecoverBody(scope, step.catch, runResult);
-            if (rr.status !== 0 || this.stepReturned(rr)) return this.mergeStepResult(accOut, accErr, rr);
-          } else {
-            return this.mergeStepResult(accOut, accErr, runResult);
-          }
+          const term = this.applyExecOutcome(step, scope, outcome);
+          if (term) return this.mergeStepResult(accOut, accErr, term);
           continue;
         }
         if (body.kind === "inline_script") {
@@ -1268,15 +1219,11 @@ export class NodeWorkflowRuntime {
           // Streaming pipeline whose final stage is an inline script; stages run
           // concurrently through bounded buffers. `recover` is rejected at parse.
           if (step.stdin && this.isPipeline(step)) {
-            const runResult = await this.executePipeline(scope, step);
-            if (runResult.status === 0) {
-              if (step.captureName) scope.vars.set(step.captureName, forceValue(runResult));
-            } else if (step.catch) {
-              const rr = await this.runRecoverBody(scope, step.catch, runResult);
-              if (rr.status !== 0 || this.stepReturned(rr)) return this.mergeStepResult(accOut, accErr, rr);
-            } else {
-              return this.mergeStepResult(accOut, accErr, runResult);
-            }
+            const outcome = await this.runWithFailurePolicy(step, scope, () =>
+              this.executePipeline(scope, step),
+            );
+            const term = this.applyExecOutcome(step, scope, outcome);
+            if (term) return this.mergeStepResult(accOut, accErr, term);
             continue;
           }
           let stdinSource: StdinSource | undefined;
@@ -1292,38 +1239,11 @@ export class NodeWorkflowRuntime {
             }
             stdinSource = sr.source;
           }
-          const runOnce = (): Promise<StepResult> =>
-            this.executeInlineScript(scope, body.body, shebang, callArgs, stdinSource);
-          if (step.recover) {
-            const limit = this.resolveRecoverLimit(scope.filePath);
-            let lastResult = await runOnce();
-            let attempt = 1;
-            while (lastResult.status !== 0 && attempt <= limit) {
-              const rr = await this.runRecoverBody(scope, step.recover, lastResult);
-              if (rr.status !== 0 || this.stepReturned(rr)) return this.mergeStepResult(accOut, accErr, rr);
-              lastResult = await runOnce();
-              attempt += 1;
-            }
-            if (lastResult.status === 0) {
-              if (step.captureName) {
-                scope.vars.set(step.captureName, forceValue(lastResult));
-              }
-            } else {
-              return this.mergeStepResult(accOut, accErr, lastResult);
-            }
-            continue;
-          }
-          const result = await runOnce();
-          if (result.status === 0) {
-            if (step.captureName) {
-              scope.vars.set(step.captureName, forceValue(result));
-            }
-          } else if (step.catch) {
-            const rr = await this.runRecoverBody(scope, step.catch, result);
-            if (rr.status !== 0 || this.stepReturned(rr)) return this.mergeStepResult(accOut, accErr, rr);
-          } else {
-            return this.mergeStepResult(accOut, accErr, result);
-          }
+          const outcome = await this.runWithFailurePolicy(step, scope, () =>
+            this.executeInlineScript(scope, body.body, shebang, callArgs, stdinSource),
+          );
+          const term = this.applyExecOutcome(step, scope, outcome);
+          if (term) return this.mergeStepResult(accOut, accErr, term);
           continue;
         }
         if (body.kind === "prompt") {
@@ -2183,6 +2103,68 @@ export class NodeWorkflowRuntime {
     });
     this.bindHandle(bodyScope, catchDef.bindings.failure, handleId);
     return this.executeSteps(bodyScope, recoverSteps);
+  }
+
+  /**
+   * Run one `exec` step body under its failure policy and classify the outcome.
+   * `runOnce` executes the body once (a call, inline script, or pipeline, with
+   * any stdin source already bound); the policy applies the step's `recover`
+   * retry loop, its one-shot `catch`, or neither. Written once and shared by the
+   * synchronous call / inline-script / pipeline sites and the async-branch site,
+   * which differ only in how they run the body and consume the outcome.
+   *
+   *  - `value`:     the body (or a recover retry) succeeded — `result` is it.
+   *  - `swallowed`: `catch` absorbed the failure without returning — the step is
+   *                 skipped with no capture; `result` carries the original failed
+   *                 output/error as status 0 (for the async join's bookkeeping).
+   *  - `terminal`:  stop the body — an exhausted recover, a recover/catch body
+   *                 that itself failed, or a `return` out of the clause; `result`
+   *                 propagates up.
+   */
+  private async runWithFailurePolicy(
+    step: Extract<StepDef, { type: "exec" }>,
+    scope: Scope,
+    runOnce: () => Promise<StepResult>,
+  ): Promise<ExecOutcome> {
+    if (step.recover) {
+      const limit = this.resolveRecoverLimit(scope.filePath);
+      let lastResult = await runOnce();
+      let attempt = 1;
+      while (lastResult.status !== 0 && attempt <= limit) {
+        const rr = await this.runRecoverBody(scope, step.recover, lastResult);
+        if (rr.status !== 0 || this.stepReturned(rr)) return { kind: "terminal", result: rr };
+        lastResult = await runOnce();
+        attempt += 1;
+      }
+      return lastResult.status === 0
+        ? { kind: "value", result: lastResult }
+        : { kind: "terminal", result: lastResult };
+    }
+    const result = await runOnce();
+    if (result.status === 0) return { kind: "value", result };
+    if (!step.catch) return { kind: "terminal", result };
+    const rr = await this.runRecoverBody(scope, step.catch, result);
+    if (rr.status !== 0) return { kind: "terminal", result: rr };
+    if (this.stepReturned(rr)) return { kind: "terminal", result: { ...rr, recoverReturn: true } };
+    return { kind: "swallowed", result: { status: 0, output: result.output, error: result.error } };
+  }
+
+  /**
+   * Consume a synchronous `runWithFailurePolicy` outcome: capture the value,
+   * skip a swallowed `catch`, or return the StepResult to propagate for a
+   * terminal outcome (the caller wraps it with the accumulated output). Returns
+   * null to continue to the next step.
+   */
+  private applyExecOutcome(
+    step: Extract<StepDef, { type: "exec" }>,
+    scope: Scope,
+    outcome: ExecOutcome,
+  ): StepResult | null {
+    if (outcome.kind === "terminal") return outcome.result;
+    if (outcome.kind === "value" && step.captureName) {
+      scope.vars.set(step.captureName, forceValue(outcome.result));
+    }
+    return null;
   }
 
   /**

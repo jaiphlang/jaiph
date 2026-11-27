@@ -91,7 +91,7 @@ export default [
     files: ["src/runtime/kernel/node-workflow-runtime.ts"],
     rules: {
       "import/max-dependencies": ["error", { max: 27, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 1858, skipBlankLines: true, skipComments: true }],
+      "max-lines": ["error", { max: 1812, skipBlankLines: true, skipComments: true }],
     },
   },
 ];
