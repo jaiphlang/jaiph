@@ -51,7 +51,8 @@ export default [
   // de-grandfathered in this task (mcp, serve, generation, cli/index,
   // workflow-call, parser, runtime/index, validate, validate-step, format/emit,
   // kernel/prompt); parse/workflow-brace was split into the def-body statement
-  // modules later. The three below remain: each is an exceptionally large /
+  // modules later, and serve/handler was split into the run registry + route
+  // table + per-surface route modules. The two below remain: each is an exceptionally large /
   // tightly-coupled unit whose split needs a multi-file decomposition of its
   // own, and is explicit follow-up work out of scope for this change. The
   // per-file max freezes the current size/fan-out, so growth fails lint and a
@@ -70,17 +71,6 @@ export default [
     rules: {
       "import/max-dependencies": ["error", { max: 23, ignoreTypeImports: true }],
       "max-lines": ["error", { max: 250, skipBlankLines: true, skipComments: true }],
-    },
-  },
-  {
-    // 628 counted lines + 15 distinct runtime imports (measured 2026-11-27):
-    // the HTTP handler dispatches every /v1 + /mcp route inline; a clean split
-    // is per-route handler modules behind a small router — deferred as explicit
-    // follow-up. Maxima pinned to the measured values; lower them on split.
-    files: ["src/cli/serve/handler.ts"],
-    rules: {
-      "import/max-dependencies": ["error", { max: 15, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 628, skipBlankLines: true, skipComments: true }],
     },
   },
   {
