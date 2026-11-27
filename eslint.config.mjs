@@ -7,11 +7,14 @@ import tsParser from "@typescript-eslint/parser";
 // <= 400 non-blank, non-comment lines (max-lines). `npm run lint` runs this
 // with --max-warnings 0, and CI's unit-test job gates on it.
 //
-// Grandfathering (baseline policy in the ADR): files that already exceed a cap
-// get a minimal per-file override that turns off ONLY the rule they violate,
-// each with a one-line justification. The global max is never raised, so any
-// NEW violation (or a new import/line pushing another file over) still fails.
-// Splitting these files to remove the overrides is queued follow-up work.
+// Grandfathering is a ratchet, not an exemption (baseline policy in the ADR):
+// files that already exceed a cap get a minimal per-file override that does NOT
+// turn the rule off. Instead it sets the rule's max to the file's measured
+// value today, so the file passes exactly at its current size/fan-out and one
+// more counted line or import source fails lint. The global max is never
+// raised, so any NEW violation still fails, and a split must lower the per-file
+// max in the same change (the caps test asserts each max equals the measured
+// value). Splitting these files to remove the overrides is follow-up work.
 export default [
   // Caps target production units an agent must load to reason about behavior.
   // Test files legitimately import many modules and run long (full-output
@@ -41,37 +44,51 @@ export default [
     },
   },
 
-  // --- Grandfathered violators (pre-existing; split is queued, do not extend) ---
-  // Each override below turns off ONLY the cap the file breaks today, with a
-  // one-line reason. Twelve of the original sixteen grandfathered files were
-  // split into sibling modules and de-grandfathered in this task (mcp, serve,
-  // generation, cli/index, workflow-call, parser, runtime/index, validate,
-  // validate-step, format/emit, kernel/prompt); parse/workflow-brace was split
-  // into the def-body statement modules later. The three below
-  // remain: each is an exceptionally large / tightly-coupled unit whose split
-  // needs a multi-file decomposition of its own, and is explicit follow-up work
-  // out of scope for this change (see fresh per-file reasons below).
+  // --- Grandfathered violators (pre-existing; ratcheted, do not extend) ---
+  // Each override below pins the cap the file breaks today to the file's
+  // measured value (not "off"), with a one-line reason. Twelve of the original
+  // sixteen grandfathered files were split into sibling modules and
+  // de-grandfathered in this task (mcp, serve, generation, cli/index,
+  // workflow-call, parser, runtime/index, validate, validate-step, format/emit,
+  // kernel/prompt); parse/workflow-brace was split into the def-body statement
+  // modules later. The three below remain: each is an exceptionally large /
+  // tightly-coupled unit whose split needs a multi-file decomposition of its
+  // own, and is explicit follow-up work out of scope for this change. The
+  // per-file max freezes the current size/fan-out, so growth fails lint and a
+  // split must lower the number here in the same change.
   {
-    // 608 lines + 24 distinct runtime imports: the `jaiph run` orchestrator
-    // wires parse/transpile/runtime + ~9 run-slice helpers. Reaching <= 8 needs
-    // the run command decomposed into per-phase modules (a change of its own),
-    // beyond grouping — deferred as explicit follow-up.
+    // 484 counted lines + 24 distinct runtime imports (measured 2026-11-27):
+    // the `jaiph run` orchestrator wires parse/transpile/runtime + run-slice
+    // helpers. Reaching <= 8 needs the run command decomposed into per-phase
+    // modules (a change of its own), beyond grouping — deferred as explicit
+    // follow-up. Maxima pinned to the measured values; lower them on split.
     files: ["src/cli/commands/run.ts"],
-    rules: { "import/max-dependencies": "off", "max-lines": "off" },
+    rules: {
+      "import/max-dependencies": ["error", { max: 24, ignoreTypeImports: true }],
+      "max-lines": ["error", { max: 484, skipBlankLines: true, skipComments: true }],
+    },
   },
   {
-    // 586 lines + high fan-out: the HTTP handler dispatches every /v1 + /mcp
-    // route inline; a clean split is per-route handler modules behind a small
-    // router — deferred as explicit follow-up.
+    // 628 counted lines + 15 distinct runtime imports (measured 2026-11-27):
+    // the HTTP handler dispatches every /v1 + /mcp route inline; a clean split
+    // is per-route handler modules behind a small router — deferred as explicit
+    // follow-up. Maxima pinned to the measured values; lower them on split.
     files: ["src/cli/serve/handler.ts"],
-    rules: { "import/max-dependencies": "off", "max-lines": "off" },
+    rules: {
+      "import/max-dependencies": ["error", { max: 15, ignoreTypeImports: true }],
+      "max-lines": ["error", { max: 628, skipBlankLines: true, skipComments: true }],
+    },
   },
   {
-    // 1698 lines + high fan-out: the workflow kernel interpreter, the single
-    // largest unit in the tree. Splitting it into cohesive step-executor
-    // siblings is the biggest queued decomposition — deferred as explicit
-    // follow-up.
+    // 2214 counted lines + 26 distinct runtime imports (measured 2026-11-27):
+    // the workflow kernel interpreter, the single largest unit in the tree.
+    // Splitting it into cohesive step-executor siblings is the biggest queued
+    // decomposition — deferred as explicit follow-up. Maxima pinned to the
+    // measured values; lower them on split.
     files: ["src/runtime/kernel/node-workflow-runtime.ts"],
-    rules: { "import/max-dependencies": "off", "max-lines": "off" },
+    rules: {
+      "import/max-dependencies": ["error", { max: 26, ignoreTypeImports: true }],
+      "max-lines": ["error", { max: 2214, skipBlankLines: true, skipComments: true }],
+    },
   },
 ];
