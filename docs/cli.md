@@ -113,6 +113,7 @@ Hooks load from `~/.jaiph/hooks.json` (global) and `<project>/.jaiph/hooks.json`
 Execute `*.test.jh` blocks using the same `NodeWorkflowRuntime` as `jaiph run`, in-process, with mock support.
 
 ```text
+jaiph test [--env KEY[=VALUE]]...     # grant use keys to script/named-prompt spawns (see below)
 jaiph test                            # discover all *.test.jh under the workspace root
 jaiph test <dir>                      # discover all *.test.jh recursively under <dir>
 jaiph test <file.test.jh>             # run a single test file
@@ -218,7 +219,7 @@ SKILL.md resolution order: `JAIPH_SKILL_PATH` (if set and the path exists) → i
 Install project-scoped libraries into `.jaiph/libs/<name>/` under the workspace root. The workspace root is detected from `process.cwd()` (`detectWorkspaceRoot` — walks up until `.jaiph` or `.git`, with temp-directory guards).
 
 ```text
-jaiph install [--force] [<name[@version]> | <repo-url[@version]> ...]
+jaiph install [--force] [--allow-unpinned] [<name[@version]> | <repo-url[@version]> ...]
 jaiph install [--force]                  # restore from lockfile
 ```
 

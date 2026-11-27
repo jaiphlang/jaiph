@@ -8,9 +8,9 @@ export function printUsage(): void {
       "  jaiph <file.jh> [args...]                # run the file (same as jaiph run <file> [args...])",
       "  jaiph <file.test.jh> [args...]           # run tests (same as jaiph test <file>; extra args ignored)",
       "  jaiph run [--target <dir>] [--raw] [--workspace <dir>] [--env KEY[=VALUE]]... <file.jh> [--] [args...]",
-      "  jaiph test [path]                        # workspace root, directory (recursive), or one *.test.jh file",
+      "  jaiph test [--env KEY[=VALUE]]... [path]  # workspace root, directory (recursive), or one *.test.jh file",
       "  jaiph init [workspace-path]",
-      "  jaiph install [--force] [<name[@version]> | <repo-url[@version]> ...]",
+      "  jaiph install [--force] [--allow-unpinned] [<name[@version]> | <repo-url[@version]> ...]",
       "  jaiph use <version|nightly>",
       "  jaiph format [--check] [--indent <n>] <file.jh ...>",
       "  jaiph compile [--json] [--workspace <dir>] <file.jh | directory> ...",
@@ -235,7 +235,7 @@ export type CliCommand = "run" | "serve" | "mcp";
  * command outside its row is a usage error, never a silently-ignored option
  * or a positional.
  */
-const FLAG_COMMANDS: Record<string, CliCommand[]> = {
+export const FLAG_COMMANDS: Record<string, CliCommand[]> = {
   "--workspace": ["run", "serve", "mcp"],
   "--env": ["run", "serve", "mcp"],
   "--target": ["run"],
