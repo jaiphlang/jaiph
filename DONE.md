@@ -958,3 +958,26 @@ Measured today (counted lines / runtime import sources): `node-workflow-runtime.
 - `npm run lint` passes unchanged.
 - Adding one counted line or one import source to an exempt file fails lint (test with a synthetic copy, as the existing caps tests do).
 - A configured maximum above the measured value fails `src/eslint-caps.test.ts`.
+
+## Extract script subprocess execution from the workflow runtime
+
+Completed: 2026-11-27
+
+Source: code audit 2026-11-15. No behaviour change.
+
+### Current behavior
+
+`src/runtime/kernel/node-workflow-runtime.ts` is 2801 lines. About 330 of them run a script as a child process and use no instance state: `_scriptSpawn`, `argvEnvByteSize`, `spawnFailureText`, `spawnAndCapture`, `scriptCwd`, `executeScript`, `resolveScriptInterpreter` (around lines 71–115, 204–222, 2277–2492). Tests reach them through casts such as `runtime as unknown as { executeScript }` (`node-workflow-runtime.spawn-failure.test.ts`, `script-exec.test.ts`).
+
+### Required behavior
+
+- New module in `src/runtime/kernel/` with one public function, for example `runScriptProcess({ scriptsDir, scriptName, args, env, cwdFallback, io, stdin, onSpawn }): Promise<StepResult>`, plus the `StdinSource` / `StepIO` types it needs.
+- It hides: shebang/interpreter resolution, the stdout tee and backpressure, single-settle, idle-kill, and the mapping of E2BIG / ENOENT spawn failures to step results.
+- The runtime class calls it. Tests call the public function instead of casting to private members.
+- The new file is under the 400-line and 8-import caps. Lower the lint maximum for `node-workflow-runtime.ts` if the caps are a ratchet by then.
+
+### Acceptance
+
+- `node-workflow-runtime.spawn-failure`, `script-exec` and `idle-kill` tests pass with no `as unknown as` cast to reach script execution.
+- Journal lines, step artifacts and error texts are byte-identical: run a before/after differential of `run_summary.jsonl` (normalise timestamps, ids and hashes) and captured files over the e2e workflows that use scripts, and report the diff count (must be 0).
+- `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh` pass.

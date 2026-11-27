@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildRuntimeGraph } from "./graph";
 import { moduleScriptFileName } from "../../inline-script-name";
-import { NodeWorkflowRuntime, _scriptSpawn } from "./node-workflow-runtime";
+import { NodeWorkflowRuntime } from "./node-workflow-runtime";
+import { runScriptProcess, _scriptSpawn } from "./script-process";
 
 /** An ErrnoException carrying the given syscall `code` (e.g. "E2BIG"). */
 function errnoError(message: string, code: string): NodeJS.ErrnoException {
@@ -92,13 +93,6 @@ async function withSummaryBridge(runtime: NodeWorkflowRuntime, fn: () => Promise
   }
 }
 
-type ExecuteScript = (
-  filePath: string,
-  scriptName: string,
-  args: string[],
-  env: NodeJS.ProcessEnv,
-) => Promise<{ status: number; output: string; error: string }>;
-
 // AC: a synchronous `E2BIG` throw from the spawn seam is a failed step, not a
 // rejected Promise: status 1, stderr carries E_ARGV_TOO_LARGE with a byte count.
 test("spawnAndCapture: a synchronous E2BIG throw resolves the script step as status 1 (E_ARGV_TOO_LARGE), never rejects", async () => {
@@ -114,12 +108,13 @@ test("spawnAndCapture: a synchronous E2BIG throw resolves the script step as sta
       let result: { status: number; output: string; error: string } | undefined;
       let rejected = false;
       try {
-        result = await (runtime as unknown as { executeScript: ExecuteScript }).executeScript(
-          join(root, "flow.jh"),
-          "big",
-          ["a1"],
+        result = await runScriptProcess({
+          scriptsDir: env.JAIPH_SCRIPTS,
+          scriptName: "big",
+          args: ["a1"],
           env,
-        );
+          cwdFallback: join(root, "flow.jh"),
+        });
       } catch {
         rejected = true;
       }
@@ -146,12 +141,13 @@ test("spawnAndCapture: an 'error' event with code E2BIG is the same failed-step 
       fakeChildEmittingError(errnoError("spawn E2BIG", "E2BIG"))) as unknown as typeof _scriptSpawn.spawn;
 
     await withSpawn(errorSpawn, async () => {
-      const result = await (runtime as unknown as { executeScript: ExecuteScript }).executeScript(
-        join(root, "flow.jh"),
-        "big",
-        ["a1"],
+      const result = await runScriptProcess({
+        scriptsDir: env.JAIPH_SCRIPTS,
+        scriptName: "big",
+        args: ["a1"],
         env,
-      );
+        cwdFallback: join(root, "flow.jh"),
+      });
       assert.equal(result.status, 1, "E2BIG via 'error' event is a failed step");
       assert.match(result.error, /E_ARGV_TOO_LARGE: \d+ bytes/, "same marker + byte count as the throw path");
     });
@@ -173,12 +169,13 @@ test("spawnAndCapture: a synchronous ENOENT throw keeps the diagnosable interpre
     }) as unknown as typeof _scriptSpawn.spawn;
 
     await withSpawn(throwSpawn, async () => {
-      const result = await (runtime as unknown as { executeScript: ExecuteScript }).executeScript(
-        join(root, "flow.jh"),
-        "run_bad",
-        [],
+      const result = await runScriptProcess({
+        scriptsDir: env.JAIPH_SCRIPTS,
+        scriptName: "run_bad",
+        args: [],
         env,
-      );
+        cwdFallback: join(root, "flow.jh"),
+      });
       assert.equal(result.status, 1);
       assert.doesNotMatch(result.error, /E_ARGV_TOO_LARGE/, "ENOENT is not an oversized-argv failure");
       assert.match(result.error, /my-missing-interp/, "keeps the diagnosable interpreter name");

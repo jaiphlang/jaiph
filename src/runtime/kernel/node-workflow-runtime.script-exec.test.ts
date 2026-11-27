@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildRuntimeGraph } from "./graph";
 import { moduleScriptFileName } from "../../inline-script-name";
-import { NodeWorkflowRuntime, _scriptSpawn } from "./node-workflow-runtime";
+import { NodeWorkflowRuntime } from "./node-workflow-runtime";
+import { runScriptProcess, _scriptSpawn } from "./script-process";
 
 /** Minimal fake ChildProcess that emits `close(exitCode)` on the next tick. */
 function fakeChild(exitCode: number): EventEmitter {
@@ -69,19 +70,18 @@ for (const c of SHEBANG_CASES) {
   test(`executeScript: spawns resolved interpreter "${c.expected}" with the script path as argv[1] (${c.label} shebang)`, async () => {
     const root = mkdtempSync(join(tmpdir(), "jaiph-script-exec-"));
     try {
-      const { runtime, env, scriptsDir } = makeRuntime(root);
+      const { env, scriptsDir } = makeRuntime(root);
       const scriptName = `run_${c.label}`;
       const scriptPath = join(scriptsDir, scriptName);
       writeFileSync(scriptPath, `${c.shebang}\necho hi\n`);
       await withSpawnSpy(async (calls) => {
-        const result = await (runtime as unknown as {
-          executeScript: (
-            filePath: string,
-            scriptName: string,
-            args: string[],
-            env: NodeJS.ProcessEnv,
-          ) => Promise<{ status: number }>;
-        }).executeScript(join(root, "flow.jh"), scriptName, ["a1", "a2"], env);
+        const result = await runScriptProcess({
+          scriptsDir: env.JAIPH_SCRIPTS,
+          scriptName,
+          args: ["a1", "a2"],
+          env,
+          cwdFallback: join(root, "flow.jh"),
+        });
         assert.equal(result.status, 0);
         assert.equal(calls.length, 1, "expected exactly one spawn call");
         assert.equal(calls[0]!.command, c.expected, "spawned command is the resolved interpreter");
