@@ -86,28 +86,6 @@ Messages (code stays `E_PARSE`, column points at the offending token, never colu
 - `docs/jaiph-skill.md` "common mistakes" section lists the same fixes; run `npm run build` so `src/runtime/embedded-assets.ts` matches it.
 - `npm test` and `bash e2e/test_all.sh` pass. CHANGELOG entry under Unreleased.
 
-## Carry diagnostics as a typed error instead of a formatted string #dev-ready
-
-Source: code audit 2026-11-15. Output text stays byte-identical.
-
-### Current behavior
-
-`jaiphError` in `src/errors.ts` returns `new Error("file:line:col CODE msg")`. `diagnosticFromThrown` in `src/diagnostics.ts` (near line 48) recovers the fields with `/^(.+):(\d+):(\d+) (\S+) ([\s\S]+)$/`. `code` is typed `string`; there are about 30 distinct `E_*` codes and no central list. A message or path that contains text shaped like `:1:2 X ` can be mis-split.
-
-### Required behavior
-
-- `class JaiphError extends Error { file; line; col; code: DiagnosticCode }` with `message` exactly as today.
-- `DiagnosticCode` is a string-literal union in `src/errors.ts` listing every code in use.
-- `diagnosticFromThrown` uses `instanceof JaiphError` and no regex. A non-Jaiph error keeps today's fallback.
-- `jaiph compile --json` output is unchanged.
-
-### Acceptance
-
-- `test-fixtures/compiler-txtar/parse-errors-snapshot.json` and the other compiler snapshots are unchanged.
-- Test: a file path containing `:3:4 E_FAKE ` still yields the right file, line, column and code.
-- A test that every `E_*` literal in `src/` (outside tests) is a member of `DiagnosticCode`.
-- `npm test`, `npm run lint` pass.
-
 ## Remove bash-runtime leftovers and dead exports; stop shipping tests in dist #dev-ready
 
 Source: code audit 2026-11-15.

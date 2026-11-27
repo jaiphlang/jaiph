@@ -1118,3 +1118,27 @@ Source: code audit 2026-11-15. No behaviour change.
 - Unit tests for `RunRegistry`: concurrency cap, cancel before spawn, idempotent replay, cross-principal `get` returns nothing.
 - A test that every route in the table declares a capability or is in an explicit list of open routes (`/healthz`, `/docs`, `/openapi.json`, assets).
 - `npm test`, `npm run lint`, `npm run arch:check` pass.
+
+## Carry diagnostics as a typed error instead of a formatted string
+
+Completed: 2026-11-27
+
+Source: code audit 2026-11-15. Output text stays byte-identical.
+
+### Current behavior
+
+`jaiphError` in `src/errors.ts` returns `new Error("file:line:col CODE msg")`. `diagnosticFromThrown` in `src/diagnostics.ts` (near line 48) recovers the fields with `/^(.+):(\d+):(\d+) (\S+) ([\s\S]+)$/`. `code` is typed `string`; there are about 30 distinct `E_*` codes and no central list. A message or path that contains text shaped like `:1:2 X ` can be mis-split.
+
+### Required behavior
+
+- `class JaiphError extends Error { file; line; col; code: DiagnosticCode }` with `message` exactly as today.
+- `DiagnosticCode` is a string-literal union in `src/errors.ts` listing every code in use.
+- `diagnosticFromThrown` uses `instanceof JaiphError` and no regex. A non-Jaiph error keeps today's fallback.
+- `jaiph compile --json` output is unchanged.
+
+### Acceptance
+
+- `test-fixtures/compiler-txtar/parse-errors-snapshot.json` and the other compiler snapshots are unchanged.
+- Test: a file path containing `:3:4 E_FAKE ` still yields the right file, line, column and code.
+- A test that every `E_*` literal in `src/` (outside tests) is a member of `DiagnosticCode`.
+- `npm test`, `npm run lint` pass.
