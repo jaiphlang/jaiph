@@ -86,33 +86,6 @@ Messages (code stays `E_PARSE`, column points at the offending token, never colu
 - `docs/jaiph-skill.md` "common mistakes" section lists the same fixes; run `npm run build` so `src/runtime/embedded-assets.ts` matches it.
 - `npm test` and `bash e2e/test_all.sh` pass. CHANGELOG entry under Unreleased.
 
-## Extract a run registry and a route table from the serve handler #dev-ready
-
-Source: code audit 2026-11-15. No behaviour change.
-
-### Current behavior
-
-`src/cli/serve/handler.ts` is exempt from the lint caps (587 counted lines, 13 import sources).
-
-- About 220 lines own the run state: `runs`, `orderCounter`, `idempotencyIndex` (around lines 63–72, 149–221, 312–318, 578–623, 767–803).
-- Routing (lines 324–372) repeats "check method, check capability, decode id" eight times; the auth block is duplicated near 268–277.
-- Argument validation (lines 413–420) repeats `src/cli/shared/mcp-server.ts` near line 237.
-
-### Required behavior
-
-- `class RunRegistry { start(spec, args, identity, hooks); get(id, principal); list(principal, page); cancel(id); findIdempotent(key, argsHash); inFlight(); cancelAll() }` in its own file. It hides the concurrency cap, the cancel-before-spawn race, eviction, idempotency reservation, persistence, and ownership filtering.
-- Routing is a table `{ method, pattern, capability, handle }[]`, with auth and capability checks applied in one place.
-- MCP-over-HTTP and the run-file endpoints (events, artifacts) are two route modules over the registry.
-- One shared `validateToolArgs(spec, raw)` used by REST and MCP.
-- Every file is under the lint caps; remove `handler.ts` from the exemptions.
-
-### Acceptance
-
-- Handler unit tests, `integration/serve-server.test.ts`, `serve-auth.test.ts`, `serve-restart.test.ts` and the OpenAPI validation test pass with no change to expected status codes or bodies.
-- Unit tests for `RunRegistry`: concurrency cap, cancel before spawn, idempotent replay, cross-principal `get` returns nothing.
-- A test that every route in the table declares a capability or is in an explicit list of open routes (`/healthz`, `/docs`, `/openapi.json`, assets).
-- `npm test`, `npm run lint`, `npm run arch:check` pass.
-
 ## Carry diagnostics as a typed error instead of a formatted string #dev-ready
 
 Source: code audit 2026-11-15. Output text stays byte-identical.

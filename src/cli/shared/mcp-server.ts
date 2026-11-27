@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { errText } from "../../errors";
+import { validateToolArgs } from "./tool-args";
 import type { McpToolSpec } from "./mcp-tools";
 
 /**
@@ -263,27 +264,19 @@ export class McpServer {
         ? (params.arguments as Record<string, unknown>)
         : {};
 
-    const missing = spec.params.filter((p) => typeof rawArgs[p] !== "string");
-    if (missing.length > 0) {
+    const validated = validateToolArgs(spec, rawArgs);
+    if (!validated.ok) {
+      const list = validated.names.join(", ");
       this.writeError(
         id,
         JSONRPC_INVALID_PARAMS,
-        `missing or non-string argument(s) for tool "${spec.name}": ${missing.join(", ")}`,
+        validated.kind === "missing"
+          ? `missing or non-string argument(s) for tool "${spec.name}": ${list}`
+          : `unknown argument(s) for tool "${spec.name}": ${list}`,
       );
       return;
     }
-    const unknown = Object.keys(rawArgs).filter((k) => !spec.params.includes(k));
-    if (unknown.length > 0) {
-      this.writeError(
-        id,
-        JSONRPC_INVALID_PARAMS,
-        `unknown argument(s) for tool "${spec.name}": ${unknown.join(", ")}`,
-      );
-      return;
-    }
-
-    const args: Record<string, string> = {};
-    for (const p of spec.params) args[p] = rawArgs[p] as string;
+    const args = validated.args;
 
     // Track this call for progress routing + cancellation. Over HTTP (scope
     // present) the key is a server-generated one so two calls sharing the
