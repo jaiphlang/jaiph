@@ -71,6 +71,23 @@ test("the document pins info + bearer scheme + run/error component schemas", () 
   }
 });
 
+test("param descriptions from # name: lines flow into the OpenAPI request schema", () => {
+  const tools = toolsFrom(
+    [
+      "# Deploys the service.",
+      "# target: the deploy target (staging or prod)",
+      "export def deploy(target) {",
+      '  return "${target}"',
+      "}",
+    ].join("\n"),
+  );
+  const doc = buildOpenApi(tools, SERVER_INFO) as any;
+  const schema = doc.paths["/deploy"].post.requestBody.content["application/json"].schema;
+  assert.equal(schema.properties.target.description, "the deploy target (staging or prod)");
+  // The # target: line is removed from the operation description.
+  assert.equal(doc.paths["/deploy"].post.description, "Deploys the service.");
+});
+
 test("buildOpenApi validates for a multi-tool exported module too", async () => {
   const tools = toolsFrom(
     ["# Build.", "export def build(target) {", '  return "${target}"', "}", "", "# Deploy.", "export def deploy() {", '  return "ok"', "}", ""].join("\n"),

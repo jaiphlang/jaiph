@@ -389,7 +389,7 @@ The tool surface is derived from the **entry file only** (imports are never expo
 | No exports | No tools, plus a warning. |
 | `main` | Exposed only when it is the sole export, named after the sanitized file basename (`.jh` stripped, non-`[A-Za-z0-9_-]` → `_`, truncated to 128; an empty result falls back to the literal `def`). Skipped when it is not the sole export, or when the sanitized name would collide with an already-exposed def. |
 
-Tool descriptions come from the `#` comment lines directly above each def (shebang lines dropped, `#` prefix stripped); the fallback is `Run the "<name>" def from <basename>.` Every parameter is a required string in the input schema.
+Tool descriptions come from the `#` comment lines directly above each def (shebang lines dropped, `#` prefix stripped); the fallback is `Run the "<name>" def from <basename>.` Within that comment block, a line of the form `# <param>: text`, where `<param>` is one of the def's parameters, becomes that parameter's `description` in the input schema (and the OpenAPI request schema) and is removed from the tool description; a `# word: text` line whose word names no parameter stays in the description. Every parameter is a required string in the input schema. At startup `jaiph mcp` and `jaiph serve` print one warning to stderr for each exported def with no description comment and for each parameter with no `# <param>: text` line; `jaiph run` derives no tools and prints no such warning.
 
 ### Execution and hot reload
 

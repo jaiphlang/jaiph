@@ -73,7 +73,7 @@ Calls return an output handle. Before capturing, interpolating, passing, or stre
 
 ## Choose how users invoke it
 
-The same `.jh` program can run from the CLI, expose tools over MCP, or serve an HTTP API. Treat exported def names, comments, and parameters as a public interface.
+The same `.jh` program can run from the CLI, expose tools over MCP, or serve an HTTP API. Treat exported def names, comments, and parameters as a public interface. In an exported def's leading comment, a `# <param>: text` line documents that parameter in the MCP and OpenAPI schemas; see [MCP server in 30 seconds](https://jaiph.org/how-to/mcp).
 
 - Use `jaiph run <file.jh> [args…]` for a command-line program with `export def main`; see [CLI](https://jaiph.org/reference/cli).
 - Use `jaiph mcp <file.jh>` to expose exported defs as MCP tools over stdio; see [MCP server in 30 seconds](https://jaiph.org/how-to/mcp).

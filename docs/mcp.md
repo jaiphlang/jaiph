@@ -45,7 +45,7 @@ Jaiph derives tools from the entry file's exported defs; see [the `jaiph mcp` re
 
 ## 4. Write tool descriptions as comments
 
-A tool's description comes from the `#` comment lines directly above the def; see [the `jaiph mcp` reference](cli.md#jaiph-mcp) for how those comments are parsed and the fallback when none exist.
+A tool's description comes from the `#` comment lines directly above the def, and a `# <param>: text` line inside that block documents that parameter; see [the `jaiph mcp` reference](cli.md#jaiph-mcp) for how those comments are parsed, the fallback when none exist, and the startup warnings for undocumented defs and parameters.
 
 ## 5. Understand the input and result
 
