@@ -168,7 +168,7 @@ function killSingleProcess(pid: number, signal: NodeJS.Signals): void {
 // --- Leader-spawned child process groups -----------------------------------
 //
 // The leader spawns two kinds of child it may terminate mid-flight: `script`
-// subprocesses (`spawnAndCapture` in `node-workflow-runtime.ts`) and agent
+// subprocesses (`spawnAndCapture` in `script-process.ts`) and agent
 // backends (`runBackend` in `prompt-backends.ts`). The idle-output kill and the
 // prompt watchdog terminate one of those with `killProcessTree`, whose POSIX
 // group kill (`process.kill(-pid, …)`) only reaches the child's subtree when the
