@@ -86,28 +86,6 @@ Messages (code stays `E_PARSE`, column points at the offending token, never colu
 - `docs/jaiph-skill.md` "common mistakes" section lists the same fixes; run `npm run build` so `src/runtime/embedded-assets.ts` matches it.
 - `npm test` and `bash e2e/test_all.sh` pass. CHANGELOG entry under Unreleased.
 
-## Turn the lint cap exemptions into a ratchet #dev-ready
-
-Source: code audit 2026-11-15.
-
-### Current behavior
-
-`eslint.config.mjs` turns `max-lines` (cap 400) and the runtime-import cap (8) `"off"` for three files with a "do not extend" comment. `src/eslint-caps.test.ts` only checks which files are exempt, not their size. Since the exemption was added, `src/runtime/kernel/node-workflow-runtime.ts` grew from 1698 to 2153 counted lines.
-
-Measured today (counted lines / runtime import sources): `node-workflow-runtime.ts` 2153 / 25, `src/cli/serve/handler.ts` 587 / 13, `src/cli/commands/run.ts` 480 / 24. The numbers in the override comments are stale.
-
-### Required behavior
-
-- Replace `"off"` with per-file maxima equal to today's measured values (re-measure at implementation time).
-- The caps test asserts, for each exempt file, that the configured maximum equals the measured value, so a split must lower the number in the same change and growth fails lint.
-- `docs/agent-analyzability.md` describes the ratchet.
-
-### Acceptance
-
-- `npm run lint` passes unchanged.
-- Adding one counted line or one import source to an exempt file fails lint (test with a synthetic copy, as the existing caps tests do).
-- A configured maximum above the measured value fails `src/eslint-caps.test.ts`.
-
 ## Extract script subprocess execution from the workflow runtime #dev-ready
 
 Source: code audit 2026-11-15. No behaviour change.
