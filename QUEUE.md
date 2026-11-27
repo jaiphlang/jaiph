@@ -19,7 +19,7 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Accept a trailing # comment after any statement, and compile the doc samples #dev-ready
+## Accept a trailing # comment after any statement, and compile the doc samples #dev-ready #in-progress
 
 Source: code audit 2026-11-15. Reproduced with the built CLI.
 
@@ -49,7 +49,7 @@ Doc samples fail for this reason: `docs/language.md` lines 171, 200, 365, 410–
 - The doc-sample test passes with all samples in `docs/language.md` and `docs/testing.md` compiled, not opted out, unless they show an error on purpose.
 - `integration/format-roundtrip.test.ts`, `npm test`, `bash e2e/test_all.sh` pass. Tree-sitter / TextMate grammars under `grammars/` and `plugins/` highlight the trailing comment. CHANGELOG entry under Unreleased.
 
-## Make parse errors for common agent mistakes say what to change #dev-ready
+## Make parse errors for common agent mistakes say what to change #dev-ready #in-progress
 
 Source: code audit 2026-11-15. Messages captured verbatim from the built CLI.
 
@@ -85,27 +85,6 @@ Messages (code stays `E_PARSE`, column points at the offending token, never colu
 - No message in the snapshot contains `call call`.
 - `docs/jaiph-skill.md` "common mistakes" section lists the same fixes; run `npm run build` so `src/runtime/embedded-assets.ts` matches it.
 - `npm test` and `bash e2e/test_all.sh` pass. CHANGELOG entry under Unreleased.
-
-## Describe MCP tool parameters from def comments #dev-ready
-
-Source: code audit 2026-11-15. Confirmed with a live `tools/list`.
-
-### Current behavior
-
-`src/cli/shared/mcp-tools.ts` (around lines 54–60) emits `{ "type": "string" }` for every parameter, all required, with no per-parameter description. An exported def with no comment gets the description `Run the "explode" def from tools.jh.` The repo's own hub (`.jaiph/main.jh`) explains parameters in free-text comments and uses the convention "optional args use \"\"". The OpenAPI document (`src/cli/serve/openapi.ts`) has the same gap.
-
-### Required behavior
-
-- In the comment block directly above an exported def, a line of the form `# name: text` where `name` is one of the def's parameters becomes `properties[name].description` in the MCP input schema and the OpenAPI request schema. Those lines are removed from the tool description; the rest of the comment stays the description.
-- `jaiph mcp` and `jaiph serve` print one warning to stderr at startup for each exported def with no comment, and for each parameter with no description. No warning in `jaiph run`.
-- No change to required-ness or types.
-
-### Acceptance
-
-- `src/cli/shared/mcp-tools.test.ts`: comment with two `# name: text` lines gives two parameter descriptions and a tool description without those lines; a `# other: text` line that names no parameter stays in the description.
-- OpenAPI unit test for the same def.
-- Test that the warning is printed once per undocumented def by `jaiph mcp` and not by `jaiph run`.
-- `docs/mcp.md` and `docs/jaiph-skill.md` document the comment form (`npm run build` to refresh `src/runtime/embedded-assets.ts`). CHANGELOG entry under Unreleased.
 
 ## Fix AGENT.md test paths and CLI usage drift #dev-ready
 

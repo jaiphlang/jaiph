@@ -139,6 +139,69 @@ test("deriveTools: zero params produce an object schema without required", () =>
   });
 });
 
+// === deriveTools: per-parameter descriptions from # name: text lines ===
+
+test("deriveTools: # param: lines become param descriptions; a non-param : line stays in the description", () => {
+  const m = mod(
+    [
+      "# Deploys the service.",
+      "# target: the deploy target (staging or prod)",
+      "# mode: fast or safe",
+      "# other: not a parameter, stays in the description",
+      "export def deploy(target, mode) {",
+      "  log target",
+      "}",
+    ].join("\n"),
+  );
+  const { tools } = deriveTools(m, FILE);
+  assert.equal(tools[0].inputSchema.properties.target.description, "the deploy target (staging or prod)");
+  assert.equal(tools[0].inputSchema.properties.mode.description, "fast or safe");
+  // The two # param: lines are removed; the # other: line names no parameter, so it stays.
+  assert.equal(tools[0].description, "Deploys the service.\nother: not a parameter, stays in the description");
+});
+
+test("deriveTools: an undescribed parameter keeps a bare string schema", () => {
+  const m = mod(
+    [
+      "# Builds.",
+      "# target: what to build",
+      "export def build(target, mode) {",
+      "  log target",
+      "}",
+    ].join("\n"),
+  );
+  const { tools } = deriveTools(m, FILE);
+  assert.deepEqual(tools[0].inputSchema.properties.target, { type: "string", description: "what to build" });
+  assert.deepEqual(tools[0].inputSchema.properties.mode, { type: "string" });
+});
+
+// === deriveTools: startup warnings for undocumented defs and params ===
+
+test("deriveTools: warns once for an undocumented def and once per undescribed parameter", () => {
+  const m = mod(["export def build(target) {", "  log target", "}"].join("\n"));
+  const { warnings } = deriveTools(m, FILE);
+  const descWarnings = warnings.filter((w) => w.includes('def "build"') && w.includes("no description comment"));
+  assert.equal(descWarnings.length, 1, "exactly one no-description warning for the def");
+  assert.ok(
+    warnings.some((w) => w.includes('def "build" parameter "target"') && w.includes("no description")),
+    "one warning for the undescribed parameter",
+  );
+});
+
+test("deriveTools: a fully documented def produces no description or parameter warnings", () => {
+  const m = mod(
+    [
+      "# Builds the target.",
+      "# target: what to build",
+      "export def build(target) {",
+      "  log target",
+      "}",
+    ].join("\n"),
+  );
+  const { warnings } = deriveTools(m, FILE);
+  assert.deepEqual(warnings, []);
+});
+
 // === assertServeToolNames: reserved-route collisions ===
 
 test("assertServeToolNames rejects a def whose REST name collides with a reserved route, naming both", () => {

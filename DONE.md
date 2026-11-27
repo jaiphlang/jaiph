@@ -889,3 +889,26 @@ A `returns` schema is a flat `{ field: type, … }` with `string`, `number` or `
 - Malformed schemas (an empty union, `"a" |`, a nested `[[…]]`, a record inside a record) are `E_PARSE` at compile time with a message that says what to change.
 - Existing flat schemas behave exactly as before (the current `returns` tests pass unchanged).
 - Every bullet above has a test that fails when the behavior is broken; `docs/language.md` and `docs/grammar.md` examples compile.
+
+## Describe MCP tool parameters from def comments
+
+Completed: 2026-11-27
+
+Source: code audit 2026-11-15. Confirmed with a live `tools/list`.
+
+### Current behavior
+
+`src/cli/shared/mcp-tools.ts` (around lines 54–60) emits `{ "type": "string" }` for every parameter, all required, with no per-parameter description. An exported def with no comment gets the description `Run the "explode" def from tools.jh.` The repo's own hub (`.jaiph/main.jh`) explains parameters in free-text comments and uses the convention "optional args use \"\"". The OpenAPI document (`src/cli/serve/openapi.ts`) has the same gap.
+
+### Required behavior
+
+- In the comment block directly above an exported def, a line of the form `# name: text` where `name` is one of the def's parameters becomes `properties[name].description` in the MCP input schema and the OpenAPI request schema. Those lines are removed from the tool description; the rest of the comment stays the description.
+- `jaiph mcp` and `jaiph serve` print one warning to stderr at startup for each exported def with no comment, and for each parameter with no description. No warning in `jaiph run`.
+- No change to required-ness or types.
+
+### Acceptance
+
+- `src/cli/shared/mcp-tools.test.ts`: comment with two `# name: text` lines gives two parameter descriptions and a tool description without those lines; a `# other: text` line that names no parameter stays in the description.
+- OpenAPI unit test for the same def.
+- Test that the warning is printed once per undocumented def by `jaiph mcp` and not by `jaiph run`.
+- `docs/mcp.md` and `docs/jaiph-skill.md` document the comment form (`npm run build` to refresh `src/runtime/embedded-assets.ts`). CHANGELOG entry under Unreleased.

@@ -1,10 +1,17 @@
 import { basename } from "node:path";
 import type { jaiphModule, Def } from "../../types";
 
+/** JSON Schema fragment for one MCP tool parameter (all Jaiph params are strings). */
+export interface McpParamSchema {
+  type: "string";
+  /** From a `# <param>: text` line in the def's leading comment, when present. */
+  description?: string;
+}
+
 /** JSON Schema fragment for one MCP tool input (all Jaiph params are strings). */
 export interface McpInputSchema {
   type: "object";
-  properties: Record<string, { type: "string" }>;
+  properties: Record<string, McpParamSchema>;
   required?: string[];
   additionalProperties: false;
 }
@@ -60,25 +67,80 @@ export function toolNameFromFile(inputAbs: string): string {
   return slug.length > 0 ? slug.slice(0, 128) : "def";
 }
 
-/**
- * Build the tool description from the def's leading comments.
- * Comment lines are stored raw (including `#`); shebang lines are dropped.
- */
-function describeDef(wf: Def, inputAbs: string): string {
-  const lines = wf.comments
-    .filter((c) => !c.startsWith("#!"))
-    .map((c) => c.replace(/^#\s?/, "").trimEnd())
-    .filter((c) => c.length > 0);
-  if (lines.length > 0) return lines.join("\n");
-  return `Run the "${wf.name}" def from ${basename(inputAbs)}.`;
+/** The description text plus the per-parameter descriptions derived from one def's comments. */
+interface DefDescription {
+  description: string;
+  /** `param` → description, from `# <param>: text` lines. Omits undescribed params. */
+  paramDescriptions: Record<string, string>;
+  /** False when no prose comment remained, so the fallback description was used. */
+  hasDescription: boolean;
 }
 
-function schemaForParams(params: string[]): McpInputSchema {
-  const properties: Record<string, { type: "string" }> = {};
-  for (const p of params) properties[p] = { type: "string" };
+/**
+ * Derive the tool description and per-parameter descriptions from a def's
+ * leading comments. Shebang lines are dropped and the `#` prefix stripped. A
+ * line of the form `# <name>: text` whose `name` is one of the def's parameters
+ * becomes that parameter's description and is removed from the tool description;
+ * every other non-empty line stays in the description. The fallback description
+ * names the def and file when no prose line remains.
+ */
+function describeDef(wf: Def, inputAbs: string): DefDescription {
+  const params = new Set(wf.params);
+  const paramDescriptions: Record<string, string> = {};
+  const descLines: string[] = [];
+  for (const raw of wf.comments) {
+    if (raw.startsWith("#!")) continue;
+    const line = raw.replace(/^#\s?/, "").trimEnd();
+    const paramLine = /^([^:\s]+):\s*(\S.*)$/.exec(line);
+    if (paramLine && params.has(paramLine[1])) {
+      paramDescriptions[paramLine[1]] = paramLine[2].trim();
+      continue;
+    }
+    if (line.length > 0) descLines.push(line);
+  }
+  if (descLines.length > 0) {
+    return { description: descLines.join("\n"), paramDescriptions, hasDescription: true };
+  }
+  return {
+    description: `Run the "${wf.name}" def from ${basename(inputAbs)}.`,
+    paramDescriptions,
+    hasDescription: false,
+  };
+}
+
+function schemaForParams(params: string[], descriptions: Record<string, string>): McpInputSchema {
+  const properties: Record<string, McpParamSchema> = {};
+  for (const p of params) {
+    properties[p] = p in descriptions ? { type: "string", description: descriptions[p] } : { type: "string" };
+  }
   const schema: McpInputSchema = { type: "object", properties, additionalProperties: false };
   if (params.length > 0) schema.required = [...params];
   return schema;
+}
+
+/**
+ * Build one tool spec and append startup warnings for what an operator should
+ * document: a def with no description comment, and every parameter missing a
+ * `# <param>: text` description line. `jaiph mcp` / `jaiph serve` print these to
+ * stderr; `jaiph run` never derives tools, so it never warns.
+ */
+function buildTool(wf: Def, name: string, def: string, inputAbs: string, warnings: string[]): McpToolSpec {
+  const { description, paramDescriptions, hasDescription } = describeDef(wf, inputAbs);
+  if (!hasDescription) {
+    warnings.push(`def "${wf.name}" has no description comment; add a leading # comment line`);
+  }
+  for (const p of wf.params) {
+    if (!(p in paramDescriptions)) {
+      warnings.push(`def "${wf.name}" parameter "${p}" has no description; add a "# ${p}: …" comment line`);
+    }
+  }
+  return {
+    name,
+    def,
+    description,
+    params: [...wf.params],
+    inputSchema: schemaForParams(wf.params, paramDescriptions),
+  };
 }
 
 /**
@@ -102,13 +164,7 @@ export function deriveTools(mod: jaiphModule, inputAbs: string): DeriveToolsResu
   const named = candidates.filter((w) => w.name !== "main");
 
   for (const wf of named) {
-    tools.push({
-      name: wf.name,
-      def: wf.name,
-      description: describeDef(wf, inputAbs),
-      params: [...wf.params],
-      inputSchema: schemaForParams(wf.params),
-    });
+    tools.push(buildTool(wf, wf.name, wf.name, inputAbs, warnings));
     taken.add(wf.name);
   }
 
@@ -122,13 +178,7 @@ export function deriveTools(mod: jaiphModule, inputAbs: string): DeriveToolsResu
       if (taken.has(slug)) {
         warnings.push(`def "main" skipped: tool name "${slug}" already taken`);
       } else {
-        tools.push({
-          name: slug,
-          def: "main",
-          description: describeDef(mainWf, inputAbs),
-          params: [...mainWf.params],
-          inputSchema: schemaForParams(mainWf.params),
-        });
+        tools.push(buildTool(mainWf, slug, "main", inputAbs, warnings));
       }
     }
   }

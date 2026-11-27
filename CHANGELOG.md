@@ -1,3 +1,7 @@
+# Unreleased
+
+- **Feat — CLI (MCP / serve):** An exported def's parameters can now be described from its leading comment. A `# <param>: text` line, where `<param>` is one of the def's parameters, becomes that parameter's `description` in the MCP input schema and the OpenAPI request schema and is removed from the tool description; a `# word: text` line whose word names no parameter stays in the description. Parameters are still required strings, and types are unchanged. At startup `jaiph mcp` and `jaiph serve` print one stderr warning per exported def with no description comment and per parameter with no `# <param>: text` line; `jaiph run` derives no tools and prints no such warning. `src/cli/shared/mcp-tools.ts`. Docs: [CLI — `jaiph mcp`](docs/cli.md#jaiph-mcp) (owner), [MCP server in 30 seconds](docs/mcp.md), [Agent Skill](docs/jaiph-skill.md). Tests: `src/cli/shared/mcp-tools.test.ts` (two `# name:` lines give two param descriptions and a cleaned tool description; a non-param `:` line stays; one warning per undocumented def and param), `src/cli/serve/openapi.test.ts` (param description in the request schema), `e2e/tests/158_mcp_param_descriptions.sh` (`tools/list` carries the descriptions; the warning prints for `jaiph mcp` but not `jaiph run`).
+
 # 0.16.2
 
 ## Summary
