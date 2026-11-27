@@ -8,7 +8,6 @@ import {
   summarizeError,
   resolveFailureDetails,
   hasFatalRuntimeStderr,
-  extractRunMeta,
   latestRunFiles,
   readFailedStepOutput,
   failedStepArtifactPaths,
@@ -117,48 +116,6 @@ test("hasFatalRuntimeStderr: returns false for whitespace-only stderr", () => {
 
 test("hasFatalRuntimeStderr: returns true for non-empty stderr when debug is off", () => {
   assert.equal(hasFatalRuntimeStderr("error occurred", false), true);
-});
-
-// === extractRunMeta ===
-
-test("extractRunMeta: extracts status from meta line", () => {
-  const output = "visible line\n__JAIPH_META_STATUS__:42\nmore output";
-  const result = extractRunMeta(output);
-  assert.equal(result.status, 42);
-  assert.equal(result.output, "visible line\nmore output");
-});
-
-test("extractRunMeta: extracts run dir from meta line", () => {
-  const output = "__JAIPH_META_RUN_DIR__:/tmp/runs/2024\nvisible";
-  const result = extractRunMeta(output);
-  assert.equal(result.runDir, "/tmp/runs/2024");
-  assert.equal(result.output, "visible");
-});
-
-test("extractRunMeta: returns undefined status and runDir when no meta lines", () => {
-  const output = "just regular output\nnothing special";
-  const result = extractRunMeta(output);
-  assert.equal(result.status, undefined);
-  assert.equal(result.runDir, undefined);
-  assert.equal(result.output, "just regular output\nnothing special");
-});
-
-test("extractRunMeta: ignores invalid status (NaN)", () => {
-  const output = "__JAIPH_META_STATUS__:notanumber";
-  const result = extractRunMeta(output);
-  assert.equal(result.status, undefined);
-});
-
-test("extractRunMeta: ignores empty run dir value", () => {
-  const output = "__JAIPH_META_RUN_DIR__:";
-  const result = extractRunMeta(output);
-  assert.equal(result.runDir, undefined);
-});
-
-test("extractRunMeta: trims trailing whitespace from visible output", () => {
-  const output = "line1\nline2\n\n";
-  const result = extractRunMeta(output);
-  assert.equal(result.output, "line1\nline2");
 });
 
 // === latestRunFiles ===

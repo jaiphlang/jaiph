@@ -1,5 +1,4 @@
 import { basename } from "node:path";
-import { errText } from "../../errors";
 import { writeFileSync } from "node:fs";
 import { loadModuleGraph, readModuleGraph } from "../../transpiler";
 import { buildRuntimeGraph } from "./graph";
@@ -67,13 +66,4 @@ export async function runWorkflowRunner(positional: string[]): Promise<number> {
     "utf8",
   );
   return status;
-}
-
-if (require.main === module) {
-  runWorkflowRunner(process.argv.slice(2))
-    .then((status) => process.exit(status))
-    .catch((err) => {
-      process.stderr.write(`jaiph node runner: ${errText(err)}\n`);
-      process.exit(1);
-    });
 }

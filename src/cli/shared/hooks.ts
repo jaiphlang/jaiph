@@ -4,7 +4,6 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { resolveShell } from "../../runtime";
-import type { HookConfig, HookEventName, HookPayload } from "../../types";
 import type { StepEvent } from "./events";
 
 // Slice-neutral hook core: config discovery, merge, dispatch, and payload
@@ -12,6 +11,56 @@ import type { StepEvent } from "./events";
 // serve`, and `jaiph mcp` (via the workflow-call executor), so the payload
 // contract and trust gating live in one place. The emitter-subscription glue
 // that only the interactive tree needs stays in `../run/hooks.ts`.
+
+// Hook types live here (next to their only consumers) rather than in the
+// layer-0 `src/types.ts`: they are a CLI-run concern, not part of the compiler
+// AST schema.
+
+/** Supported hook event names for jaiph run lifecycle. */
+export type HookEventName =
+  | "run_start"
+  | "run_end"
+  | "step_start"
+  | "step_end";
+
+/** Schema for hooks.json: event name -> array of shell commands to run. */
+export interface HookConfig {
+  run_start?: string[];
+  run_end?: string[];
+  step_start?: string[];
+  step_end?: string[];
+}
+
+/** Payload passed to hook commands (JSON on stdin). */
+export interface HookPayload {
+  event: HookEventName;
+  /** Workflow run id (from runtime; empty for run_start until first step). */
+  run_id: string;
+  /** Step id (only for step_start/step_end). */
+  step_id?: string;
+  /** Step kind: workflow, script, prompt. */
+  step_kind?: string;
+  /** Step name (e.g. main, scan_passes). */
+  step_name?: string;
+  /** Exit status (step_end: 0 = success; run_end: resolved status). */
+  status?: number;
+  /** ISO timestamp when event occurred. */
+  timestamp: string;
+  /** Elapsed ms for step (step_end) or total run (run_end). */
+  elapsed_ms?: number;
+  /** Absolute path to the workflow file being run. */
+  run_path: string;
+  /** Workspace root (project directory). */
+  workspace: string;
+  /** Run directory (logs); set for run_end and step_end when available. */
+  run_dir?: string;
+  /** Path to run_summary.jsonl; set for run_end when available. */
+  summary_file?: string;
+  /** Step stdout log path (step_end). */
+  out_file?: string;
+  /** Step stderr log path (step_end). */
+  err_file?: string;
+}
 
 const HOOKS_FILENAME = "hooks.json";
 

@@ -81,42 +81,6 @@ export function hasFatalRuntimeStderr(stderr: string, debugEnabled: boolean): bo
   return true;
 }
 
-export type RunMeta = {
-  output: string;
-  status?: number;
-  runDir?: string;
-};
-
-export function extractRunMeta(output: string): RunMeta {
-  const lines = output.split(/\r?\n/);
-  const visible: string[] = [];
-  let status: number | undefined;
-  let runDir: string | undefined;
-  for (const line of lines) {
-    if (line.startsWith("__JAIPH_META_STATUS__:")) {
-      const raw = line.slice("__JAIPH_META_STATUS__:".length).trim();
-      const parsed = Number.parseInt(raw, 10);
-      if (!Number.isNaN(parsed)) {
-        status = parsed;
-      }
-      continue;
-    }
-    if (line.startsWith("__JAIPH_META_RUN_DIR__:")) {
-      const raw = line.slice("__JAIPH_META_RUN_DIR__:".length).trim();
-      if (raw) {
-        runDir = raw;
-      }
-      continue;
-    }
-    visible.push(line);
-  }
-  return {
-    output: visible.join("\n").trimEnd(),
-    status,
-    runDir,
-  };
-}
-
 export function latestRunFiles(runDir: string): { out?: string; err?: string } {
   try {
     const files = readdirSync(runDir).sort();

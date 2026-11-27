@@ -14,14 +14,6 @@ export function moduleSymbolForFile(inputFile: string, rootDir: string): string 
   return toWorkflowSymbol(resolve(inputFile), resolve(rootDir));
 }
 
-export function toImportSource(importPath: string, inputFile: string, rootDir: string): string {
-  const importedFile = resolveImportPath(inputFile, importPath);
-  const importedRel = relative(rootDir, importedFile).replace(JAIPH_EXT_REGEX, ".sh");
-  const currentRel = relative(rootDir, inputFile).replace(JAIPH_EXT_REGEX, ".sh");
-  const currentDir = dirname(currentRel);
-  return relative(currentDir, importedRel).split(sep).join("/");
-}
-
 /** True when `target` is `root` or a file inside `root`. */
 export function isUnderRoot(root: string, target: string): boolean {
   if (root.includes("\0") || target.includes("\0")) return false;

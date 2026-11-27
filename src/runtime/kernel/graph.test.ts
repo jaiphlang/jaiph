@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildRuntimeGraph, lookupScript, lookupDef } from "./graph";
+import { buildRuntimeGraph, resolveScriptRef, resolveDefRef } from "./graph";
 
 function write(filePath: string, content: string): void {
   writeFileSync(filePath, content, "utf8");
@@ -67,17 +67,17 @@ export def main() {
 }`,
     );
     const g = buildRuntimeGraph(main);
-    const localWf = lookupDef(g, main, { value: "main", loc: { line: 1, col: 1 } });
+    const localWf = resolveDefRef(g, main, { value: "main", loc: { line: 1, col: 1 } })?.def ?? null;
     assert.equal(localWf?.name, "main");
-    const importedWf = lookupDef(g, main, { value: "lib.inner", loc: { line: 1, col: 1 } });
+    const importedWf = resolveDefRef(g, main, { value: "lib.inner", loc: { line: 1, col: 1 } })?.def ?? null;
     assert.equal(importedWf?.name, "inner");
-    const localHelper = lookupDef(g, main, { value: "local_check", loc: { line: 1, col: 1 } });
+    const localHelper = resolveDefRef(g, main, { value: "local_check", loc: { line: 1, col: 1 } })?.def ?? null;
     assert.equal(localHelper?.name, "local_check");
-    const importedHelper = lookupDef(g, main, { value: "lib.check", loc: { line: 1, col: 1 } });
+    const importedHelper = resolveDefRef(g, main, { value: "lib.check", loc: { line: 1, col: 1 } })?.def ?? null;
     assert.equal(importedHelper?.name, "check");
-    assert.equal(lookupScript(g, main, "local_script")?.name, "local_script");
-    assert.equal(lookupScript(g, main, "lib.helper")?.name, "helper");
-    assert.equal(lookupDef(g, main, { value: "lib.missing", loc: { line: 1, col: 1 } }), null);
+    assert.equal(resolveScriptRef(g, main, "local_script")?.script.name, "local_script");
+    assert.equal(resolveScriptRef(g, main, "lib.helper")?.script.name, "helper");
+    assert.equal(resolveDefRef(g, main, { value: "lib.missing", loc: { line: 1, col: 1 } })?.def ?? null, null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

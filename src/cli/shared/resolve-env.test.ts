@@ -12,19 +12,6 @@ test("resolveRuntimeEnv: sets JAIPH_WORKSPACE from workspaceRoot", () => {
   assert.equal(env.JAIPH_WORKSPACE, "/workspace");
 });
 
-test("resolveRuntimeEnv: does not set JAIPH_STDLIB (removed)", () => {
-  const saved = process.env.JAIPH_STDLIB;
-  process.env.JAIPH_STDLIB = "/tmp/should-be-cleaned";
-  try {
-    const config: JaiphConfig = {};
-    const env = resolveRuntimeEnv(config, "/ws", "/ws/main.sh");
-    assert.equal(env.JAIPH_STDLIB, undefined);
-  } finally {
-    if (saved !== undefined) process.env.JAIPH_STDLIB = saved;
-    else delete process.env.JAIPH_STDLIB;
-  }
-});
-
 test("resolveRuntimeEnv: does not map agent.model from config into JAIPH_AGENT_MODEL", () => {
   const saved = process.env.JAIPH_AGENT_MODEL;
   delete process.env.JAIPH_AGENT_MODEL;
@@ -81,8 +68,6 @@ test("resolveRuntimeEnv: cleans transient keys", () => {
     const config: JaiphConfig = {};
     const env = resolveRuntimeEnv(config, "/ws", "/ws/main.sh");
     assert.equal(env.JAIPH_RUN_DIR, undefined);
-    assert.equal(env.BASH_ENV, undefined);
-    assert.equal(env.JAIPH_PRECEDING_FILES, undefined);
     assert.equal(env.JAIPH_RUN_SUMMARY_FILE, undefined);
     assert.equal(env.JAIPH_MODULE_GRAPH_FILE, undefined);
   } finally {

@@ -1,8 +1,7 @@
 import { resolve } from "node:path";
-import { loadModuleGraph, type ModuleGraph, type ModuleNode } from "../../transpiler";
+import { loadModuleGraph, type ModuleGraph } from "../../transpiler";
 import type { ScriptDef, Def, DefRef, PromptDef, jaiphModule } from "../../types";
 
-export type RuntimeModuleNode = ModuleNode;
 export type RuntimeGraph = ModuleGraph;
 
 export interface ResolvedDef {
@@ -56,10 +55,6 @@ export function buildRuntimeGraph(
   return graph;
 }
 
-export function lookupDef(graph: RuntimeGraph, fromFile: string, ref: DefRef): Def | null {
-  return resolveDefRef(graph, fromFile, ref)?.def ?? null;
-}
-
 export function resolveDefRef(graph: RuntimeGraph, fromFile: string, ref: DefRef): ResolvedDef | null {
   const node = graph.modules.get(resolve(fromFile));
   if (!node) return null;
@@ -94,10 +89,6 @@ export function resolvePromptRef(graph: RuntimeGraph, fromFile: string, ref: str
   if (!importedNode) return null;
   const prompt = importedNode.ast.prompts?.find((p) => p.name === name) ?? null;
   return prompt ? { filePath: importedNode.filePath, prompt } : null;
-}
-
-export function lookupScript(graph: RuntimeGraph, fromFile: string, ref: string): ScriptDef | null {
-  return resolveScriptRef(graph, fromFile, ref)?.script ?? null;
 }
 
 export function resolveScriptRef(graph: RuntimeGraph, fromFile: string, ref: string): ResolvedScript | null {

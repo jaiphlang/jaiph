@@ -1158,4 +1158,47 @@ describe("arch:check dependency-cruiser guard", () => {
       rmSync(good, { recursive: true, force: true });
     }
   });
+
+  it("AC31: src/config.ts importing above parse (runtime/transpile) is an error; layer-0 and src/parser.ts pass", () => {
+    // Failing case: config.ts reaches up into the runtime layer.
+    const bad = makeFixture({
+      "src/config.ts":
+        'import { y } from "./runtime/kernel/graph";\nexport const x = y;\n',
+      "src/runtime/kernel/graph.ts": "export const y = 1;\n",
+    });
+    try {
+      const { status, output } = depcruise(bad, [
+        "src",
+        "--config",
+        configPath,
+        "--output-type",
+        "err",
+      ]);
+      assert.notEqual(status, 0, "config.ts importing runtime must fail");
+      assert.match(output, /config-only-layer0-and-parser/);
+    } finally {
+      rmSync(bad, { recursive: true, force: true });
+    }
+
+    // Passing case: config.ts imports only a layer-0 leaf and the parse entry.
+    const good = makeFixture({
+      "src/config.ts":
+        'import { t } from "./types";\nimport { p } from "./parser";\nexport const x = t + p;\n',
+      "src/types.ts": "export const t = 1;\n",
+      "src/parser.ts": "export const p = 2;\n",
+    });
+    try {
+      const { status, output } = depcruise(good, [
+        "src",
+        "--config",
+        configPath,
+        "--output-type",
+        "err",
+      ]);
+      assert.equal(status, 0, "config.ts importing layer 0 and src/parser.ts must pass");
+      assert.doesNotMatch(output, /config-only-layer0-and-parser/);
+    } finally {
+      rmSync(good, { recursive: true, force: true });
+    }
+  });
 });

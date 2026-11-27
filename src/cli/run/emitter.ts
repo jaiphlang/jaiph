@@ -1,5 +1,5 @@
 import type { StepEvent, LogEvent } from "../shared/events";
-import type { HookPayload } from "../../types";
+import type { HookPayload } from "../shared/hooks";
 
 export type StepStartData = {
   event: StepEvent;

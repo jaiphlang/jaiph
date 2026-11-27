@@ -136,6 +136,14 @@ module.exports = {
       to: { path: CLI_SLICE, pathNot: "^src/cli/$1/" },
     },
     {
+      name: "config-only-layer0-and-parser",
+      comment:
+        "src/config.ts is a shared helper imported by runtime and cli; it may import only the layer-0 leaves and the parse public entry (src/parser.ts), never parse internals, transpile, runtime, or cli. See docs/agent-analyzability.md.",
+      severity: "error",
+      from: { path: "^src/config\\.ts$" },
+      to: { path: "^src/", pathNot: `${LAYER0}|^src/parser\\.ts$|^src/config\\.ts$` },
+    },
+    {
       name: "no-shared-imports-run",
       comment:
         "src/cli/shared is the slice-neutral host-execution core (env, lifecycle, events, hooks, the host launcher, the workflow-call executor). serve/mcp reach host runs through it, so it must not import the interactive `run` slice — that would make serve/mcp transitively depend on run. Move what shared needs down into shared instead.",
