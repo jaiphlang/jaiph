@@ -21,7 +21,6 @@ const TOUCHED = [
   "JAIPH_TEST_MODE", "JAIPH_RUNS_DIR", "JAIPH_SCRIPTS", "JAIPH_WORKSPACE",
   "JAIPH_RUN_DIR", "JAIPH_RUN_SUMMARY_FILE", "JAIPH_ARTIFACTS_DIR", "JAIPH_RUN_ID",
   "JAIPH_SOURCE_FILE", "JAIPH_MOCK_RESPONSES_JSON", "JAIPH_AGENT_MODEL",
-  "JAIPH_AGENT_MODEL_LOCKED",
 ];
 
 function readJournal(runDir: string): Array<Record<string, unknown>> {
@@ -140,7 +139,6 @@ test("async branch: each prompt uses its own def's agent.model", async () => {
     ].join("\n");
     // Operator env model must be absent so the def-level config model resolves.
     delete process.env.JAIPH_AGENT_MODEL;
-    delete process.env.JAIPH_AGENT_MODEL_LOCKED;
     const { runDir, status } = await runSource(root, source, {
       JAIPH_MOCK_RESPONSES_JSON: JSON.stringify(["ok", "ok"]),
     });

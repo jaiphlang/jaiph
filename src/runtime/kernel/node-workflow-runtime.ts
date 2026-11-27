@@ -1,5 +1,5 @@
 import { errText } from "../../errors";
-import { appendFileSync, closeSync, copyFileSync, createReadStream, mkdirSync, openSync, readFileSync, readSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, copyFileSync, createReadStream, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
@@ -40,6 +40,14 @@ import {
   sanitizeName,
 } from "./runtime-arg-parser";
 import { runScriptProcess, type StdinSource, type StepIO } from "./script-process";
+import {
+  OutputHandles,
+  forceValue,
+  handleStdinSource,
+  readFilePreview,
+  BARE_HANDLE_RE,
+} from "./output-handles";
+import { applyMetadataScope } from "./config-env-table";
 import { RuntimeEventEmitter, type Frame } from "./runtime-event-emitter";
 import { createStepIdleOutputWarn } from "./step-idle-warn";
 import { parseMaxSteps, maxStepsTrippedMessage } from "./max-steps";
@@ -57,22 +65,14 @@ import {
 
 export type { MockBodyDef } from "./runtime-mock";
 
-// Registry-key label for an async handle. It is only an internal id for the
-// `handleRegistry` Map and the invalid-handle diagnostic — NEVER a detection
-// marker. Whether a scope variable is a handle is decided by `scope.handles`
-// (the out-of-band map), not by inspecting a string value, so a captured
-// script/agent string that happens to read `__JAIPH_HANDLE__1` can never be
-// mistaken for a handle.
-const HANDLE_PREFIX = "__JAIPH_HANDLE__";
-
 // Re-exported so the spawn-spy unit tests that drive whole workflows
 // (script-env, stdin, module-record) keep a single import site; the seam itself
 // lives with the spawn in `script-process.ts`.
 export { _scriptSpawn } from "./script-process";
 
-export function formatInvalidAsyncHandleError(handleId: string): string {
-  return `invalid async handle "${handleId}" — the handle was never created or was already consumed`;
-}
+// Re-exported for the handle unit tests; the async-handle subsystem itself
+// lives in `output-handles.ts`.
+export { formatInvalidAsyncHandleError } from "./output-handles";
 
 /**
  * Error surfaced when a `send` step executes with no enclosing def context on
@@ -101,12 +101,6 @@ function patternMatches(pattern: MatchPatternDef, subject: string): boolean {
   if (pattern.kind === "regex") return new RegExp(pattern.source).test(subject);
   return pattern.patterns.some((p) => patternMatches(p, subject));
 }
-
-type AsyncHandle = {
-  ref: string;
-  promise: Promise<StepResult>;
-  resolved?: StepResult;
-};
 
 type Scope = {
   filePath: string;
@@ -205,9 +199,8 @@ export class NodeWorkflowRuntime {
   private defCtxStack: WorkflowContext[] = [];
   private asyncDefCtxStack = new AsyncLocalStorage<WorkflowContext[]>();
   private readonly mockBodies: Map<string, MockBodyDef>;
-  private handleRegistry = new Map<string, AsyncHandle>();
-  private handleIdCounter = 0;
-  private recoverMergeCounter = 0;
+  /** The async-handle registry plus the recover-merge counter (output-handles.ts). */
+  private readonly handles = new OutputHandles();
   private readonly abortController = new AbortController();
   /**
    * Optional max-step circuit breaker (`JAIPH_MAX_STEPS`, `0` = disabled).
@@ -250,13 +243,6 @@ export class NodeWorkflowRuntime {
     return this.asyncIndicesStorage.getStore() ?? [];
   }
 
-  private createHandle(ref: string, promise: Promise<StepResult>): string {
-    this.handleIdCounter += 1;
-    const handleId = `${HANDLE_PREFIX}${this.handleIdCounter}`;
-    this.handleRegistry.set(handleId, { ref, promise });
-    return handleId;
-  }
-
   /**
    * Bind an async handle to a scope variable out of band from `vars`. The var
    * name is removed from `scope.vars` so a stale captured string can never
@@ -266,40 +252,6 @@ export class NodeWorkflowRuntime {
   private bindHandle(scope: Scope, name: string, handleId: string): void {
     (scope.handles ??= new Map()).set(name, handleId);
     scope.vars.delete(name);
-  }
-
-  /**
-   * Slurp a step result's output handle to the string a force site sees
-   * (`const x = call()`, `${x}` interpolation, argv, `if`/`match` subject).
-   * An eager `returnValue` (def `return "…"`, prompt answer, match value) wins;
-   * otherwise the bytes live in `valueFile` on disk and are read + trimmed here
-   * — this is the one place a call result is materialized into V8, and it may
-   * be a multi-megabyte (OOM-able) read by design. Falls back to the in-memory
-   * `output` for results that never wrote a capture file.
-   */
-  private forceValue(r: StepResult): string {
-    if (r.returnValue !== undefined) return r.returnValue;
-    if (r.valueFile) {
-      try {
-        return readFileSync(r.valueFile, "utf8").trim();
-      } catch {
-        return "";
-      }
-    }
-    return (r.output ?? "").trim();
-  }
-
-  /**
-   * Register an already-resolved output handle (no pending promise). Used for a
-   * `recover`/`catch` binding: the failed step's stdout capture becomes a
-   * status-0 handle so `${failure}` slurps its CONTENTS and `stdin failure ->`
-   * streams the file — never a run-dir path.
-   */
-  private createResolvedHandle(ref: string, result: StepResult): string {
-    this.handleIdCounter += 1;
-    const handleId = `${HANDLE_PREFIX}${this.handleIdCounter}`;
-    this.handleRegistry.set(handleId, { ref, promise: Promise.resolve(result), resolved: result });
-    return handleId;
   }
 
   /**
@@ -313,35 +265,16 @@ export class NodeWorkflowRuntime {
     return r.returnValue !== undefined || r.valueFile !== undefined;
   }
 
-  /** The stdin source a resolved output handle feeds to a `stdin -> script()` child. */
-  private handleStdinSource(r: StepResult): StdinSource {
-    if (r.returnValue !== undefined) return { kind: "bytes", bytes: r.returnValue };
-    if (r.valueFile) return { kind: "file", path: r.valueFile };
-    return { kind: "bytes", bytes: (r.output ?? "").trim() };
-  }
-
-  /** Resolve a handle to its StepResult. Caches the result for subsequent reads. */
-  private async resolveHandleResult(handleId: string): Promise<StepResult> {
-    const handle = this.handleRegistry.get(handleId);
-    if (!handle) {
-      return { status: 1, output: "", error: formatInvalidAsyncHandleError(handleId) };
-    }
-    if (handle.resolved) return handle.resolved;
-    const result = await handle.promise;
-    handle.resolved = result;
-    return result;
-  }
-
   /** Resolve a handle value to the string it represents. Updates scope var in place. */
   private async resolveHandleVar(scope: Scope, varName: string): Promise<StepResult> {
     const handleId = scope.handles?.get(varName);
     if (handleId === undefined) return { status: 0, output: "", error: "" };
-    const result = await this.resolveHandleResult(handleId);
+    const result = await this.handles.resolve(handleId);
     // Consume the binding: the name now holds a plain string value, so a
     // forced value of `__JAIPH_HANDLE__N` stays a literal on any later read.
     scope.handles!.delete(varName);
     if (result.status === 0) {
-      scope.vars.set(varName, this.forceValue(result));
+      scope.vars.set(varName, forceValue(result));
     } else {
       scope.vars.set(varName, "");
     }
@@ -747,7 +680,7 @@ export class NodeWorkflowRuntime {
         inheritCallerMetadataScope && !crossModuleNested
           ? undefined
           : this.graph.modules.get(resolved.filePath)?.ast.metadata;
-      const workflowEnv = this.applyMetadataScope(
+      const workflowEnv = applyMetadataScope(
         scope.env,
         moduleMeta,
         resolved.def.metadata,
@@ -875,7 +808,7 @@ export class NodeWorkflowRuntime {
       );
       const r = await this.executeRunRef(scope, cap.ref!, capArgs);
       if (r.status !== 0) return { ok: false, result: r };
-      result += this.forceValue(r);
+      result += forceValue(r);
       lastIndex = cap.index + cap.length;
     }
     result += fill(input.slice(lastIndex));
@@ -906,7 +839,7 @@ export class NodeWorkflowRuntime {
       if (body.kind === "call") {
         const result = await this.executeRunRef(scope, body.callee.value, body.args);
         if (result.status !== 0) return { ok: false, result };
-        return { ok: true, value: this.forceValue(result) };
+        return { ok: true, value: forceValue(result) };
       }
 
       // Bare in-scope identifier (e.g. `=> name_arg`) — sugar for `=> "${name_arg}"`.
@@ -961,13 +894,13 @@ export class NodeWorkflowRuntime {
     if (expr.kind === "call") {
       const r = await this.executeRunRef(scope, expr.callee.value, expr.args);
       if (r.status !== 0) return { ok: false, result: r, output: "" };
-      return { ok: true, value: this.forceValue(r), output: "" };
+      return { ok: true, value: forceValue(r), output: "" };
     }
     if (expr.kind === "inline_script") {
       const shebang = shebangForLang(expr.lang);
       const r = await this.executeInlineScript(scope, expr.body, shebang, expr.args);
       if (r.status !== 0) return { ok: false, result: r, output: "" };
-      return { ok: true, value: this.forceValue(r), output: "" };
+      return { ok: true, value: forceValue(r), output: "" };
     }
     if (expr.kind === "match") {
       const mr = await this.evaluateMatch(scope, expr.match);
@@ -1038,7 +971,7 @@ export class NodeWorkflowRuntime {
           const shebang = shebangForLang(step.message.lang);
           const result = await this.executeInlineScript(scope, step.message.body, shebang, step.message.args);
           if (result.status !== 0) return this.mergeStepResult(accOut, accErr, result);
-          message = this.forceValue(result);
+          message = forceValue(result);
         } else if (step.message.kind === "literal") {
           const ir = await this.interpolateWithCaptures(literalText(step.message.raw), scope);
           if (!ir.ok) return this.mergeStepResult(accOut, accErr, ir.result);
@@ -1125,7 +1058,7 @@ export class NodeWorkflowRuntime {
         } else if (sendValue.kind === "call") {
           const r = await this.executeRunRef(scope, sendValue.callee.value, sendValue.args);
           if (r.status !== 0) return this.mergeStepResult(accOut, accErr, r);
-          payload = this.forceValue(r);
+          payload = forceValue(r);
         } else {
           return this.mergeStepResult(accOut, accErr, {
             status: 1,
@@ -1198,7 +1131,7 @@ export class NodeWorkflowRuntime {
               ),
             ),
           );
-          const handleId = this.createHandle(captureRef, promise);
+          const handleId = this.handles.create(captureRef, promise);
           localHandleIds.push(handleId);
           this.bindHandle(scope, step.name, handleId);
           continue;
@@ -1256,7 +1189,7 @@ export class NodeWorkflowRuntime {
           } else {
             promise = runInBranch(() => this.executeRunRef(scope, ref, callArgs));
           }
-          const handleId = this.createHandle(ref, promise);
+          const handleId = this.handles.create(ref, promise);
           localHandleIds.push(handleId);
           if (step.captureName) this.bindHandle(scope, step.captureName, handleId);
           continue;
@@ -1268,7 +1201,7 @@ export class NodeWorkflowRuntime {
           if (step.stdin && this.isPipeline(step)) {
             const runResult = await this.executePipeline(scope, step);
             if (runResult.status === 0) {
-              if (step.captureName) scope.vars.set(step.captureName, this.forceValue(runResult));
+              if (step.captureName) scope.vars.set(step.captureName, forceValue(runResult));
             } else if (step.catch) {
               const rr = await this.runRecoverBody(scope, step.catch, runResult);
               if (rr.status !== 0 || this.stepReturned(rr)) return this.mergeStepResult(accOut, accErr, rr);
@@ -1307,7 +1240,7 @@ export class NodeWorkflowRuntime {
             }
             if (lastResult.status === 0) {
               if (step.captureName) {
-                scope.vars.set(step.captureName, this.forceValue(lastResult));
+                scope.vars.set(step.captureName, forceValue(lastResult));
               }
             } else {
               return this.mergeStepResult(accOut, accErr, lastResult);
@@ -1319,7 +1252,7 @@ export class NodeWorkflowRuntime {
           );
           if (runResult.status === 0) {
             if (step.captureName) {
-              scope.vars.set(step.captureName, this.forceValue(runResult));
+              scope.vars.set(step.captureName, forceValue(runResult));
             }
           } else if (step.catch) {
             const rr = await this.runRecoverBody(scope, step.catch, runResult);
@@ -1337,7 +1270,7 @@ export class NodeWorkflowRuntime {
           if (step.stdin && this.isPipeline(step)) {
             const runResult = await this.executePipeline(scope, step);
             if (runResult.status === 0) {
-              if (step.captureName) scope.vars.set(step.captureName, this.forceValue(runResult));
+              if (step.captureName) scope.vars.set(step.captureName, forceValue(runResult));
             } else if (step.catch) {
               const rr = await this.runRecoverBody(scope, step.catch, runResult);
               if (rr.status !== 0 || this.stepReturned(rr)) return this.mergeStepResult(accOut, accErr, rr);
@@ -1373,7 +1306,7 @@ export class NodeWorkflowRuntime {
             }
             if (lastResult.status === 0) {
               if (step.captureName) {
-                scope.vars.set(step.captureName, this.forceValue(lastResult));
+                scope.vars.set(step.captureName, forceValue(lastResult));
               }
             } else {
               return this.mergeStepResult(accOut, accErr, lastResult);
@@ -1383,7 +1316,7 @@ export class NodeWorkflowRuntime {
           const result = await runOnce();
           if (result.status === 0) {
             if (step.captureName) {
-              scope.vars.set(step.captureName, this.forceValue(result));
+              scope.vars.set(step.captureName, forceValue(result));
             }
           } else if (step.catch) {
             const rr = await this.runRecoverBody(scope, step.catch, result);
@@ -1492,17 +1425,14 @@ export class NodeWorkflowRuntime {
         }
       };
       for (const handleId of localHandleIds) {
-        const handle = this.handleRegistry.get(handleId);
-        if (!handle) continue;
-        if (handle.resolved) {
-          collectResult(handle.ref, handle.resolved);
-          continue;
-        }
+        const handleRef = this.handles.refOf(handleId);
+        if (handleRef === undefined) continue;
         try {
-          const result = await this.resolveHandleResult(handleId);
-          collectResult(handle.ref, result);
+          // `resolve` returns the cached result for an already-resolved handle,
+          // so this covers both the pending and the settled cases.
+          collectResult(handleRef, await this.handles.resolve(handleId));
         } catch (err) {
-          failures.push(`run async ${handle.ref}: ${String(err)}`);
+          failures.push(`run async ${handleRef}: ${String(err)}`);
         }
       }
       if (failures.length > 0) {
@@ -1642,7 +1572,7 @@ export class NodeWorkflowRuntime {
           ? await this.executeInlineScript(scope, nested.body, shebangForLang(nested.lang), nested.args)
           : await this.executeRunRef(scope, nested.ref, nested.args);
         if (result.status !== 0) return result;
-        resolved.push(this.forceValue(result));
+        resolved.push(forceValue(result));
         continue;
       }
       // Plain literal: strip quote delimiters (the same way the old argument
@@ -1672,13 +1602,13 @@ export class NodeWorkflowRuntime {
     // A bare `"${ident}"` naming an output-handle var (a `recover`/`catch`
     // binding) streams that handle's file — `stdin failure -> sink()` never
     // slurps the failed step's stdout into memory.
-    const bare = raw.match(/^"\$\{([A-Za-z_][A-Za-z0-9_]*)\}"$/);
+    const bare = raw.match(BARE_HANDLE_RE);
     if (bare) {
       const handleId = scope.handles?.get(bare[1]!);
       if (handleId !== undefined) {
-        const r = await this.resolveHandleResult(handleId);
+        const r = await this.handles.resolve(handleId);
         if (r.status !== 0) return { ok: false, result: r };
-        return { ok: true, source: this.handleStdinSource(r) };
+        return { ok: true, source: handleStdinSource(r) };
       }
     }
     const ir = await this.interpolateWithCaptures(literalText(raw), scope);
@@ -1755,7 +1685,7 @@ export class NodeWorkflowRuntime {
     if (producer.kind === "call" && this.producerIsDef(scope, producer.callee.value)) {
       const r = await this.executeRunRef(scope, producer.callee.value, producer.args);
       if (r.status !== 0) return r;
-      upstream = this.handleStdinSource(r);
+      upstream = handleStdinSource(r);
     } else if (producer.kind === "call" || producer.kind === "inline_script") {
       liveStages.push(producer);
     } else {
@@ -2020,31 +1950,15 @@ export class NodeWorkflowRuntime {
     | { ok: true; source: { kind: "file"; path: string } }
     | { ok: false; result: StepResult }
   > {
-    const bare = raw.match(/^"\$\{([A-Za-z_][A-Za-z0-9_]*)\}"$/);
+    const bare = raw.match(BARE_HANDLE_RE);
     if (!bare) return { ok: true, source: null };
     const handleId = scope.handles?.get(bare[1]!);
     if (handleId === undefined) return { ok: true, source: null };
-    const r = await this.resolveHandleResult(handleId);
+    const r = await this.handles.resolve(handleId);
     if (r.status !== 0) return { ok: false, result: r };
     if (r.returnValue !== undefined) return { ok: true, source: { kind: "bytes", bytes: r.returnValue } };
     if (r.valueFile) return { ok: true, source: { kind: "file", path: r.valueFile } };
     return { ok: true, source: { kind: "bytes", bytes: (r.output ?? "").trim() } };
-  }
-
-  /** First up-to-`limit` bytes of a file as a preview string (bounded read, never a slurp). */
-  private readFilePreview(path: string, limit: number): string {
-    try {
-      const fd = openSync(path, "r");
-      try {
-        const buf = Buffer.alloc(limit);
-        const n = readSync(fd, buf, 0, limit, 0);
-        return buf.subarray(0, n).toString("utf8");
-      } finally {
-        closeSync(fd);
-      }
-    } catch {
-      return "";
-    }
   }
 
   private async runPromptStep(
@@ -2124,7 +2038,7 @@ export class NodeWorkflowRuntime {
         backend,
         model: modelRes.model || undefined,
         model_reason: modelRes.reason,
-        preview: fileSource ? this.readFilePreview(fileSource.path, 120) : promptText.slice(0, 120),
+        preview: fileSource ? readFilePreview(fileSource.path, 120) : promptText.slice(0, 120),
       });
       const out = new PassThrough();
       const chunks: string[] = [];
@@ -2236,51 +2150,6 @@ export class NodeWorkflowRuntime {
     return { ok: true, output: lastOutput };
   }
 
-  /**
-   * Merge the failed step's stdout then stderr into one on-disk capture and
-   * return its path — the byte source for a `recover` / `catch` handle. The
-   * handle is a single stream (stdout followed by stderr), so a force site
-   * slurps the merged contents and `stdin failure -> script()` streams them.
-   * The two captures are concatenated on disk in bounded chunks and never
-   * slurped into one JS string, so a multi-megabyte failure stays out of the
-   * heap. The `.merged` name is deliberately not `.out`, so the recovery body
-   * never binds a `.jaiph/runs/…/NNNNNN-*.out` path.
-   */
-  private writeRecoverMerge(stdoutFile: string | undefined, errFile: string | undefined): string {
-    this.recoverMergeCounter += 1;
-    const seq = String(this.recoverMergeCounter).padStart(6, "0");
-    const mergedFile = join(this.runDir, `${seq}-recover.merged`);
-    const dest = openSync(mergedFile, "w");
-    try {
-      this.copyFileBytes(dest, stdoutFile);
-      this.copyFileBytes(dest, errFile);
-    } finally {
-      closeSync(dest);
-    }
-    return mergedFile;
-  }
-
-  /** Append a source file's bytes into an open fd in bounded chunks (never a slurp). */
-  private copyFileBytes(destFd: number, srcPath: string | undefined): void {
-    if (!srcPath) return;
-    let src: number;
-    try {
-      src = openSync(srcPath, "r");
-    } catch {
-      return;
-    }
-    try {
-      const buf = Buffer.alloc(64 * 1024);
-      let n = readSync(src, buf, 0, buf.length, null);
-      while (n > 0) {
-        writeSync(destFd, buf, 0, n);
-        n = readSync(src, buf, 0, buf.length, null);
-      }
-    } finally {
-      closeSync(src);
-    }
-  }
-
   /** Run a recover/catch body with `failure` bound to the failed step's payload. */
   private async runRecoverBody(
     scope: Scope,
@@ -2305,8 +2174,8 @@ export class NodeWorkflowRuntime {
     // stdout propagated up as `valueFile`. The stderr bytes are the failed
     // step's accumulated `.err` capture.
     const stdoutFile = failed.valueFile ?? failed.outFile;
-    const mergedFile = this.writeRecoverMerge(stdoutFile, failed.errFile);
-    const handleId = this.createResolvedHandle(catchDef.bindings.failure, {
+    const mergedFile = this.handles.mergeFailure(this.runDir, stdoutFile, failed.errFile);
+    const handleId = this.handles.createResolved(catchDef.bindings.failure, {
       status: 0,
       output: "",
       error: "",
@@ -2421,69 +2290,6 @@ export class NodeWorkflowRuntime {
     return buildScriptEnv(scopeEnv, useKeys, this.envGrantKeys, this.grantValues);
   }
 
-  private applyMetadataScope(
-    parentEnv: NodeJS.ProcessEnv,
-    moduleMeta: DefMetadata | undefined,
-    defMeta: DefMetadata | undefined,
-    vars: Map<string, string> | undefined,
-    // Only the entry module's config may set the execution-binary keys
-    // (agent.command / agent.backend) and the trust/argv/run-dir keys
-    // (agent.trusted_workspace / agent.cursor_flags / agent.claude_flags /
-    // run.logs_dir) by default. Set the matching JAIPH_*_IMPORT_UNLOCK=1 var to
-    // allow imported modules to override (advanced use).
-    fromEntryModule: boolean,
-  ): NodeJS.ProcessEnv {
-    const nextEnv: NodeJS.ProcessEnv = { ...parentEnv };
-    const apply = (meta?: DefMetadata): void => {
-      if (!meta) return;
-      const resolved = vars ? interpolateDefMetadata(meta, vars, parentEnv) : meta;
-      if (parentEnv.JAIPH_AGENT_COMMAND_LOCKED !== "1" && resolved.agent?.command !== undefined) {
-        if (fromEntryModule || parentEnv.JAIPH_AGENT_COMMAND_IMPORT_UNLOCK === "1") {
-          nextEnv.JAIPH_AGENT_COMMAND = resolved.agent.command;
-        }
-      }
-      if (parentEnv.JAIPH_AGENT_BACKEND_LOCKED !== "1" && resolved.agent?.backend !== undefined) {
-        if (fromEntryModule || parentEnv.JAIPH_AGENT_BACKEND_IMPORT_UNLOCK === "1") {
-          nextEnv.JAIPH_AGENT_BACKEND = resolved.agent.backend;
-        }
-      }
-      // These four keys shape the agent trust path (`--trust`), the agent argv
-      // (`cursor_flags` / `claude_flags` appended by buildBackendArgs), and the
-      // run directory. Like the execution-binary keys above, an imported module
-      // may only set them when this call is from the entry module or the matching
-      // `*_IMPORT_UNLOCK` opt-in is set. `*_LOCKED` still wins over unlock.
-      if (
-        parentEnv.JAIPH_AGENT_TRUSTED_WORKSPACE_LOCKED !== "1" &&
-        resolved.agent?.trustedWorkspace !== undefined
-      ) {
-        if (fromEntryModule || parentEnv.JAIPH_AGENT_TRUSTED_WORKSPACE_IMPORT_UNLOCK === "1") {
-          nextEnv.JAIPH_AGENT_TRUSTED_WORKSPACE = resolved.agent.trustedWorkspace;
-        }
-      }
-      if (parentEnv.JAIPH_AGENT_CURSOR_FLAGS_LOCKED !== "1" && resolved.agent?.cursorFlags !== undefined) {
-        if (fromEntryModule || parentEnv.JAIPH_AGENT_CURSOR_FLAGS_IMPORT_UNLOCK === "1") {
-          nextEnv.JAIPH_AGENT_CURSOR_FLAGS = resolved.agent.cursorFlags;
-        }
-      }
-      if (parentEnv.JAIPH_AGENT_CLAUDE_FLAGS_LOCKED !== "1" && resolved.agent?.claudeFlags !== undefined) {
-        if (fromEntryModule || parentEnv.JAIPH_AGENT_CLAUDE_FLAGS_IMPORT_UNLOCK === "1") {
-          nextEnv.JAIPH_AGENT_CLAUDE_FLAGS = resolved.agent.claudeFlags;
-        }
-      }
-      if (parentEnv.JAIPH_RUNS_DIR_LOCKED !== "1" && resolved.run?.logsDir !== undefined) {
-        if (fromEntryModule || parentEnv.JAIPH_RUNS_DIR_IMPORT_UNLOCK === "1") {
-          nextEnv.JAIPH_RUNS_DIR = resolved.run.logsDir;
-        }
-      }
-      if (parentEnv.JAIPH_DEBUG_LOCKED !== "1" && resolved.run?.debug !== undefined) {
-        nextEnv.JAIPH_DEBUG = resolved.run.debug ? "true" : "false";
-      }
-    };
-    apply(moduleMeta);
-    apply(defMeta);
-    return nextEnv;
-  }
-
   private resolveRecoverLimit(filePath: string): number {
     const defCtxStack = this.getDefCtxStack();
     const activeWorkflowMeta = defCtxStack[defCtxStack.length - 1]?.defMeta;
@@ -2596,7 +2402,7 @@ export class NodeWorkflowRuntime {
     // this reads at most MAX_EMBED bytes off disk rather than slurping the whole
     // (possibly multi-megabyte) capture into memory.
     const outContent = result.streamed
-      ? this.readCapturePreview(outFile, MAX_EMBED)
+      ? readFilePreview(outFile, MAX_EMBED)
       : (result.output ?? "").slice(0, MAX_EMBED);
     // Hold this stage's STEP_END until its upstream stage has emitted its own, so
     // pipeline completions render in stage order. `elapsed_ms` above already
@@ -2635,25 +2441,5 @@ export class NodeWorkflowRuntime {
     // `catch`/`recover` binds the failed step's `outFile` as a handle.
     const valueFile = result.valueFile ?? (kind === "script" ? outFile : undefined);
     return { ...result, outFile, errFile, ...(valueFile ? { valueFile } : {}) };
-  }
-
-  /**
-   * Read at most `max` bytes from a capture file without slurping the whole
-   * (possibly multi-megabyte) file into memory. Used for the bounded run-tree
-   * stdout preview of a streamed leaf.
-   */
-  private readCapturePreview(path: string, max: number): string {
-    try {
-      const fd = openSync(path, "r");
-      try {
-        const buf = Buffer.allocUnsafe(max);
-        const n = readSync(fd, buf, 0, max, 0);
-        return buf.subarray(0, n).toString("utf8");
-      } finally {
-        closeSync(fd);
-      }
-    } catch {
-      return "";
-    }
   }
 }

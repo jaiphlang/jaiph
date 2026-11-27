@@ -80,16 +80,18 @@ export default [
     },
   },
   {
-    // 2015 counted lines + 25 distinct runtime imports (measured 2026-11-27):
+    // 1858 counted lines + 27 distinct runtime imports (measured 2026-11-27):
     // the workflow kernel interpreter, the single largest unit in the tree.
-    // Script subprocess execution was extracted to script-process.ts; further
-    // splitting into cohesive step-executor siblings is the biggest queued
-    // decomposition — deferred as explicit follow-up. Maxima pinned to the
-    // measured values; lower them on split.
+    // Script subprocess execution was extracted to script-process.ts, then the
+    // async-handle subsystem to output-handles.ts and the config-to-env table to
+    // config-env-table.ts — the latter two trade 156 counted lines for two
+    // cohesive sibling imports (fan-out 25 -> 27). Further splitting into
+    // step-executor siblings is the biggest queued decomposition — deferred as
+    // explicit follow-up. Maxima pinned to the measured values; lower them on split.
     files: ["src/runtime/kernel/node-workflow-runtime.ts"],
     rules: {
-      "import/max-dependencies": ["error", { max: 25, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 2015, skipBlankLines: true, skipComments: true }],
+      "import/max-dependencies": ["error", { max: 27, ignoreTypeImports: true }],
+      "max-lines": ["error", { max: 1858, skipBlankLines: true, skipComments: true }],
     },
   },
 ];

@@ -34,6 +34,10 @@ export {
 export { ENV_GRANT_FILE_ENV, writeEnvGrantFile, readEnvGrantFile } from "./kernel/env-grant-file";
 export { CHAIN_KEY_FILE_ENV, writeChainKeyFile, readChainKeyFile } from "./kernel/chain-key-file";
 
+// The shared config-key → `JAIPH_*` env-var table. The runtime's
+// `applyMetadataScope` and the CLI's `resolveRuntimeEnv` both drive off it.
+export { CONFIG_ENV_TABLE, readMetaPath, type ConfigEnvMapping } from "./kernel/config-env-table";
+
 // Assets embedded into the runtime bundle (skill doc, Swagger UI).
 export {
   JAIPH_SKILL_MD_BASE64,

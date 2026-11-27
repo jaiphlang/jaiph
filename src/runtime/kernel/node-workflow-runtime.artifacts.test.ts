@@ -154,7 +154,6 @@ test("NodeWorkflowRuntime: prompt STEP_START/STEP_END carry the effective model 
       JAIPH_RUNS_DIR: join(root, ".jaiph", "runs"),
     };
     delete env.JAIPH_AGENT_MODEL;
-    delete env.JAIPH_AGENT_MODEL_LOCKED;
     const runtime = new NodeWorkflowRuntime(graph, { env, cwd: root, suppressLiveEvents: true });
     const prevSummaryEnv = process.env.JAIPH_RUN_SUMMARY_FILE;
     process.env.JAIPH_RUN_SUMMARY_FILE = runtime.getSummaryFile();
@@ -536,7 +535,6 @@ test("NodeWorkflowRuntime: nested cross-module run applies callee module config 
       JAIPH_META_SCOPE_FILE: metaFile,
     };
     delete env.JAIPH_AGENT_MODEL;
-    delete env.JAIPH_AGENT_MODEL_LOCKED;
 
     const runtime = new NodeWorkflowRuntime(graph, { env, cwd: root, suppressLiveEvents: true });
     const status = await runtime.runMain([]);
@@ -591,7 +589,6 @@ test("NodeWorkflowRuntime: config agent.model applies to prompt only via PROMPT_
       JAIPH_SCOPE_LOG: metaFile,
     };
     delete env.JAIPH_AGENT_MODEL;
-    delete env.JAIPH_AGENT_MODEL_LOCKED;
 
     const runtime = new NodeWorkflowRuntime(graph, { env, cwd: root, suppressLiveEvents: true });
     const prevSummaryEnv = process.env.JAIPH_RUN_SUMMARY_FILE;
@@ -668,7 +665,6 @@ test("NodeWorkflowRuntime: nested cross-module run applies callee def-level conf
       JAIPH_META_SCOPE_FILE: metaFile,
     };
     delete env.JAIPH_AGENT_MODEL;
-    delete env.JAIPH_AGENT_MODEL_LOCKED;
 
     const runtime = new NodeWorkflowRuntime(graph, { env, cwd: root, suppressLiveEvents: true });
     const status = await runtime.runMain([]);
@@ -728,7 +724,6 @@ test("NodeWorkflowRuntime: nested cross-module run honors locked JAIPH_AGENT_MOD
       JAIPH_SCRIPTS: scriptsDir,
       JAIPH_META_SCOPE_FILE: metaFile,
       JAIPH_AGENT_MODEL: "env-model",
-      JAIPH_AGENT_MODEL_LOCKED: "1",
     };
 
     const runtime = new NodeWorkflowRuntime(graph, { env, cwd: root, suppressLiveEvents: true });
@@ -852,7 +847,6 @@ test("NodeWorkflowRuntime: sibling workflows do not inherit each other's metadat
       JAIPH_SIBLING_LOG: metaFile,
     };
     delete env.JAIPH_AGENT_MODEL;
-    delete env.JAIPH_AGENT_MODEL_LOCKED;
     delete env.JAIPH_AGENT_BACKEND;
     delete env.JAIPH_AGENT_BACKEND_LOCKED;
 
@@ -898,7 +892,6 @@ test("NodeWorkflowRuntime: workflow config interpolates workflow parameters into
       JAIPH_RUNS_DIR: runsDir,
     };
     delete env.JAIPH_AGENT_MODEL;
-    delete env.JAIPH_AGENT_MODEL_LOCKED;
 
     const runtime = new NodeWorkflowRuntime(graph, { env, cwd: root, suppressLiveEvents: true });
     const prevSummaryEnv = process.env.JAIPH_RUN_SUMMARY_FILE;

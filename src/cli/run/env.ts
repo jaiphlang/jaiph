@@ -8,13 +8,17 @@ import {
   writeChainKeyFile,
   CHAIN_KEY_FILE_ENV,
   CHAIN_KEY_ENV,
+  CONFIG_ENV_TABLE,
+  readMetaPath,
 } from "../../runtime";
 
 // `--env` spec resolution (`resolveEnvPairs`) lives beside `EnvSpec` in
 // `../shared/usage.ts` — the shared flag surface for run, serve, mcp, and test.
 
+// JAIPH_AGENT_MODEL is intentionally absent: `agent.model` is prompt-scoped and
+// never maps into `applyMetadataScope`, so nothing reads a `JAIPH_AGENT_MODEL_LOCKED`
+// flag — writing it would be dead. The run-wide override is still honoured below.
 const LOCKED_ENV_KEYS = [
-  "JAIPH_AGENT_MODEL",
   "JAIPH_AGENT_COMMAND",
   "JAIPH_AGENT_BACKEND",
   "JAIPH_AGENT_TRUSTED_WORKSPACE",
@@ -45,29 +49,24 @@ export function resolveRuntimeEnv(
     }
   }
 
-  // Apply config defaults where env is not already set.
-  if (env.JAIPH_AGENT_COMMAND === undefined && effectiveConfig.agent?.command) {
-    env.JAIPH_AGENT_COMMAND = effectiveConfig.agent.command;
+  // Apply config defaults where env is not already set, driven by the shared
+  // CONFIG_ENV_TABLE (one source of truth with the runtime's applyMetadataScope).
+  // The plain string keys set their config value verbatim; JAIPH_AGENT_TRUSTED_WORKSPACE
+  // and JAIPH_DEBUG have bespoke rules handled right after.
+  for (const m of CONFIG_ENV_TABLE) {
+    if (m.envKey === "JAIPH_AGENT_TRUSTED_WORKSPACE" || m.envKey === "JAIPH_DEBUG") continue;
+    if (env[m.envKey] !== undefined) continue;
+    const value = readMetaPath(effectiveConfig, m.metaPath);
+    if (typeof value === "string" && value) env[m.envKey] = value;
   }
-  if (env.JAIPH_AGENT_BACKEND === undefined && effectiveConfig.agent?.backend) {
-    env.JAIPH_AGENT_BACKEND = effectiveConfig.agent.backend;
-  }
+  // trusted_workspace resolves a relative config value against the workspace root
+  // and, unlike the plain keys, always defaults to the workspace root when unset.
   if (env.JAIPH_AGENT_TRUSTED_WORKSPACE === undefined) {
-    if (effectiveConfig.agent?.trustedWorkspace) {
-      env.JAIPH_AGENT_TRUSTED_WORKSPACE = resolve(workspaceRoot, effectiveConfig.agent.trustedWorkspace);
-    } else {
-      env.JAIPH_AGENT_TRUSTED_WORKSPACE = workspaceRoot;
-    }
+    env.JAIPH_AGENT_TRUSTED_WORKSPACE = effectiveConfig.agent?.trustedWorkspace
+      ? resolve(workspaceRoot, effectiveConfig.agent.trustedWorkspace)
+      : workspaceRoot;
   }
-  if (env.JAIPH_AGENT_CURSOR_FLAGS === undefined && effectiveConfig.agent?.cursorFlags) {
-    env.JAIPH_AGENT_CURSOR_FLAGS = effectiveConfig.agent.cursorFlags;
-  }
-  if (env.JAIPH_AGENT_CLAUDE_FLAGS === undefined && effectiveConfig.agent?.claudeFlags) {
-    env.JAIPH_AGENT_CLAUDE_FLAGS = effectiveConfig.agent.claudeFlags;
-  }
-  if (env.JAIPH_RUNS_DIR === undefined && effectiveConfig.run?.logsDir) {
-    env.JAIPH_RUNS_DIR = effectiveConfig.run.logsDir;
-  }
+  // debug maps the boolean `true` to the literal "true"; false/unset leaves it alone.
   if (env.JAIPH_DEBUG === undefined && effectiveConfig.run?.debug === true) {
     env.JAIPH_DEBUG = "true";
   }
