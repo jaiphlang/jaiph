@@ -50,8 +50,7 @@ The long-lived servers `jaiph serve` and `jaiph mcp` resolve the effective env o
 | `JAIPH_AGENT_CURSOR_FLAGS` | host, runtime | string (whitespace-split) | — | `agent.cursor_flags` | Extra flags appended to the Cursor backend invocation. |
 | `JAIPH_AGENT_CURSOR_FLAGS_IMPORT_UNLOCK` | host | bool | — | — | Set to `1` to allow imported modules to set `agent.cursor_flags`. Disabled by default; see [Import trust boundary](configuration.md#import-trust-boundary). |
 | `JAIPH_AGENT_CURSOR_FLAGS_LOCKED` | internal | bool | — | — | Lock flag for `JAIPH_AGENT_CURSOR_FLAGS`. |
-| `JAIPH_AGENT_MODEL` | host, runtime | string | — | _(no in-file key — set in shell to override all prompts)_ | Optional run-wide model override for every `prompt` step. In-file `agent.model` does not populate this variable. |
-| `JAIPH_AGENT_MODEL_LOCKED` | internal | bool | — | — | Lock flag for `JAIPH_AGENT_MODEL`. |
+| `JAIPH_AGENT_MODEL` | host, runtime | string | — | _(no in-file key — set in shell to override all prompts)_ | Optional run-wide model override for every `prompt` step. In-file `agent.model` does not populate this variable. It has no `_LOCKED` flag: `agent.model` is prompt-scoped and never merges through the config-to-env scope, so there is nothing to lock. |
 | `JAIPH_AGENT_TRUSTED_WORKSPACE` | host, runtime | path | workspace root | `agent.trusted_workspace` | Directory passed to Cursor as `--trust`. |
 | `JAIPH_AGENT_TRUSTED_WORKSPACE_IMPORT_UNLOCK` | host | bool | — | — | Set to `1` to allow imported modules to set `agent.trusted_workspace`. Disabled by default; see [Import trust boundary](configuration.md#import-trust-boundary). |
 | `JAIPH_AGENT_TRUSTED_WORKSPACE_LOCKED` | internal | bool | — | — | Lock flag for `JAIPH_AGENT_TRUSTED_WORKSPACE`. |

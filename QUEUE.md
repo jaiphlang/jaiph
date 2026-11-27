@@ -86,30 +86,6 @@ Messages (code stays `E_PARSE`, column points at the offending token, never colu
 - `docs/jaiph-skill.md` "common mistakes" section lists the same fixes; run `npm run build` so `src/runtime/embedded-assets.ts` matches it.
 - `npm test` and `bash e2e/test_all.sh` pass. CHANGELOG entry under Unreleased.
 
-## Extract output handles and the config-to-env table from the workflow runtime #dev-ready
-
-Source: code audit 2026-11-15. No behaviour change.
-
-### Current behavior
-
-In `src/runtime/kernel/node-workflow-runtime.ts`:
-
-- Output handles: lines around 294–380 and 2201–2269 plus the fields `handleRegistry`, `handleIdCounter`, `recoverMergeCounter`. Duplicates inside: `readFilePreview` (near 1998) and `readCapturePreview` (near 2787) are the same function; `handleStdinSource` (near 351) repeats lines near 1992; the bare-handle regex appears near 1645 and 1986.
-- Metadata to env: `applyMetadataScope`, `scrubKernelKeys`, `resolveConfigAgentModel`, `resolveRecoverLimit` (around 2529–2637). `applyMetadataScope` is six near-identical LOCKED / IMPORT_UNLOCK blocks. `src/cli/run/env.ts` (lines 8–65) repeats the same config-key to env-key mapping. `env.ts` sets `JAIPH_AGENT_MODEL_LOCKED`, which nothing reads.
-
-### Required behavior
-
-- `class OutputHandles { create(ref, promise); createResolved(ref, result); is(value); resolve(id) }` plus pure helpers for forcing a value, deriving a stdin source, and merging failure captures, in their own module. One preview reader, one bare-handle pattern.
-- One exported table `{ metaPath, envKey, entryOnly }[]` in the runtime package, used by `applyMetadataScope` and by `resolveRuntimeEnv` in `src/cli/run/env.ts` through the runtime's public entry.
-- Remove the unread `JAIPH_AGENT_MODEL_LOCKED` write, or wire it up if the docs promise it (check `docs/env-vars.md`; keep docs and code in parity).
-- New files are under the lint caps.
-
-### Acceptance
-
-- Unit tests for `OutputHandles` and for the table-driven `applyMetadataScope` covering each key in locked, unlocked, entry-module and imported-module cases; expected values taken from the current implementation.
-- Existing runtime tests, `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh` pass.
-- `node-workflow-runtime.ts` counted lines drop; update its lint maximum.
-
 ## Use one failure-policy helper for exec steps in the workflow runtime #dev-ready
 
 Source: code audit 2026-11-15. No behaviour change.
