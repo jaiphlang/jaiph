@@ -86,26 +86,6 @@ Messages (code stays `E_PARSE`, column points at the offending token, never colu
 - `docs/jaiph-skill.md` "common mistakes" section lists the same fixes; run `npm run build` so `src/runtime/embedded-assets.ts` matches it.
 - `npm test` and `bash e2e/test_all.sh` pass. CHANGELOG entry under Unreleased.
 
-## Fix AGENT.md test paths and CLI usage drift #dev-ready
-
-Source: code audit 2026-11-15.
-
-### Current behavior
-
-- `AGENT.md` says cross-cutting tests live in `test/*.test.ts`, new ones "go in `test/`", and lists `node --test dist/test/*.test.js`. Neither `test/` nor `dist/test/` exists. The real location is `integration/*.test.ts`, compiled to `dist/integration/`. A worker following the file creates a tree nothing runs, or runs a glob that matches nothing and reports success.
-- `src/cli/shared/usage.ts`: the synopsis shows `jaiph test [path]` and "Shared flags (jaiph run, jaiph serve, jaiph mcp)", but `jaiph test` accepts `--env` (`src/cli/commands/test.ts`). The `jaiph install [--force] …` synopsis omits `--allow-unpinned`. `docs/cli.md` (around lines 116–118 and 221) has the same omissions.
-
-### Required behavior
-
-- `AGENT.md` names `integration/*.test.ts` and `node --test dist/integration/*.test.js`, and lists `npm test`, `npm run lint`, `npm run arch:check`.
-- Usage text and `docs/cli.md` show `--env` for `jaiph test` and `--allow-unpinned` for `jaiph install`.
-
-### Acceptance
-
-- Extend `integration/factory-code-philosophy.test.ts` (it already reads `AGENT.md`), or add a sibling test: every backticked repo-relative path in `AGENT.md` exists (glob patterns must match at least one file).
-- A test that every flag a command's parser accepts appears in that command's synopsis line in `usage.ts`.
-- `npm test` passes.
-
 ## Turn the lint cap exemptions into a ratchet #dev-ready
 
 Source: code audit 2026-11-15.

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Acceptance: the overnight engineer factory (`.jaiph/engineer.jh`) embeds a
@@ -71,4 +71,47 @@ test("AGENT.md still points at the agent-analyzability ADR", () => {
     /docs\/agent-analyzability\.md/,
     "AGENT.md must link docs/agent-analyzability.md as the import-graph source of truth",
   );
+});
+
+// Collect every backticked token in AGENT.md that names a repo-relative path
+// (contains a `/`). Two kinds are excluded, each for a concrete reason:
+//   - template placeholders (`<...>`), e.g. `e2e/tests/<name>.sh`, which stand
+//     for a file the reader substitutes rather than a fixed path;
+//   - `.jaiph/...` runtime artifacts (e.g. `.jaiph/runs`), which are created at
+//     run time and gitignored, so they are contract names, not files on disk.
+// Everything else — including glob patterns — must resolve, so a worker who
+// follows AGENT.md never lands on a tree that does not exist.
+function agentMdRepoPaths(): string[] {
+  const text = readFileSync(AGENT_MD, "utf8");
+  const spans = text.match(/`[^`]+`/g) ?? [];
+  const paths = new Set<string>();
+  for (const span of spans) {
+    const inner = span.slice(1, -1);
+    for (const token of inner.split(/\s+/)) {
+      if (!token.includes("/")) continue;
+      if (token.includes("<") || token.includes(">")) continue;
+      if (token.startsWith(".jaiph/")) continue;
+      paths.add(token);
+    }
+  }
+  return [...paths];
+}
+
+test("every backticked repo-relative path in AGENT.md exists", () => {
+  const paths = agentMdRepoPaths();
+  assert.ok(paths.length > 0, "AGENT.md should reference at least one repo-relative path");
+  for (const path of paths) {
+    if (path.includes("*")) {
+      const matches = globSync(path, { cwd: REPO_ROOT });
+      assert.ok(
+        matches.length > 0,
+        `AGENT.md references glob \`${path}\` but it matches no files`,
+      );
+    } else {
+      assert.ok(
+        existsSync(join(REPO_ROOT, path)),
+        `AGENT.md references \`${path}\` but it does not exist`,
+      );
+    }
+  }
 });
