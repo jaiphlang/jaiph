@@ -84,17 +84,24 @@ test("init: rejects an existing non-directory path with a clean message", () => 
   }
 });
 
-// SKIPPED — exposes a production bug (see .jaiph/tmp/qa_bug_report.md,
-// "jaiph init uncaught ENOENT on nonexistent path"): `statSync` at init.ts:52
-// has no try/catch, so a nonexistent path throws a raw ENOENT stack instead of
-// the clean "expects a directory path" guard message. Fixing production code is
-// out of scope for this test pass. Unskip once init.ts wraps statSync.
-test("init: rejects a nonexistent path with a clean message", { skip: "blocked by uncaught-ENOENT bug — see qa_bug_report.md" }, () => {
+// A nonexistent path is caught by init.ts's statSync try/catch (rc 1, no throw):
+// it prints the one-line "cannot read" message instead of a raw ENOENT stack.
+test("init: rejects a nonexistent path with a clean message", () => {
   const dir = makeTempDir();
+  const missing = join(dir, "does-not-exist-xyz");
+  let err = "";
+  const origErr = process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    err += String(chunk);
+    return true;
+  }) as typeof process.stderr.write;
   try {
-    const missing = join(dir, "does-not-exist-xyz");
     assert.equal(runInit([missing]), 1);
   } finally {
+    process.stderr.write = origErr;
     rmSync(dir, { recursive: true, force: true });
   }
+  assert.equal(err, `jaiph init: cannot read ${missing}\n`);
+  // No stack frame or raw errno text leaks through.
+  assert.doesNotMatch(err, /ENOENT|at |Error:/);
 });

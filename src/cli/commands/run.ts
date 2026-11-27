@@ -19,16 +19,7 @@ import {
 } from "../../transpiler";
 import { canUseAnsi } from "../../runtime";
 import { resolveModuleMetadata, metadataToConfig } from "../../config";
-import { buildStepDisplayParamPairs, formatNamedParamsForDisplay } from "../shared/format-params.js";
-import {
-  colorPalette,
-  resolveFailureDetails,
-  hasFatalRuntimeStderr,
-  latestRunFiles,
-  failedStepArtifactPaths,
-  formatRunTimeoutMessage,
-} from "../shared/errors";
-import { readReturnValue } from "../shared/run-meta";
+import { formatRunTimeoutMessage } from "../shared/errors";
 import { detectWorkspaceRoot } from "../shared/paths";
 import { hasHelpFlag, parseArgs, resolveEnvPairs } from "../shared/usage";
 import { launchHostRun } from "../shared/host-run";
@@ -47,28 +38,16 @@ const RUN_USAGE =
   "Examples:\n" +
   "  jaiph run ./flows/review.jh \"review this diff\"\n" +
   "  jaiph run --workspace ./app ./flows/fix.jh\n";
-import {
-  styleKeywordLabel,
-  formatElapsedDuration,
-  formatRunningBottomLine,
-} from "../run/progress";
 import { loadMergedHooks, registerHooksSubscriber, isProjectHooksTrusted } from "../run/hooks";
 import { resolveRuntimeEnv } from "../shared/env";
 import { preflightAgentCredentials } from "../shared/preflight-credentials";
 import { planUseEnvs } from "../shared/use-envs";
-import { colorize, formatJaiphRunningBannerLines } from "../run/display";
+import { writeRunningBanner, writeWorkflowRootLabel } from "../run/intro";
 import { createRunEmitter } from "../run/emitter";
 import { exportRunTelemetry } from "../telemetry/otlp";
-import {
-  createStderrParser,
-  createRunState,
-  registerStateSubscriber,
-  registerTTYSubscriber,
-  tickNonTTYHeartbeat,
-  nonTTYHeartbeatTickMs,
-  wireStreams,
-  type TTYContext,
-} from "../run/stderr-handler";
+import { createRunState, registerStateSubscriber } from "../run/stderr-handler";
+import { startProgressSession } from "../run/progress-session";
+import { reportRunResult } from "../run/report";
 
 export async function runWorkflow(rest: string[]): Promise<number> {
   if (hasHelpFlag(rest)) {
@@ -106,7 +85,13 @@ export async function runWorkflow(rest: string[]): Promise<number> {
       return 1;
     }
   }
-  const inputStat = statSync(inputAbs);
+  let inputStat;
+  try {
+    inputStat = statSync(inputAbs);
+  } catch {
+    process.stderr.write(`jaiph run: cannot read ${input}\n`);
+    return 1;
+  }
   const ext = extname(inputAbs);
   if (!inputStat.isFile() || ext !== ".jh") {
     process.stderr.write("jaiph run expects a single .jh file\n");
@@ -149,7 +134,7 @@ export async function runWorkflow(rest: string[]): Promise<number> {
     const usePlan = planUseEnvs(graph, new Set(Object.keys(extraEnv)));
     if (reportPreflight([], usePlan.errors)) return 1;
 
-    process.stdout.write(formatJaiphRunningBannerLines(basename(inputAbs)));
+    writeRunningBanner(basename(inputAbs));
 
     const { scriptsDir } = buildScriptsFromGraph(graph, outDir);
     const graphFile = join(outDir, ".jaiph-module-graph.json");
@@ -157,20 +142,11 @@ export async function runWorkflow(rest: string[]): Promise<number> {
 
     const emitter = createRunEmitter();
     const runState = createRunState();
-    const ttyCtx: TTYContext = {
-      isTTY,
-      colorEnabled,
-      startedAt,
-      runningInterval: undefined,
-      nonTTYHeartbeatInterval: undefined,
-      nonTTYHeartbeatStep: null,
-    };
 
     registerStateSubscriber(emitter, runState);
-    registerTTYSubscriber(emitter, ttyCtx);
     registerHooksSubscriber(emitter, hooksConfig, inputAbs, workspaceRoot);
 
-    writeWorkflowRootLabel(mod, runArgs, colorEnabled, isTTY, startedAt);
+    writeWorkflowRootLabel(mod, runArgs, colorEnabled, isTTY);
 
     emitter.emit("run_start", {
       event: "run_start",
@@ -202,41 +178,32 @@ export async function runWorkflow(rest: string[]): Promise<number> {
       },
     });
 
-    if (isTTY) {
-      ttyCtx.runningInterval = setInterval(() => {
-        const elapsedSec = (Date.now() - startedAt) / 1000;
-        process.stdout.write("\r" + formatRunningBottomLine("main", elapsedSec) + "\u001b[K");
-      }, 1000);
-    } else {
-      const hbMs = nonTTYHeartbeatTickMs();
-      ttyCtx.nonTTYHeartbeatInterval = setInterval(() => {
-        tickNonTTYHeartbeat(ttyCtx);
-      }, hbMs);
-    }
-
-    const onLine = createStderrParser(emitter);
-    const splitter = wireStreams(hostRun.child, onLine, ttyCtx);
+    const session = startProgressSession(hostRun.child, emitter, { isTTY, colorEnabled, startedAt });
     const childExit = await hostRun.done;
-    splitter.flush();
+    session.stop();
 
     if (childExit.signal && runState.capturedStderr.trim().length === 0) {
       runState.capturedStderr = `Process terminated by signal ${childExit.signal}`;
     }
 
-    if (ttyCtx.runningInterval !== undefined) {
-      clearInterval(ttyCtx.runningInterval);
-      ttyCtx.runningInterval = undefined;
-      process.stdout.write("\r\u001b[K");
-    }
-    if (ttyCtx.nonTTYHeartbeatInterval !== undefined) {
-      clearInterval(ttyCtx.nonTTYHeartbeatInterval);
-      ttyCtx.nonTTYHeartbeatInterval = undefined;
-    }
-
-    return await reportResult(
-      runState.capturedStderr, childExit.status, childExit.signal, startedAt, hostRun.runtimeEnv,
-      emitter, runState.journalRunId, inputAbs, workspaceRoot, childExit.runDir, childExit.summaryFile,
-    );
+    // The run dir / summary file come from the launcher (which also persisted the
+    // audit-chain key beside the journal).
+    await exportRunTelemetry({
+      runDir: childExit.runDir, def: "main", exitStatus: childExit.status,
+      signal: childExit.signal, env: process.env,
+    });
+    return await reportRunResult({
+      capturedStderr: runState.capturedStderr,
+      exitStatus: childExit.status,
+      startedAt,
+      runtimeEnv: hostRun.runtimeEnv,
+      emitter,
+      journalRunId: runState.journalRunId,
+      inputAbs,
+      workspaceRoot,
+      runDir: childExit.runDir,
+      summaryFile: childExit.summaryFile,
+    });
   } finally {
     if (shouldCleanup) {
       rmSync(outDir, { recursive: true, force: true });
@@ -322,114 +289,3 @@ function reportPreflight(warnings: string[], errors: string[]): boolean {
   }
   return false;
 }
-
-function writeWorkflowRootLabel(
-  mod: ReturnType<typeof parsejaiph>,
-  runArgs: string[],
-  colorEnabled: boolean,
-  isTTY: boolean,
-  startedAt: number,
-): void {
-  const rootLabel = "def main";
-  const mainWf = mod.defs.find((w) => w.name === "main");
-  const rootParamsSuffix =
-    runArgs.length > 0
-      ? colorize(
-          formatNamedParamsForDisplay(
-            buildStepDisplayParamPairs(runArgs, mainWf?.params, { positionalStyle: "numeric" }),
-          ),
-          "dim",
-          colorEnabled,
-        )
-      : "";
-  process.stdout.write(`${styleKeywordLabel(rootLabel)}${rootParamsSuffix}\n`);
-  if (isTTY) {
-    process.stdout.write("\n" + formatRunningBottomLine("main", 0));
-  }
-}
-
-async function reportResult(
-  capturedStderr: string,
-  exitStatus: number,
-  signal: NodeJS.Signals | null,
-  startedAt: number,
-  runtimeEnv: Record<string, string | undefined>,
-  emitter: ReturnType<typeof createRunEmitter>,
-  journalRunId: string,
-  inputAbs: string,
-  workspaceRoot: string,
-  runDir: string | undefined,
-  summaryFile: string | undefined,
-): Promise<number> {
-  const elapsedMs = Date.now() - startedAt;
-  const elapsedLabel = formatElapsedDuration(elapsedMs);
-  // The run dir / summary file come from the launcher (which also persisted the
-  // audit-chain key beside the journal).
-  await exportRunTelemetry({ runDir, def: "main", exitStatus, signal, env: process.env });
-  const runtimeDebugEnabled = runtimeEnv.JAIPH_DEBUG === "true";
-  const runtimeErrorPrinted = hasFatalRuntimeStderr(capturedStderr, runtimeDebugEnabled);
-  const resolvedStatus = exitStatus !== 0 || runtimeErrorPrinted ? 1 : 0;
-
-  emitter.emit("run_end", {
-    event: "run_end",
-    run_id: journalRunId,
-    status: resolvedStatus,
-    elapsed_ms: elapsedMs,
-    timestamp: new Date().toISOString(),
-    run_path: inputAbs,
-    workspace: workspaceRoot,
-    run_dir: runDir,
-    summary_file: summaryFile,
-  });
-
-  const palette = colorPalette();
-  if (resolvedStatus === 0) {
-    // Match TTY spacing: tree lines use double newlines between rows; non-TTY uses single `\n` per row.
-    const passPrefix = process.stdout.isTTY ? "" : "\n";
-    process.stdout.write(
-      `${passPrefix}${palette.green}\u2713 PASS${palette.reset} def main ${palette.dim}(${elapsedLabel})${palette.reset}\n`,
-    );
-    // Print workflow return value (if any) on its own line, separated by a blank line.
-    // The runtime writes return_value.txt only when the entry def returns a value.
-    const returnValue = readReturnValue(runDir);
-    if (returnValue !== undefined && returnValue.length > 0) {
-      const trimmed = returnValue.endsWith("\n") ? returnValue.slice(0, -1) : returnValue;
-      process.stdout.write(`\n${trimmed}\n`);
-    }
-    return 0;
-  }
-
-  const failureDetails = resolveFailureDetails(capturedStderr, summaryFile, {
-    code: exitStatus,
-    runDir,
-  });
-  process.stderr.write("\n");
-  process.stderr.write(
-    `${palette.red}\u2717 FAIL${palette.reset} def main ${palette.dim}(${elapsedLabel})${palette.reset}\n`,
-  );
-  if (failureDetails.shouldPrintSummaryLine) {
-    process.stderr.write(`  ${failureDetails.summary}\n`);
-  }
-  if (runDir) {
-    process.stderr.write(`  Logs: ${runDir}\n`);
-    if (summaryFile) {
-      process.stderr.write(`  Summary: ${summaryFile}\n`);
-    }
-    const fromSummary = summaryFile ? failedStepArtifactPaths(summaryFile) : {};
-    const files =
-      fromSummary.out !== undefined || fromSummary.err !== undefined
-        ? { out: fromSummary.out, err: fromSummary.err }
-        : latestRunFiles(runDir);
-    if (files.out) process.stderr.write(`    out: ${files.out}\n`);
-    if (files.err) process.stderr.write(`    err: ${files.err}\n`);
-    if (failureDetails.failedStepOutput) {
-      process.stderr.write("\n  Output of failed step:\n");
-      for (const line of failureDetails.failedStepOutput.split("\n")) {
-        process.stderr.write(`    ${line}\n`);
-      }
-    }
-  }
-
-  return resolvedStatus;
-}
-

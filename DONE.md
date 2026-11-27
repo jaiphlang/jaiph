@@ -1059,3 +1059,33 @@ Leftovers from the bash runtime: `dummyBuiltPath = join(outDir, "entry.sh")` (`r
 - `npm run arch:check` has a rule (with a synthetic-violation case in `src/arch-check.test.ts`) that `src/cli/shared` does not import `src/cli/run`.
 - `integration/signal-lifecycle.test.ts`, `serve-server.test.ts`, `mcp-server.test.ts`, `run-summary-jsonl.test.ts`, workflow-launch tests, `npm test`, `npm run lint`, `bash e2e/test_all.sh` pass.
 - `docs/architecture.md` describes the single launcher. CHANGELOG entry under Unreleased.
+
+## Split progress rendering and result reporting out of the run command
+
+Completed: 2026-11-27
+
+Source: code audit 2026-11-15. No behaviour change in output.
+
+### Current behavior
+
+`src/cli/commands/run.ts` is exempt from the lint caps (480 counted lines, 24 import sources). Two clusters hold most of it:
+
+- progress session: lines around 174–242 and 389–456 (`ttyCtx`, both intervals, `wireStreams`, `drainBuffers`, bottom-line clear/redraw)
+- result report: lines around 458–543, `reportResult` with 11 positional parameters
+
+`statSync(inputAbs)` near line 114 is unguarded: a missing file prints a raw `ENOENT … stat` message. `src/cli/commands/init.ts` line 52 has the same pattern, and `src/cli/commands/init.test.ts:92` is skipped with a note pointing to `.jaiph/tmp/qa_bug_report.md`, which is not in the repo. `src/cli/shared/paths.test.ts:19` silently skips when `.jaiph/tmp` does not exist.
+
+### Required behavior
+
+- `startProgressSession(child, emitter, { isTTY, colorEnabled, startedAt }): { stop() }` in `src/cli/run/`.
+- `reportRunResult(outcome: RunOutcome): Promise<number>` in `src/cli/run/report.ts`, taking one object.
+- `runWorkflow` reads as: parse args, load graph, preflight, launch, report. Remove `run.ts` from the lint cap exemptions if it now fits; otherwise lower its maxima.
+- A missing or unreadable input path in `jaiph run` and `jaiph init` prints a one-line error naming the path and exits non-zero, with no stack or raw errno text.
+- Unskip `init.test.ts:92`. `paths.test.ts` creates its sandbox directory instead of skipping.
+
+### Acceptance
+
+- `integration/tty-running-timer.test.ts` and all e2e golden trees pass unchanged.
+- New tests: `jaiph run missing.jh` and the `init` case print the stated error.
+- No `test.skip` / `{ skip: … }` remains in `init.test.ts` or `paths.test.ts`.
+- `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh` pass.
