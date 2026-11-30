@@ -8,7 +8,13 @@ diataxis: how-to
 
 Jaiph runs a program directly on the machine where you start it, and it does not include a sandbox. If you want to isolate a run, start `jaiph` inside a container, a Kubernetes pod, a CI runner, or another sandbox you already operate. This guide shows how.
 
-Each release publishes a runner image to GHCR: `ghcr.io/jaiphlang/jaiph-runtime` (`:<version>`, `:v<version>`, and `:latest` on a stable tag; `:nightly` on the rolling nightly). It has `jaiph`, `python3`, `git`, `curl`, `claude`, `cursor-agent`, and `codex` on `PATH`, running as uid `10001`. It is not a sandbox and not a language toolchain. Layer script interpreters your programs need (`node`, `go`, and so on) in a derived image. From a clone, `./docs/build-jaiph-dev-image.sh` builds the same image locally (`docs/install-from-local.sh` does not).
+Each release publishes a runner image to GHCR: `ghcr.io/jaiphlang/jaiph-runtime` (`:<version>`, `:v<version>`, and `:latest` on a stable tag; `:nightly` on the rolling nightly). It has `jaiph`, `python3`, `git`, `curl`, `claude`, `cursor-agent`, `codex`, and `chrome-headless-shell` on `PATH`, running as uid `10001`. It is not a sandbox and not a language toolchain. Layer script interpreters your programs need (`node`, `go`, and so on) in a derived image.
+
+The image includes headless Chrome so a program or its tests can take screenshots and drive a browser. It is the Chrome for Testing `chrome-headless-shell` build at `/usr/local/bin/chrome-headless-shell`, and `CHROME_PATH` points to it. Pass that path to Puppeteer or Playwright as the executable path. Inside a container Chrome has no usable sandbox, so pass `--no-sandbox`:
+
+```bash
+chrome-headless-shell --no-sandbox --screenshot=shot.png --window-size=1280,800 file:///work/page.html
+``` From a clone, `./docs/build-jaiph-dev-image.sh` builds the same image locally (`docs/install-from-local.sh` does not).
 
 A complete, apply-ready Kubernetes example lives at [`docs/deploy/k8s.yaml`](https://github.com/jaiphlang/jaiph/blob/main/docs/deploy/k8s.yaml). The example uses the published image. Pin a version tag in production.
 
@@ -35,7 +41,7 @@ This isolates Jaiph from **you**. It does not isolate the agent from a script in
 
 ## Run one program in a container you own
 
-Mount your working directory and run the CLI as the container command. The published image has `jaiph`, `claude`, `cursor-agent`, and `codex` on `PATH`:
+Mount your working directory and run the CLI as the container command. The published image has `jaiph`, `claude`, `cursor-agent`, `codex`, and `chrome-headless-shell` on `PATH`:
 
 ```bash
 # claude backend (Anthropic)

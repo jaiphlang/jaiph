@@ -315,5 +315,10 @@ test("runner Dockerfile installs the matching linux binary as uid 10001", () => 
   assert.match(RUNNER_DOCKERFILE, /\/usr\/local\/bin\/claude/);
   assert.match(RUNNER_DOCKERFILE, /\/usr\/local\/bin\/cursor-agent/);
   assert.match(RUNNER_DOCKERFILE, /\/usr\/local\/bin\/codex/);
+  assert.match(RUNNER_DOCKERFILE, /\/usr\/local\/bin\/chrome-headless-shell/);
+  assert.match(RUNNER_DOCKERFILE, /ENV CHROME_PATH=\/usr\/local\/bin\/chrome-headless-shell/);
+  assert.match(RUNNER_DOCKERFILE, /chrome-for-testing-public/, "headless Chrome comes from Chrome for Testing");
+  assert.match(RUNNER_DOCKERFILE, /CHROME_SHA256_AMD64=[0-9a-f]{64}/);
+  assert.match(RUNNER_DOCKERFILE, /CHROME_SHA256_ARM64=[0-9a-f]{64}/);
   assert.doesNotMatch(RUNNER_DOCKERFILE, /openjdk|golang|rustup|npm install/i);
 });
