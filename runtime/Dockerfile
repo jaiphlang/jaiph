@@ -1,6 +1,7 @@
 # Runner image for `docker run` / Kubernetes.
-# Not a sandbox and not a language toolchain. `claude`, `cursor-agent`, and
-# `codex` are on PATH. Add script interpreters (node, go, …) in a derived image.
+# Not a sandbox and not a language toolchain. `claude`, `cursor-agent`,
+# `codex`, and `chrome-headless-shell` are on PATH. Add script interpreters
+# (node, go, …) in a derived image.
 FROM ubuntu:24.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -73,6 +74,43 @@ RUN set -eu; \
     claude --version; \
     cursor-agent --version; \
     codex --version
+
+# Headless Chrome for screenshots and browser tests (Chrome for Testing
+# `chrome-headless-shell`, the build Puppeteer and Playwright use for headless
+# runs). Ubuntu's `chromium` is a snap and does not run in a container. The
+# shared libraries are the headless subset of the zip's deb.deps, plus fonts so
+# pages render text. Refresh the version and both sha256 values together.
+ARG CHROME_VERSION=158.0.8127.88
+ARG CHROME_SHA256_AMD64=63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b
+ARG CHROME_SHA256_ARM64=9f89b7ef6574e4bbf6ddda9f17f1fab5626e93d6f7d852653232d0d3554df975
+
+RUN set -eu; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      unzip fonts-liberation fonts-noto-color-emoji \
+      libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 \
+      libcairo2 libcups2t64 libdbus-1-3 libdrm2 libexpat1 libgbm1 \
+      libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libudev1 libx11-6 \
+      libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 \
+      libxrandr2; \
+    rm -rf /var/lib/apt/lists/*; \
+    case "$TARGETARCH" in \
+      amd64) chrome_plat=linux64; chrome_sha="$CHROME_SHA256_AMD64" ;; \
+      arm64) chrome_plat=linux-arm64; chrome_sha="$CHROME_SHA256_ARM64" ;; \
+      *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/${chrome_plat}/chrome-headless-shell-${chrome_plat}.zip" \
+      -o /tmp/chrome.zip; \
+    echo "${chrome_sha}  /tmp/chrome.zip" | sha256sum -c -; \
+    unzip -q /tmp/chrome.zip -d /tmp/chrome; \
+    mv "/tmp/chrome/chrome-headless-shell-${chrome_plat}" /opt/chrome-headless-shell; \
+    chmod -R a+rX /opt/chrome-headless-shell; \
+    ln -sf /opt/chrome-headless-shell/chrome-headless-shell /usr/local/bin/chrome-headless-shell; \
+    rm -rf /tmp/chrome.zip /tmp/chrome; \
+    chrome-headless-shell --version
+
+# Puppeteer and other tools read CHROME_PATH to find the browser.
+ENV CHROME_PATH=/usr/local/bin/chrome-headless-shell
 
 # Matches docs/deploy/k8s.yaml runAsUser 10001.
 RUN useradd --uid 10001 --create-home --shell /bin/bash jaiph
