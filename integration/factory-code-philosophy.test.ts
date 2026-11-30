@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Acceptance: the overnight engineer factory (`.jaiph/engineer.jh`) embeds a
@@ -97,14 +97,45 @@ function agentMdRepoPaths(): string[] {
   return [...paths];
 }
 
+// Minimal glob matcher. `fs.globSync` lands in Node 22, but the core suite
+// runs on Node 20 (see .github/workflows/ci.yml), so resolve `*`/`**` patterns
+// by hand: `*` matches within a path segment, `**` spans zero or more
+// directories. Returns true as soon as one file matches, which is all the
+// assertion below needs.
+function globHasMatch(pattern: string, root: string): boolean {
+  const segments = pattern.split("/");
+  const segToRegExp = (seg: string): RegExp =>
+    new RegExp(
+      `^${seg.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")}$`,
+    );
+  function walk(dir: string, idx: number): boolean {
+    if (idx === segments.length) return true;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    const seg = segments[idx];
+    if (seg === "**") {
+      if (walk(dir, idx + 1)) return true;
+      return entries.some(
+        (e) => e.isDirectory() && walk(join(dir, e.name), idx),
+      );
+    }
+    const re = segToRegExp(seg);
+    return entries.some((e) => re.test(e.name) && walk(join(dir, e.name), idx + 1));
+  }
+  return walk(root, 0);
+}
+
 test("every backticked repo-relative path in AGENT.md exists", () => {
   const paths = agentMdRepoPaths();
   assert.ok(paths.length > 0, "AGENT.md should reference at least one repo-relative path");
   for (const path of paths) {
     if (path.includes("*")) {
-      const matches = globSync(path, { cwd: REPO_ROOT });
       assert.ok(
-        matches.length > 0,
+        globHasMatch(path, REPO_ROOT),
         `AGENT.md references glob \`${path}\` but it matches no files`,
       );
     } else {
