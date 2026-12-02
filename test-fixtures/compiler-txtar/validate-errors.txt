@@ -55,7 +55,7 @@ export def main() {
 }
 
 === workflow raw shell that names a script must use run
-# @expect error E_PARSE "not a statement; put the command in a script" @5:3
+# @expect error E_PARSE ""f" is a script; call it with parentheses: f()" @5:3
 --- input.jh
 script f = '''
 printf '%s' 'x'
@@ -65,7 +65,7 @@ export def main() {
 }
 
 === workflow raw shell that names a workflow must use run
-# @expect error E_PARSE "not a statement; put the command in a script" @6:3
+# @expect error E_PARSE ""w" is a def; call it with parentheses: w()" @6:3
 --- input.jh
 script w_impl = 'echo x'
 def w() {
@@ -188,7 +188,7 @@ export def main() {
 }
 
 === shell redirection in run args rejected
-# @expect error E_PARSE "unexpected content after call call: '| grep ok'; shell redirection (>, |, &) is n" @5:1
+# @expect error E_PARSE "unexpected content after call: '| grep ok'; shell redirection (>, |, &) is n" @5:11
 --- input.jh
 def check() {
   return "ok"
@@ -444,7 +444,7 @@ export def main() {
 }
 
 === shell redirection in run args rejected in rule
-# @expect error E_PARSE "unexpected content after call call: '| grep ok'; shell redirection (>, |, &) is n" @3:1
+# @expect error E_PARSE "unexpected content after call: '| grep ok'; shell redirection (>, |, &) is n" @3:10
 --- input.jh
 script impl = 'true'
 def check() {
@@ -455,7 +455,7 @@ export def main() {
 }
 
 === shell redirection in run args rejected in workflow
-# @expect error E_PARSE "unexpected content after call call: '> /tmp/out'; shell redirection (>, |, &) is " @3:1
+# @expect error E_PARSE "unexpected content after call: '> /tmp/out'; shell redirection (>, |, &) is " @3:10
 --- input.jh
 script impl = 'true'
 export def main() {
@@ -463,7 +463,7 @@ export def main() {
 }
 
 === shell redirection in run args rejected in workflow
-# @expect error E_PARSE "unexpected content after call call: '| grep ok'; shell redirection (>, |, &) is n" @5:1
+# @expect error E_PARSE "unexpected content after call: '| grep ok'; shell redirection (>, |, &) is n" @5:11
 --- input.jh
 def check() {
   return "ok"

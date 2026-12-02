@@ -198,9 +198,9 @@
   "old inline script syntax rejected": {
     "file": "input.jh",
     "line": 2,
-    "col": 1,
+    "col": 12,
     "code": "E_PARSE",
-    "message": "unexpected content after call call: '\"echo hello\"'; shell redirection (>, |, &) is not supported — use a script block"
+    "message": "unexpected content after call: '\"echo hello\"'; shell redirection (>, |, &) is not supported — use a script block"
   },
   "invalid agent.backend value": {
     "file": "input.jh",
@@ -921,14 +921,14 @@
     "line": 3,
     "col": 3,
     "code": "E_PARSE",
-    "message": "not a statement; put the command in a script"
+    "message": "\"helper\" is a script; call it with parentheses: helper()"
   },
   "return with single-quoted string": {
     "file": "input.jh",
     "line": 2,
-    "col": 3,
+    "col": 10,
     "code": "E_PARSE",
-    "message": "anonymous inline script requires argument list after closing quote: 'body'(args) or 'body'()"
+    "message": "strings use double quotes: \"hello\""
   },
   "capture and send combined in workflow body": {
     "file": "input.jh",
@@ -1283,7 +1283,7 @@
   "prompt returns with single-quoted schema": {
     "file": "input.jh",
     "line": 2,
-    "col": 1,
+    "col": 27,
     "code": "E_PARSE",
     "message": "single-quoted strings are not supported; use double quotes (\"...\") instead"
   },
@@ -1500,16 +1500,16 @@
   "prompt identifier body with single-quoted returns": {
     "file": "input.jh",
     "line": 3,
-    "col": 1,
+    "col": 26,
     "code": "E_PARSE",
     "message": "single-quoted strings are not supported; use double quotes (\"...\") instead"
   },
   "prompt identifier body with non-returns trailing content": {
     "file": "input.jh",
     "line": 3,
-    "col": 1,
+    "col": 20,
     "code": "E_PARSE",
-    "message": "after prompt body expected keyword \"returns\" with quoted schema (e.g. returns \"{ type: string }\") or end of line"
+    "message": "prompt text must be a quoted string or \"\"\" block"
   },
   "prompt identifier body with unterminated returns schema": {
     "file": "input.jh",
@@ -2182,5 +2182,103 @@
     "col": 3,
     "code": "E_PARSE",
     "message": "mock prompt must be: mock prompt \"<response>\", mock prompt <const_name>, or mock prompt { \"pattern\" => \"response\", _ => \"default\" }"
+  },
+  "bare def name without parentheses": {
+    "file": "input.jh",
+    "line": 5,
+    "col": 3,
+    "code": "E_PARSE",
+    "message": "\"h\" is a def; call it with parentheses: h()"
+  },
+  "while is not a loop keyword": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 3,
+    "code": "E_PARSE",
+    "message": "\"while\" is not supported; use \"for <name> in <list>\" or \"recover\" to loop"
+  },
+  "try is not a keyword": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 3,
+    "code": "E_PARSE",
+    "message": "\"try\" is not supported; handle failure with \"catch\" on the call that may fail"
+  },
+  "single-quoted log message": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 7,
+    "code": "E_PARSE",
+    "message": "strings use double quotes: \"hello\""
+  },
+  "single-quoted fail message": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 8,
+    "code": "E_PARSE",
+    "message": "strings use double quotes: \"boom\""
+  },
+  "single-quoted return value": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 10,
+    "code": "E_PARSE",
+    "message": "strings use double quotes: \"nope\""
+  },
+  "call chained with || is not supported": {
+    "file": "input.jh",
+    "line": 5,
+    "col": 7,
+    "code": "E_PARSE",
+    "message": "\"||\" is not supported; handle failure with: call() catch (err) { … }"
+  },
+  "call chained with && is not supported": {
+    "file": "input.jh",
+    "line": 8,
+    "col": 7,
+    "code": "E_PARSE",
+    "message": "\"&&\" is not supported; handle failure with: call() catch (err) { … }"
+  },
+  "unquoted prompt body": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 20,
+    "code": "E_PARSE",
+    "message": "prompt text must be a quoted string or \"\"\" block"
+  },
+  "unquoted returns schema": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 24,
+    "code": "E_PARSE",
+    "message": "returns schema must be a quoted string: returns \"{ verdict: string }\""
+  },
+  "if without a comparison operator": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 6,
+    "code": "E_PARSE",
+    "message": "if needs a comparison: if <name> == \"value\" { … }"
+  },
+  "if with a non-literal right operand": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 11,
+    "code": "E_PARSE",
+    "message": "if right side must be a string or regex literal: if <name> == \"value\" { … }"
+  },
+  "parameter with a default value": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 17,
+    "code": "E_PARSE",
+    "message": "parameters are bare names; default values and types are not supported"
+  },
+  "parameter with a type annotation": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 17,
+    "code": "E_PARSE",
+    "message": "parameters are bare names; default values and types are not supported"
   }
 }

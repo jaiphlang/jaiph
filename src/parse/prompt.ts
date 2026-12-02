@@ -20,6 +20,20 @@ function hasNextLine(cursor: BodyCursor, at: number): boolean {
 }
 
 /**
+ * When `returns` is present but its schema is not a double-quoted string,
+ * say so instead of falling through to the generic "expected returns" message.
+ * No-op when `trimmed` does not begin with `returns`.
+ */
+function rejectBadReturnsSchema(filePath: string, trimmed: string, lineNo: number, col: number): void {
+  if (/^returns\s+'/.test(trimmed)) {
+    fail(filePath, SINGLE_QUOTE_MESSAGE, lineNo, col);
+  }
+  if (/^returns(\s|$)/.test(trimmed)) {
+    fail(filePath, 'returns schema must be a quoted string: returns "{ verdict: string }"', lineNo, col);
+  }
+}
+
+/**
  * Split the prompt string token `promptRaw` (at the start of `rawPrompt`, on
  * the line at `at`) from an optional `returns "..."` after it. Consumes line
  * continuation (trailing \) after the closing quote; the schema string may
@@ -46,14 +60,7 @@ function splitPromptAndReturns(
   }
   const returnsMatch = trimmed.match(/^returns\s+"/);
   if (!returnsMatch) {
-    if (/^returns\s+'/.test(trimmed)) {
-      fail(
-        filePath,
-        SINGLE_QUOTE_MESSAGE,
-        lineNo,
-        1,
-      );
-    }
+    rejectBadReturnsSchema(filePath, trimmed, lineNo, cursor.firstCol(at, "returns") || 1);
     fail(
       filePath,
       'after prompt string expected keyword "returns" with quoted schema (e.g. returns "{ type: string }") or end of line',
@@ -110,9 +117,7 @@ function parseReturnsClause(
   }
   const returnsMatch = trimmed.match(/^returns\s+"/);
   if (!returnsMatch) {
-    if (/^returns\s+'/.test(trimmed)) {
-      fail(filePath, SINGLE_QUOTE_MESSAGE, lineNo, 1);
-    }
+    rejectBadReturnsSchema(filePath, trimmed, lineNo, cursor.firstCol(at, "returns") || 1);
     fail(
       filePath,
       'after prompt body expected keyword "returns" with quoted schema (e.g. returns "{ type: string }") or end of line',
@@ -306,6 +311,13 @@ export function parsePromptStep(
   }
   const identifier = identMatch[1];
   const afterIdent = promptArg.slice(identifier.length);
+
+  // A lone identifier is the `prompt myVar` sugar; anything else after it that
+  // is not a `returns` clause means the body is unquoted prose, not an identifier.
+  const afterIdentTrim = afterIdent.trim();
+  if (afterIdentTrim !== "" && !/^returns\b/.test(afterIdentTrim)) {
+    fail(filePath, 'prompt text must be a quoted string or """ block', lineNo, cursor.firstCol(at, identifier) || promptCol);
+  }
 
   const { returns: returnsSchema, next } = parseReturnsClause(filePath, lineNo, afterIdent, cursor, at);
 

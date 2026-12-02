@@ -198,7 +198,7 @@ export def main() {
 }
 
 === old inline script syntax rejected
-# @expect error E_PARSE "unexpected content after call call:" @2:1
+# @expect error E_PARSE "unexpected content after call:" @2:12
 --- input.jh
 export def main() {
   script() "echo hello"
@@ -1189,7 +1189,7 @@ export def main() {
 }
 
 === run without parentheses in workflow requires parens
-# @expect error E_PARSE "not a statement; put the command in a script" @3:3
+# @expect error E_PARSE ""helper" is a script; call it with parentheses: helper()" @3:3
 --- input.jh
 script helper = 'echo "hi"'
 export def main() {
@@ -1197,7 +1197,7 @@ export def main() {
 }
 
 === return with single-quoted string
-# @expect error E_PARSE "anonymous inline script requires argument list after closing quote: 'body'(args" @2:3
+# @expect error E_PARSE "strings use double quotes: "hello"" @2:10
 --- input.jh
 export def main() {
   return 'hello'
@@ -1222,7 +1222,7 @@ export def main() {
 }
 
 === run without parentheses in workflow requires parens
-# @expect error E_PARSE "not a statement; put the command in a script" @3:3
+# @expect error E_PARSE ""helper" is a script; call it with parentheses: helper()" @3:3
 --- input.jh
 script helper = 'echo "hi"'
 export def main() {
@@ -1621,7 +1621,7 @@ export def main() {
 }
 
 === prompt returns with single-quoted schema
-# @expect error E_PARSE "single-quoted strings are not supported; use double quotes (" @2:1
+# @expect error E_PARSE "single-quoted strings are not supported; use double quotes (" @2:27
 --- input.jh
 export def main() {
   const _ = prompt "text" returns '{ type: string }'
@@ -2020,7 +2020,7 @@ hello
 }
 
 === prompt identifier body with single-quoted returns
-# @expect error E_PARSE "single-quoted strings are not supported; use double quotes (" @3:1
+# @expect error E_PARSE "single-quoted strings are not supported; use double quotes (" @3:26
 --- input.jh
 export def main() {
   const myVar = "text"
@@ -2028,7 +2028,7 @@ export def main() {
 }
 
 === prompt identifier body with non-returns trailing content
-# @expect error E_PARSE "after prompt body expected keyword" @3:1
+# @expect error E_PARSE "prompt text must be a quoted string or """ block" @3:20
 --- input.jh
 export def main() {
   const myVar = "text"
@@ -2958,4 +2958,122 @@ test "bad mock" {
 --- lib.jh
 export def main() {
   log "ok"
+}
+
+=== bare def name without parentheses
+# @expect error E_PARSE ""h" is a def; call it with parentheses: h()" @5:3
+--- input.jh
+def h() {
+  log "x"
+}
+export def main() {
+  h
+}
+
+=== while is not a loop keyword
+# @expect error E_PARSE ""while" is not supported; use "for <name> in <list>" or "recover" to loop" @2:3
+--- input.jh
+export def main() {
+  while a == "x" {
+    log "x"
+  }
+}
+
+=== try is not a keyword
+# @expect error E_PARSE ""try" is not supported; handle failure with "catch"" @2:3
+--- input.jh
+export def main() {
+  try {
+    log "x"
+  }
+}
+
+=== single-quoted log message
+# @expect error E_PARSE "strings use double quotes: "hello"" @2:7
+--- input.jh
+export def main() {
+  log 'hello'
+}
+
+=== single-quoted fail message
+# @expect error E_PARSE "strings use double quotes: "boom"" @2:8
+--- input.jh
+export def main() {
+  fail 'boom'
+}
+
+=== single-quoted return value
+# @expect error E_PARSE "strings use double quotes: "nope"" @2:10
+--- input.jh
+export def main() {
+  return 'nope'
+}
+
+=== call chained with || is not supported
+# @expect error E_PARSE ""||" is not supported; handle failure with: call() catch (err)" @5:7
+--- input.jh
+def h() {
+  log "x"
+}
+export def main() {
+  h() || fail "x"
+}
+
+=== call chained with && is not supported
+# @expect error E_PARSE ""&&" is not supported; handle failure with: call() catch (err)" @8:7
+--- input.jh
+def h() {
+  log "x"
+}
+def g() {
+  log "y"
+}
+export def main() {
+  h() && g()
+}
+
+=== unquoted prompt body
+# @expect error E_PARSE "prompt text must be a quoted string or """ block" @2:20
+--- input.jh
+export def main() {
+  const r = prompt Summarize this
+}
+
+=== unquoted returns schema
+# @expect error E_PARSE "returns schema must be a quoted string: returns "{ verdict: string }"" @2:24
+--- input.jh
+export def main() {
+  const r = prompt "x" returns { verdict: string }
+}
+
+=== if without a comparison operator
+# @expect error E_PARSE "if needs a comparison: if <name> == "value" { … }" @2:6
+--- input.jh
+export def main() {
+  if a {
+    log "x"
+  }
+}
+
+=== if with a non-literal right operand
+# @expect error E_PARSE "if right side must be a string or regex literal" @2:11
+--- input.jh
+export def main() {
+  if a == b {
+    log "x"
+  }
+}
+
+=== parameter with a default value
+# @expect error E_PARSE "parameters are bare names; default values and types are not supported" @1:17
+--- input.jh
+export def main(a = "x") {
+  log "x"
+}
+
+=== parameter with a type annotation
+# @expect error E_PARSE "parameters are bare names; default values and types are not supported" @1:17
+--- input.jh
+export def main(a: string) {
+  log "x"
 }

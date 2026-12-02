@@ -45,7 +45,7 @@ test("E_VALIDATE: bare script name as raw shell line must be called as f()", () 
     );
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /not a statement/,
+      /"f" is a script; call it with parentheses: f\(\)/,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -239,7 +239,7 @@ test("E_VALIDATE: bare workflow name as raw shell line must be called as w()", (
     );
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /not a statement/,
+      /"w" is a def; call it with parentheses: w\(\)/,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

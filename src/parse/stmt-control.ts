@@ -105,11 +105,38 @@ export function tryParseIf(c: BlockCtx): BlockResult | null {
   const head = c.tokens[0]!;
   if (!readIfCondition(c.filePath, c.inner, c.innerNo, head.col)) {
     if (head.kind === "ident" && (isPunct(c.tokens[1], "(") || /^\s/.test(afterKeyword(c)))) {
-      fail(c.filePath, INVALID_IF, c.innerNo, head.col);
+      diagnoseIf(c);
     }
     return null;
   }
   return parseIfArm(c, c.at, false);
+}
+
+/**
+ * A malformed `if` that `readIfCondition` rejected: say which part is wrong.
+ * `if <name> {` lacks a comparison; `if <name> <op> <bareword> {` has a
+ * right operand that is not a literal. Any other shape (bad subject,
+ * unterminated operand, old command form) keeps the generic message.
+ */
+function diagnoseIf(c: BlockCtx): never {
+  const toks = c.tokens;
+  // Index of the token after the subject (`name` or `name.field`).
+  let i = 2;
+  if (isPunct(toks[2], ".") && toks[3]?.kind === "ident") i = 4;
+  if (toks[1]?.kind === "ident" && isPunct(toks[i], "{") && i === toks.length - 1) {
+    fail(c.filePath, 'if needs a comparison: if <name> == "value" { … }', c.innerNo, toks[1].col);
+  }
+  const operand = toks[i + 1];
+  if (
+    toks[i]?.kind === "punct" &&
+    OPERATORS.includes(toks[i]!.text) &&
+    (operand?.kind === "ident" || operand?.kind === "number") &&
+    isPunct(toks[i + 2], "{") &&
+    i + 2 === toks.length - 1
+  ) {
+    fail(c.filePath, 'if right side must be a string or regex literal: if <name> == "value" { … }', c.innerNo, operand.col);
+  }
+  fail(c.filePath, INVALID_IF, c.innerNo, toks[0]!.col);
 }
 
 export function tryParseFor(c: BlockCtx): BlockResult | null {

@@ -78,16 +78,42 @@ export function isRef(value: string): boolean {
   return /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?$/.test(value);
 }
 
-/** Reject non-empty trailing content after a call expression (e.g. shell redirection). */
+/**
+ * Reject non-empty trailing content after a call expression (e.g. shell
+ * redirection). A `||` / `&&` tail is the common "chain on failure" mistake and
+ * gets a message that points at `catch`. `col` locates the offending tail (the
+ * caller computes it; it stays at column 1 only when that is where it is).
+ */
 export function rejectTrailingContent(
   filePath: string,
   lineNo: number,
   keyword: string,
   rest: string,
+  col = 1,
 ): void {
   const trimmed = rest.trim();
   if (!trimmed) return;
-  fail(filePath, `unexpected content after ${keyword} call: '${trimmed}'; shell redirection (>, |, &) is not supported — use a script block`, lineNo);
+  if (trimmed.startsWith("||") || trimmed.startsWith("&&")) {
+    const op = trimmed.slice(0, 2);
+    fail(filePath, `"${op}" is not supported; handle failure with: call() catch (err) { … }`, lineNo, col);
+  }
+  // `keyword` is already "call" for a bare call, so don't stutter "call call".
+  const subject = keyword === "call" ? "call" : `${keyword} call`;
+  fail(filePath, `unexpected content after ${subject}: '${trimmed}'; shell redirection (>, |, &) is not supported — use a script block`, lineNo, col);
+}
+
+/**
+ * When `arg` begins with a lone single-quoted string and no `(` follows its
+ * closing quote, it is a wrong-quote mistake (not an anonymous inline script);
+ * reject it pointing at double quotes. Returns silently for `'body'(args)` and
+ * for an unterminated `'…` (handled elsewhere).
+ */
+export function rejectSingleQuotedString(filePath: string, arg: string, lineNo: number, col: number): void {
+  if (!arg.startsWith("'")) return;
+  const close = arg.indexOf("'", 1);
+  if (close === -1) return;
+  if (arg.slice(close + 1).trimStart().startsWith("(")) return;
+  fail(filePath, `strings use double quotes: "${arg.slice(1, close)}"`, lineNo, col);
 }
 
 /** Jaiph keywords that cannot be used as bare identifier arguments. */
@@ -166,13 +192,21 @@ export function parseLogMessageRhs(
  * Input: the content between '(' and ')' (exclusive).
  * Returns validated, deduplicated parameter names.
  */
-export function parseParamList(filePath: string, content: string, lineNo: number): string[] {
+export function parseParamList(filePath: string, content: string, lineNo: number, baseCol = 1): string[] {
   if (!content.trim()) return [];
-  const names = content.split(",").map((s) => s.trim());
+  const names: string[] = [];
   const seen = new Set<string>();
-  for (const name of names) {
+  let offset = 0;
+  for (const raw of content.split(",")) {
+    const name = raw.trim();
+    // 1-based column of the parameter's first non-space character on the line.
+    const col = baseCol + offset + (raw.length - raw.trimStart().length);
+    offset += raw.length + 1; // + the comma that split() removed
     if (!name) {
       fail(filePath, "empty parameter name in parameter list", lineNo);
+    }
+    if (/[=:]/.test(name)) {
+      fail(filePath, "parameters are bare names; default values and types are not supported", lineNo, col);
     }
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
       fail(filePath, `invalid parameter name "${name}"; must be an identifier`, lineNo);
@@ -184,6 +218,7 @@ export function parseParamList(filePath: string, content: string, lineNo: number
       fail(filePath, `duplicate parameter name "${name}"`, lineNo);
     }
     seen.add(name);
+    names.push(name);
   }
   return names;
 }

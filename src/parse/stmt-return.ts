@@ -1,7 +1,7 @@
 // `return <value>` in a def body.
 
 import type { Expr } from "../types";
-import { fail, rejectTrailingContent, SINGLE_QUOTE_MESSAGE } from "./core";
+import { fail, rejectSingleQuotedString, rejectTrailingContent, SINGLE_QUOTE_MESSAGE } from "./core";
 import { parseCallRefMultiline } from "./call-args";
 import { parseAnonymousInlineScript } from "./inline-script";
 import { parsePromptStep } from "./prompt";
@@ -85,6 +85,7 @@ export function tryParseReturn(c: BlockCtx): BlockResult | null {
   if (!/^\s/.test(after)) return null;
   const returnValue = after.trim();
   const value = c.tokens[1]!;
+  rejectSingleQuotedString(c.filePath, returnValue, c.innerNo, value.col);
   const valueForm = { ...c, tokens: c.tokens.slice(1) };
   if (value.text.startsWith('"""')) {
     const { expr, next } = tripleQuotedArg(c, returnValue);
