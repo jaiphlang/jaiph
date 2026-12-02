@@ -96,7 +96,13 @@ Do not claim completion until formatting, compilation, and relevant tests pass. 
 
 This skill is published independently of the Jaiph repository. Open the absolute owner URL; do not resolve a relative path.
 
-- Missing `()` on a definition or call site — see [https://jaiph.org/reference/grammar](https://jaiph.org/reference/grammar).
+- Missing `()` on a definition or call site (a bare `h` is a def; write `h()`) — see [https://jaiph.org/reference/grammar](https://jaiph.org/reference/grammar).
+- Using `while` or `try` (loop with `for <name> in <list>` or `recover`, and handle failure with `call() catch (err) { … }`) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
+- Chaining a call with `||` or `&&` (handle failure with `call() catch (err) { … }` instead) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
+- Single-quoting text (strings use double quotes like `"hello"`, and `'…'` is only an inline-script body) — see [https://jaiph.org/reference/grammar](https://jaiph.org/reference/grammar).
+- Leaving prompt text or a `returns` schema unquoted (both must be a quoted string or `"""` block, like `returns "{ verdict: string }"`) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
+- Writing `if` without a comparison (use `if x == "value" { … }`, where the right side is a string or regex literal) — see [https://jaiph.org/reference/grammar](https://jaiph.org/reference/grammar).
+- Giving a parameter a default value or a type (parameters are bare names only) — see [https://jaiph.org/reference/grammar](https://jaiph.org/reference/grammar).
 - Capturing without `const`, or rebinding an immutable name — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - `$name`, `$(…)`, or `${var:-default}` in an orchestration string instead of a script body — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Interpolating a prompt result into shell code instead of passing it through argv or `stdin` — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).

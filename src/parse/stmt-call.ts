@@ -32,6 +32,14 @@ export function isCallShaped(tokens: Token[], from = 0, maxDots = Infinity): boo
   return isPunct(tokens[i + 1], "(");
 }
 
+/** 1-based column of the trailing content `rest` on the statement's line, or `fallback`. */
+function trailingCol(c: BlockCtx, rest: string, fallback: number): number {
+  const trimmed = rest.trim();
+  if (!trimmed) return fallback;
+  const idx = c.innerRaw.lastIndexOf(trimmed);
+  return idx >= 0 ? idx + 1 : fallback;
+}
+
 type Clause = { keyword: "catch" | "recover"; left: string; after: string };
 
 /**
@@ -125,14 +133,14 @@ export function parseCallStatement(
 
   if (!attached) {
     const call = parseCallRefMultiline(c.cursor, c.at, hostBody) ?? badRef();
-    rejectTrailingContent(filePath, innerNo, hostName, call.rest);
+    rejectTrailingContent(filePath, innerNo, hostName, call.rest, trailingCol(c, call.rest, hostCol));
     const callee = { value: call.ref, loc: stepLoc };
     const body: Expr = { kind: "call", callee, args: call.args, ...(isAsync ? { async: true as const } : {}) };
     return { step: execStep(body, stepLoc, { captureName, stdin }), next: call.next };
   }
 
   const call = parseCallRef(attached.left) ?? badRef();
-  rejectTrailingContent(filePath, innerNo, hostName, call.rest);
+  rejectTrailingContent(filePath, innerNo, hostName, call.rest, trailingCol(c, call.rest, hostCol));
   const callee = { value: call.ref, loc: stepLoc };
   const body: Expr = { kind: "call", callee, args: call.args, ...(isAsync ? { async: true as const } : {}) };
 

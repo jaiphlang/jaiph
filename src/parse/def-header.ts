@@ -53,7 +53,7 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
 
   return {
     name: head.name.text,
-    params: parseParamList(filePath, raw.slice(open!.col, close), lineNo),
+    params: parseParamList(filePath, raw.slice(open!.col, close), lineNo, open!.col + 1),
     exported: head.at === 1,
   };
 }

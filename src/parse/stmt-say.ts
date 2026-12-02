@@ -9,6 +9,7 @@ import {
   matchSendOperator,
   parseLogMessageRhs,
   parseSendChannelArrow,
+  rejectSingleQuotedString,
 } from "./core";
 import { readTripleQuoteBlock } from "./triple-quote";
 import { parseAnonymousInlineScript } from "./inline-script";
@@ -35,6 +36,7 @@ export function tryParseFail(c: BlockCtx): BlockResult | null {
   if (head.kind !== "ident" || !/^\s/.test(afterKeyword(c))) return null;
   const arg = c.inner.slice("fail".length).trimStart();
   const failCol = head.col;
+  rejectSingleQuotedString(c.filePath, arg, c.innerNo, c.tokens[1]?.col ?? failCol);
   const stepLoc = { line: c.innerNo, col: failCol };
   if (c.tokens[1]?.text.startsWith('"""')) {
     const { expr: message, next } = tripleQuotedArg(c, arg);
@@ -63,6 +65,7 @@ function parseSayBody(c: BlockCtx, level: "log" | "logerr" | "logwarn"): BlockRe
   const arg = c.inner.slice(level.length).trimStart();
   const col = c.tokens[0]!.col;
   const stepLoc = { line: c.innerNo, col };
+  rejectSingleQuotedString(c.filePath, arg, c.innerNo, c.tokens[1]?.col ?? col);
   if (isScriptHead(c.tokens[1])) {
     const result = parseAnonymousInlineScript(c.cursor, c.at, arg, c.innerNo, col);
     const message = makeInlineScriptExpr(result, c.trivia);

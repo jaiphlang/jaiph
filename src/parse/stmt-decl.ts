@@ -194,6 +194,33 @@ export function tryLegacySend(c: BlockCtx): BlockResult | null {
   fail(c.filePath, "use 'send <payload> -> <channel>'", c.innerNo);
 }
 
+/** Top-level and nested `def` / `script` names declared anywhere in the module. */
+function moduleDeclNames(source: string): Map<string, "def" | "script"> {
+  const names = new Map<string, "def" | "script">();
+  const re = /^[ \t]*(?:export[ \t]+)?(def|script)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/gm;
+  for (let m = re.exec(source); m; m = re.exec(source)) {
+    if (!names.has(m[2]!)) names.set(m[2]!, m[1] as "def" | "script");
+  }
+  return names;
+}
+
 export function rejectNonStatement(c: BlockCtx): never {
-  fail(c.filePath, "not a statement; put the command in a script", c.innerNo, c.tokens[0]?.col ?? 1);
+  const head = c.tokens[0];
+  const col = head?.col ?? 1;
+  if (head?.kind === "ident") {
+    if (head.text === "while") {
+      fail(c.filePath, '"while" is not supported; use "for <name> in <list>" or "recover" to loop', c.innerNo, col);
+    }
+    if (head.text === "try") {
+      fail(c.filePath, '"try" is not supported; handle failure with "catch" on the call that may fail', c.innerNo, col);
+    }
+    // A bare definition name (no parentheses) is the common missing-`()` mistake.
+    if (c.tokens.length === 1) {
+      const kind = moduleDeclNames(c.cursor.source).get(head.text);
+      if (kind) {
+        fail(c.filePath, `"${head.text}" is a ${kind}; call it with parentheses: ${head.text}()`, c.innerNo, col);
+      }
+    }
+  }
+  fail(c.filePath, "not a statement; put the command in a script", c.innerNo, col);
 }

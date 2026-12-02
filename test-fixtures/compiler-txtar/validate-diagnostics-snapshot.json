@@ -59,7 +59,7 @@
       "line": 5,
       "col": 3,
       "code": "E_PARSE",
-      "message": "not a statement; put the command in a script"
+      "message": "\"f\" is a script; call it with parentheses: f()"
     }
   ],
   "validate-errors.txt > workflow raw shell that names a workflow must use run": [
@@ -68,7 +68,7 @@
       "line": 6,
       "col": 3,
       "code": "E_PARSE",
-      "message": "not a statement; put the command in a script"
+      "message": "\"w\" is a def; call it with parentheses: w()"
     }
   ],
   "validate-errors.txt > send RHS cannot invoke workflow via shell": [
@@ -175,9 +175,9 @@
     {
       "file": "input.jh",
       "line": 5,
-      "col": 1,
+      "col": 11,
       "code": "E_PARSE",
-      "message": "unexpected content after call call: '| grep ok'; shell redirection (>, |, &) is not supported — use a script block"
+      "message": "unexpected content after call: '| grep ok'; shell redirection (>, |, &) is not supported — use a script block"
     }
   ],
   "validate-errors.txt > run in workflow targeting a rule is rejected": [],
@@ -335,18 +335,18 @@
     {
       "file": "input.jh",
       "line": 3,
-      "col": 1,
+      "col": 10,
       "code": "E_PARSE",
-      "message": "unexpected content after call call: '| grep ok'; shell redirection (>, |, &) is not supported — use a script block"
+      "message": "unexpected content after call: '| grep ok'; shell redirection (>, |, &) is not supported — use a script block"
     }
   ],
   "validate-errors.txt > shell redirection in run args rejected in workflow": [
     {
       "file": "input.jh",
       "line": 5,
-      "col": 1,
+      "col": 11,
       "code": "E_PARSE",
-      "message": "unexpected content after call call: '| grep ok'; shell redirection (>, |, &) is not supported — use a script block"
+      "message": "unexpected content after call: '| grep ok'; shell redirection (>, |, &) is not supported — use a script block"
     }
   ],
   "validate-errors.txt > channel ref with unknown import alias": [
