@@ -58,6 +58,7 @@ export class ServeHandler {
       retainRuns: opts.retainRuns,
       retainAgeSec: opts.retainAgeSec,
       resolveRunDir: opts.resolveRunDir,
+      removeRunDir: opts.removeRunDir,
       initialRuns: opts.initialRuns,
     });
     // MCP protocol engine for `POST /mcp` (Streamable HTTP). Reuses the exact

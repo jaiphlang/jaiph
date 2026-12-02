@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import type { RunRecord, RunStatus } from "./types";
 import { RUN_SUMMARY } from "./runfiles";
 import { verifyRunJournal } from "../../runtime";
@@ -114,6 +114,41 @@ export function persistRunRecord(record: RunRecord): void {
     renameSync(tmp, target);
   } catch {
     // Best-effort: a read-only or vanished run dir must not break the response.
+  }
+}
+
+/**
+ * Remove a finished run's directory and everything under it — its artifacts and
+ * any nested runs' directories included — refusing to act outside `runsRoot`.
+ *
+ * Containment is checked on the real paths (every symlink resolved) of both the
+ * runs root and the run dir: the run dir's real path must sit strictly under the
+ * root's real path, so a `run_dir` that is itself a symlink pointing outside the
+ * tree is left untouched, and the runs root itself is never removable. Resolving
+ * both ends first also means the runtime's canonical `run_dir` (e.g. macOS
+ * `/private/var/…`) still matches a runs root given in its symlinked form
+ * (`/var/…`). `rmSync({ recursive })` then unlinks any symlink it meets *inside*
+ * the tree rather than following it, so a symlink within the run dir is deleted
+ * as a link and its target is left untouched. Best-effort and idempotent: an
+ * already-gone dir (`realpathSync` throws / `force`) is a no-op, and the response
+ * must never fail on a read-only or vanished dir.
+ */
+export function removeRunDir(runsRoot: string, runDir: string): void {
+  let realRoot: string;
+  let realCandidate: string;
+  try {
+    realRoot = realpathSync(resolve(runsRoot));
+    realCandidate = realpathSync(resolve(runDir));
+  } catch {
+    return; // A vanished root or run dir: nothing to remove.
+  }
+  // Strictly under the root: never the root itself, never a sibling, never `..`,
+  // and never a symlink that resolves outside the tree.
+  if (!realCandidate.startsWith(realRoot + sep)) return;
+  try {
+    rmSync(realCandidate, { recursive: true, force: true });
+  } catch {
+    // Best-effort: a read-only or already-vanished dir must not fail the response.
   }
 }
 

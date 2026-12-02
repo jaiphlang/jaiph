@@ -69,6 +69,13 @@ test("the document pins info + bearer scheme + run/error component schemas", () 
   for (const p of ["/defs", "/runs", "/runs/{id}", "/runs/{id}/cancel", "/healthz"]) {
     assert.ok(doc.paths[p], `path ${p} present`);
   }
+  // DELETE /runs/{id} is a bearer-secured operation on the shared run-resource path.
+  const del = doc.paths["/runs/{id}"].delete;
+  assert.equal(del.operationId, "deleteRun", "the delete-run operation is documented");
+  assert.deepEqual(del.security, [{ bearer: [] }]);
+  for (const code of ["204", "401", "403", "404", "409"]) {
+    assert.ok(del.responses[code], `delete documents a ${code} response`);
+  }
 });
 
 test("param descriptions from # name: lines flow into the OpenAPI request schema", () => {
