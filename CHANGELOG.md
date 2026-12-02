@@ -1,10 +1,10 @@
-# Unreleased
+# 0.16.4
 
 ## Summary
 
-- **Comment at the end of any line:** You can now write a `# comment` after any step — a call, a `log`, a `const`, an `if … {`, anything — not just on its own line. `jaiph format` keeps it, lined up two spaces after the code.
-- **Parse errors that tell you the fix:** Common mistakes now get a message that names the change — a bare `h` says `"h" is a def; call it with parentheses: h()`, single quotes say to use double quotes, `||`/`&&` point you at `catch`, `while`/`try` point you at `for`/`recover`/`catch`, and unquoted prompt text, `if` right-hand sides, and parameter defaults each say what the grammar actually accepts — each pointing at the exact offending token.
-- **Delete a finished run over HTTP:** `jaiph serve` now answers `DELETE /runs/{id}` on a finished run — it removes the run and its whole directory (artifacts and all) and frees its idempotency key, so a long-lived worker that is done with a run can reclaim its disk instead of letting runs pile up.
+- **Comments anywhere:** You can now put a `# comment` at the end of any line in a workflow, not only on a line of its own. `jaiph format` keeps your comments.
+- **Errors that tell you the fix:** When you (or your agent) make a common mistake, such as forgetting the parentheses on a call or using single quotes, the error now says what to write instead and points at the exact spot.
+- **Clean up finished runs:** If you run workflows through `jaiph serve`, you can now delete a finished run, and its files go with it, so a long-running server doesn't slowly fill its disk.
 
 ## All changes
 
