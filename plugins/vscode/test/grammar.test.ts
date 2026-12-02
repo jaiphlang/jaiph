@@ -283,3 +283,20 @@ test("interpreter tags before the opening quote scope as language tags", async (
   }
   assert.ok(hasScope(t, '"b"', "variable.parameter.jaiph"), "one-line tagged inline call args must scope as parameters");
 });
+
+test("a trailing `#` comment after a statement scopes as a line comment", async () => {
+  const t = await tokenizeSource(['export def main() {', '  log "x"  # trailing comment', "}"].join("\n"));
+  // The `#` and the text after it are one comment token; the statement before it
+  // (the string) keeps its own scope.
+  assert.ok(
+    hasScope(t, "# trailing comment", "comment.line.number-sign.jaiph"),
+    "a trailing `#` comment must scope as a line comment",
+  );
+  assert.ok(hasScope(t, "x", "string.quoted.double.jaiph"), "the statement before the comment keeps its scope");
+  // A `#` inside a string is not a comment — the comment scope never appears.
+  const s = await tokenizeSource(['export def main() {', '  log "a # b"', "}"].join("\n"));
+  assert.ok(
+    !s.some((tok) => tok.scopes.includes("comment.line.number-sign.jaiph")),
+    "`#` inside a string is not a comment",
+  );
+});

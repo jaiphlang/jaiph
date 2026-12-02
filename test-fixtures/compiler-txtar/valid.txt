@@ -1402,3 +1402,42 @@ export def main(status) {
     logerr "unhealthy"
   }
 }
+
+=== trailing hash comment after any statement
+# @expect ok
+--- input.jh
+channel ch -> sink
+
+export def main(input) {
+  const a = "v"  # literal value
+  const b = helper(input)  # managed capture
+  const y = 'date +%s'()  # inline script capture
+  helper(input)  # bare call
+  log 'echo hi'()  # inline script in log
+  log input  # bare identifier
+  log "processing ${input}"  # quoted string
+  logerr "oops"  # logerr string
+  async task()  # async call
+  send "payload" -> ch  # send to channel
+  if input == "a" {  # comment after block opener
+    log "branch a"  # nested statement
+  } else {
+    log "other"
+  }
+  for line in input {  # for block opener
+    log line
+  }
+  return input  # bare return
+}
+
+def helper(x) {
+  return x
+}
+
+def task() {
+  return "t"
+}
+
+def sink(m) {
+  log m
+}

@@ -70,7 +70,12 @@ function attachHandler(
 export function emitSteps(steps: StepDef[], pad: string, currentIndent: string, trivia: Trivia): string[] {
   const lines: string[] = [];
   for (const step of steps) {
-    lines.push(...emitStep(step, pad, currentIndent, trivia));
+    const stepLines = emitStep(step, pad, currentIndent, trivia);
+    // A trailing `# …` comment is re-emitted after the step's first line,
+    // normalised to two spaces before the `#`.
+    const trailing = trivia.getNode(step)?.trailingComment;
+    if (trailing && stepLines.length > 0) stepLines[0] = `${stepLines[0]}  ${trailing}`;
+    lines.push(...stepLines);
   }
   return lines;
 }

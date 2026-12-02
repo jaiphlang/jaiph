@@ -61,7 +61,9 @@ function parseIfArm(c: BlockCtx, headAt: number, isElseIf: boolean): BlockResult
   const ifCol = ifTok.col;
   const headNo = c.cursor.lineNo(headAt);
   const ifLoc = { line: headNo, col: ifCol };
-  const head = c.cursor.text(headAt).trim().slice(ifTok.offset - toks[0]!.offset);
+  // The head line without any trailing `# …` comment, so `if … {  # c` reads
+  // the condition up to the `{` and no further.
+  const head = c.cursor.splitComment(headAt).content.trim().slice(ifTok.offset - toks[0]!.offset);
   const cond = readIfCondition(c.filePath, head, headNo, ifCol);
   if (!cond) {
     fail(c.filePath, INVALID_IF, headNo, ifCol);

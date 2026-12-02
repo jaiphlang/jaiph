@@ -69,8 +69,10 @@ export type BlockCtx = {
   trivia: Trivia;
   opts: BlockParseOpts | undefined;
   cursor: BodyCursor;
-  /** Significant tokens of the statement's line (`BodyCursor.tokens`). */
+  /** Significant tokens of the statement's line (`BodyCursor.tokens`), comment stripped. */
   tokens: Token[];
+  /** Trailing `# …` comment on the statement line (incl. the `#`), or undefined. */
+  comment: string | undefined;
   parse: BodyParsers;
 };
 export type BlockResult = { step: StepDef; next: number };
@@ -92,13 +94,23 @@ export function firstCol(c: BlockCtx, text: string): number {
 }
 
 /**
+ * The text on the statement line after `tok` ends, read from the comment-stripped
+ * `innerRaw` so a trailing `# …` comment is never seen as content. For a
+ * single-line token (a `"…"` string, whose `col` is its column on this line).
+ */
+export function afterTokenInLine(c: BlockCtx, tok: Token): string {
+  return c.innerRaw.slice(tok.col - 1 + tok.text.length);
+}
+
+/**
  * After a `fail` / `return` single-line `"…"` string value (`stringTok`),
- * reject any trailing text other than end of line or a `#` comment. Mirrors the
- * `log` trailing-content rule and message, reported at the keyword column.
+ * reject any trailing text before end of line. A trailing `# …` comment has
+ * already been stripped from the line, so any remaining text is real content.
+ * Mirrors the `log` trailing-content rule and message, reported at the keyword column.
  */
 export function rejectTrailingAfterString(c: BlockCtx, keyword: "fail" | "return", stringTok: Token, col: number): void {
-  const after = c.cursor.textAfter(stringTok).trim();
-  if (!after || after.startsWith("#")) return;
+  const after = afterTokenInLine(c, stringTok).trim();
+  if (!after) return;
   fail(c.filePath, `unexpected content after ${keyword} string: '${after}'`, c.innerNo, col);
 }
 

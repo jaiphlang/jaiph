@@ -217,8 +217,8 @@ export function parseTestBlock(
 
   let pos = cursor.next(at);
   while (!cursor.atEnd(pos)) {
-    const toks = cursor.lineTokensOf(pos);
-    const head = toks[0];
+    const allToks = cursor.lineTokensOf(pos);
+    const head = allToks[0];
     if (!head) {
       const last = testBlock.steps[testBlock.steps.length - 1];
       if (last && last.type !== "blank_line") {
@@ -227,16 +227,19 @@ export function parseTestBlock(
       pos = cursor.next(pos);
       continue;
     }
-    if (toks.length === 1 && isPunct(head, "}")) {
+    if (allToks.length === 1 && isPunct(head, "}")) {
       return { testBlock, next: cursor.next(pos) };
     }
-    const raw = cursor.text(pos);
     const stepNo = cursor.lineNo(pos);
     if (head.kind === "other" && head.text === "#") {
-      testBlock.steps.push({ type: "comment", text: raw.trim(), loc: { line: stepNo, col: head.col } });
+      testBlock.steps.push({ type: "comment", text: cursor.text(pos).trim(), loc: { line: stepNo, col: head.col } });
       pos = cursor.next(pos);
       continue;
     }
+    // Drop a trailing `# …` comment from the step line so the step parsers see
+    // only its content (test-block comments are not round-tripped as trivia).
+    const { content: raw, commentAt } = cursor.splitComment(pos);
+    const toks = allToks.filter((tok) => tok.offset < commentAt);
     const t: TestLine = { filePath, cursor, at: pos, raw, toks, lineNo: stepNo, col: head.col };
     const { step, next } = parseTestStep(t, trivia);
     testBlock.steps.push(step);
