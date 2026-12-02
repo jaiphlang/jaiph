@@ -75,6 +75,8 @@ export interface RunRegistryOptions {
   retainAgeSec?: number;
   /** Resolve a still-running run's host-side run directory (cached per record). */
   resolveRunDir?: (record: RunRecord) => string | null;
+  /** Remove a finished run's on-disk directory (artifacts + nested runs). Defaults to a no-op. */
+  removeRunDir?: (dir: string) => void;
   /** Records reconstructed from the durable runs tree at startup (oldest-first). */
   initialRuns?: RunRecord[];
 }
@@ -233,6 +235,24 @@ export class RunRegistry {
     if (!record) return;
     record.cancelled = true;
     record.cancel?.();
+  }
+
+  /**
+   * Remove a terminal run: delete its on-disk directory (its artifacts and any
+   * nested runs' directories under it) through the injected `removeRunDir`, then
+   * drop its in-memory record and idempotency-index entry so its key is free to
+   * reuse. A non-terminal run (`"active"`) or an unknown id (`"unknown"`) is left
+   * entirely untouched — the record and its files are never removed mid-run — so
+   * the caller can answer `409` / `404` from the result.
+   */
+  delete(id: string): "deleted" | "active" | "unknown" {
+    const record = this.runs.get(id);
+    if (!record) return "unknown";
+    if (!isTerminal(record.status)) return "active";
+    const dir = this.runDir(record);
+    if (dir) this.opts.removeRunDir?.(dir);
+    this.evict(record);
+    return "deleted";
   }
 
   /** Number of runs still executing (drives the concurrency cap + healthz). */

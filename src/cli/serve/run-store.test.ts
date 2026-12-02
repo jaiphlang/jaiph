@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunRecord } from "./handler";
@@ -13,6 +13,7 @@ import {
   loadPersistedRuns,
   markServeManaged,
   persistRunRecord,
+  removeRunDir,
 } from "./run-store";
 import { RUN_SUMMARY } from "./runfiles";
 import { writeChainKey } from "../../runtime";
@@ -217,4 +218,71 @@ test("an absent runs root yields an empty registry, and persist is a no-op witho
   assert.deepEqual(loadPersistedRuns(join(tmpdir(), "does-not-exist-jaiph"), NOW), []);
   // No throw when the record has no run_dir.
   persistRunRecord(terminalRecord("x", "" as unknown as string, { run_dir: null }));
+});
+
+test("removeRunDir deletes a run's tree, including its artifacts and nested runs", () => {
+  const root = mkdtempSync(join(tmpdir(), "jaiph-runstore-"));
+  try {
+    const dir = makeRunDir(root, "2026-07-27/13-00-00-tools");
+    writeJournal(dir, "run-del", "build", true);
+    mkdirSync(join(dir, "artifacts"), { recursive: true });
+    writeFileSync(join(dir, "artifacts", "result.txt"), "payload");
+    mkdirSync(join(dir, "nested", "deep"), { recursive: true });
+    writeFileSync(join(dir, "nested", "deep", "inner.txt"), "inner");
+
+    removeRunDir(root, dir);
+    assert.equal(existsSync(dir), false, "the whole run directory is gone");
+    assert.equal(existsSync(root), true, "the runs root itself is untouched");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("removeRunDir unlinks a symlink inside the run dir as a link, leaving its target untouched", () => {
+  const root = mkdtempSync(join(tmpdir(), "jaiph-runstore-"));
+  // A sensitive tree the symlink points at, created OUTSIDE the runs root.
+  const outside = mkdtempSync(join(tmpdir(), "jaiph-outside-"));
+  try {
+    const secret = join(outside, "secret.txt");
+    writeFileSync(secret, "do not delete me");
+    const dir = makeRunDir(root, "2026-07-27/13-05-00-tools");
+    writeJournal(dir, "run-link", "build", true);
+    // A symlink inside the run dir pointing outside the runs root.
+    symlinkSync(outside, join(dir, "escape"));
+
+    removeRunDir(root, dir);
+    assert.equal(existsSync(dir), false, "the run directory (and the symlink within it) is removed");
+    assert.equal(existsSync(secret), true, "the symlink's target outside the runs root is untouched");
+    assert.equal(readFileSync(secret, "utf8"), "do not delete me", "the target file is unchanged");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("removeRunDir refuses a path outside the runs root (root itself, a sibling, or a symlinked run dir)", () => {
+  const root = mkdtempSync(join(tmpdir(), "jaiph-runstore-"));
+  const outside = mkdtempSync(join(tmpdir(), "jaiph-outside-"));
+  try {
+    writeFileSync(join(outside, "keep.txt"), "keep");
+
+    // The runs root itself is never removable.
+    removeRunDir(root, root);
+    assert.equal(existsSync(root), true, "the runs root is not removed");
+
+    // A sibling of the runs root (…/.. escape) is refused.
+    removeRunDir(root, outside);
+    assert.equal(existsSync(join(outside, "keep.txt")), true, "a path outside the runs root is not removed");
+
+    // A run dir that is itself a symlink pointing outside is refused (real-path
+    // containment fails, so the removal never follows the link out).
+    const linkDir = join(root, "linked-run");
+    symlinkSync(outside, linkDir);
+    removeRunDir(root, linkDir);
+    assert.equal(existsSync(join(outside, "keep.txt")), true, "a symlinked run_dir cannot redirect the removal outside");
+    assert.equal(lstatSync(linkDir).isSymbolicLink(), true, "the symlink itself is left in place (never followed)");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
 });

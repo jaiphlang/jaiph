@@ -178,6 +178,14 @@ export interface ServeHandlerOptions {
    * run id.
    */
   resolveRunDir?: (record: RunRecord) => string | null;
+  /**
+   * Remove a finished run's on-disk directory (its artifacts and any nested
+   * runs' dirs) when `DELETE /runs/{id}` terminates it. Defaults to a no-op
+   * (tests that don't exercise on-disk removal skip it); the serve command
+   * supplies a writer bound to the runs root that never follows a symlink out of
+   * that tree.
+   */
+  removeRunDir?: (dir: string) => void;
   /** SSE journal-follow poll interval (ms). Defaults to 250. */
   ssePollMs?: number;
   /** SSE keep-alive comment cadence (ms). Defaults to 15000. */

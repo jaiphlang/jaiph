@@ -11,6 +11,7 @@ import {
   loadPersistedRuns,
   persistRunRecord,
   markServeManaged,
+  removeRunDir,
   createHttpServer,
   listen,
   type AuthConfig,
@@ -55,7 +56,8 @@ const SERVE_USAGE =
   "access needed), GET /openapi.json, GET /healthz, GET /defs,\n" +
   "POST /{name} (async 202 or ?wait=true for 200), GET /runs,\n" +
   "GET /runs/{id}, GET /runs/{id}/events (NDJSON, or SSE with Accept: text/event-stream),\n" +
-  "GET /runs/{id}/artifacts, GET /runs/{id}/artifacts/{path}, POST /runs/{id}/cancel.\n" +
+  "GET /runs/{id}/artifacts, GET /runs/{id}/artifacts/{path}, POST /runs/{id}/cancel,\n" +
+  "DELETE /runs/{id} (remove a finished run and its files).\n" +
   "MCP clients: POST /mcp speaks MCP Streamable HTTP over the same workflows, run\n" +
   "registry, concurrency cap, and auth — the network sibling of `jaiph mcp` stdio.\n\n" +
   "Auth is off by default (same as `jaiph mcp` stdio): every REST and /mcp caller is the\n" +
@@ -292,6 +294,10 @@ export async function runServe(rest: string[]): Promise<number> {
       if (dir) markServeManaged(dir);
       return dir;
     },
+    // DELETE /runs/{id} removes a finished run's directory. Bound to the runs
+    // root so the removal is refused for any path outside that tree and never
+    // follows a symlink out of it.
+    removeRunDir: (dir) => removeRunDir(hostRunsRoot, dir),
     getTools: () => generations.current().tools,
     callTool: (spec, args, runId, ctx) => {
       // Bind the run to the generation live at start; the lease keeps its

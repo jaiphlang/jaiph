@@ -206,6 +206,24 @@ export function buildOpenApi(tools: McpToolSpec[], serverInfo: OpenApiServerInfo
         "404": errorResponse("Unknown run id."),
       },
     },
+    delete: {
+      operationId: "deleteRun",
+      summary: "Delete a finished run and its files",
+      description:
+        "Remove a terminal run's registry record, its idempotency-index entry, and its run " +
+        "directory (artifacts and any nested runs' directories included), freeing its " +
+        "idempotency key. Symlinks inside the run dir are removed as links, never followed out " +
+        "of the runs tree.",
+      security: BEARER_SECURITY,
+      parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+      responses: {
+        "204": { description: "Run and its directory removed." },
+        "401": errorResponse("Missing or invalid bearer token."),
+        "403": errorResponse("The principal lacks the cancel capability."),
+        "404": errorResponse("Unknown run id."),
+        "409": errorResponse("Run is not terminal; nothing removed."),
+      },
+    },
   };
 
   paths["/runs/{id}/events"] = {

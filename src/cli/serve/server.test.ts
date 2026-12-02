@@ -3,16 +3,18 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { connect, type Socket } from "node:net";
 import type { IncomingMessage, Server } from "node:http";
-import { closeSync, createReadStream, ftruncateSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync, type ReadStream } from "node:fs";
+import { closeSync, createReadStream, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync, type ReadStream } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHttpServer, listen, readBody } from "./server";
 import { ServeHandler } from "./handler";
+import { removeRunDir } from "./run-store";
 import { writeChainKey } from "../../runtime";
 import { CHAIN_GENESIS, chainHmac, RuntimeEventEmitter } from "../../runtime/testing";
 import type { McpToolSpec } from "../shared/mcp-tools";
 import type { DefCallResult } from "../shared/workflow-call";
+import type { AuthResult, Authenticator, Capability, Principal } from "./auth";
 
 const NOARG_TOOL: McpToolSpec = {
   name: "ping",
@@ -282,5 +284,182 @@ test("disconnecting the client mid-download destroys the artifact file stream", 
     fsAny.createReadStream = origCreateReadStream;
     await closeServer(server);
     rmSync(runDir, { recursive: true, force: true });
+  }
+});
+
+// === DELETE /runs/{id} through a real socket ===
+
+/** An OIDC-style authenticator mapping a bearer token to a non-owns-all principal. */
+function fakeOidc(tokenToSubject: Record<string, string>): Authenticator {
+  const caps = new Set<Capability>(["invoke", "inspect", "cancel"]);
+  return {
+    enabled: true,
+    mode: "oidc",
+    authenticate: async (header: string | undefined): Promise<AuthResult> => {
+      const token = (header ?? "").replace(/^Bearer\s+/i, "").trim();
+      const subject = tokenToSubject[token];
+      if (!subject) return { ok: false, status: 401, code: "E_UNAUTHORIZED", message: "bad token" };
+      const principal: Principal = { subject, capabilities: caps, ownsAllRuns: false };
+      return { ok: true, principal };
+    },
+  };
+}
+
+/**
+ * A serve handler whose runs live under `runsRoot`, wired to the real
+ * `removeRunDir` so DELETE actually removes directories. By default each run
+ * gets a fresh dir under the root; pass `callTool` to pin a specific run dir.
+ */
+async function startDeleteServer(opts: {
+  runsRoot: string;
+  callTool?: () => Promise<DefCallResult>;
+  resolveRunDir?: () => string | null;
+  authenticator?: Authenticator;
+}): Promise<{ server: Server; port: number }> {
+  let n = 0;
+  const portBox = { port: 0 };
+  const callTool =
+    opts.callTool ??
+    (async (): Promise<DefCallResult> => {
+      const d = mkdtempSync(join(opts.runsRoot, "run-"));
+      writeFileSync(join(d, "run_summary.jsonl"), "");
+      return { text: "ok", isError: false, exitStatus: 0, runDir: d };
+    });
+  const handler = new ServeHandler({
+    version: "0.0.0-test",
+    serverTitle: "jaiph — test.jh",
+    getTools: () => [NOARG_TOOL],
+    callTool,
+    maxConcurrent: 4,
+    now: () => "2026-07-24T00:00:00.000Z",
+    newRunId: () => `run-${n++}`,
+    getBoundPort: () => portBox.port,
+    authenticator: opts.authenticator,
+    resolveRunDir: opts.resolveRunDir,
+    removeRunDir: (dir) => removeRunDir(opts.runsRoot, dir),
+  });
+  const server = createHttpServer(handler, () => {});
+  const port = await listen(server, "127.0.0.1", 0);
+  portBox.port = port;
+  return { server, port };
+}
+
+const JSON_POST = { method: "POST", headers: { "content-type": "application/json" } } as const;
+
+test("DELETE /runs/{id} on a finished run is 204, removes its directory, and a later GET is 404", async () => {
+  const runsRoot = mkdtempSync(join(tmpdir(), "jaiph-srv-del-"));
+  const runDir = join(runsRoot, "2026-07-24", "00-00-00-ping");
+  mkdirSync(join(runDir, "artifacts"), { recursive: true });
+  writeFileSync(join(runDir, "run_summary.jsonl"), "");
+  writeFileSync(join(runDir, "artifacts", "out.txt"), "data");
+  const { server, port } = await startDeleteServer({
+    runsRoot,
+    callTool: async () => ({ text: "ok", isError: false, exitStatus: 0, runDir }),
+  });
+  try {
+    const create = await fetch(`http://127.0.0.1:${port}/ping?wait=true`, JSON_POST);
+    const runId = ((await create.json()) as { run_id: string }).run_id;
+    assert.equal(existsSync(runDir), true, "the run dir exists before delete");
+
+    const del = await fetch(`http://127.0.0.1:${port}/runs/${runId}`, { method: "DELETE" });
+    assert.equal(del.status, 204, "delete answers 204");
+    assert.equal(await del.text(), "", "a 204 carries no body");
+    assert.equal(existsSync(runDir), false, "the run directory is removed from disk");
+
+    const get = await fetch(`http://127.0.0.1:${port}/runs/${runId}`);
+    assert.equal(get.status, 404, "the deleted run is now unknown");
+  } finally {
+    await closeServer(server);
+    rmSync(runsRoot, { recursive: true, force: true });
+  }
+});
+
+test("DELETE /runs/{id} on a running run is 409 E_RUN_ACTIVE and removes nothing", async () => {
+  const runsRoot = mkdtempSync(join(tmpdir(), "jaiph-srv-del-"));
+  const runDir = join(runsRoot, "2026-07-24", "00-00-00-ping");
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(join(runDir, "run_summary.jsonl"), "");
+  let release!: (v: DefCallResult) => void;
+  const gate = new Promise<DefCallResult>((r) => (release = r));
+  const { server, port } = await startDeleteServer({
+    runsRoot,
+    callTool: () => gate,
+    resolveRunDir: () => runDir,
+  });
+  try {
+    // Async create (202): the run stays running until the gate resolves.
+    const create = await fetch(`http://127.0.0.1:${port}/ping`, JSON_POST);
+    const runId = ((await create.json()) as { run_id: string }).run_id;
+
+    const del = await fetch(`http://127.0.0.1:${port}/runs/${runId}`, { method: "DELETE" });
+    assert.equal(del.status, 409, "a running run cannot be deleted");
+    assert.equal(((await del.json()) as { error: { code: string } }).error.code, "E_RUN_ACTIVE");
+    assert.equal(existsSync(runDir), true, "the run dir is untouched");
+
+    const get = await fetch(`http://127.0.0.1:${port}/runs/${runId}`);
+    assert.equal(get.status, 200, "the run is still there, still running");
+  } finally {
+    release({ text: "", isError: false, exitStatus: 0, runDir });
+    await closeServer(server);
+    rmSync(runsRoot, { recursive: true, force: true });
+  }
+});
+
+test("DELETE frees the idempotency key: reusing it after delete starts a new run", async () => {
+  const runsRoot = mkdtempSync(join(tmpdir(), "jaiph-srv-del-"));
+  const { server, port } = await startDeleteServer({ runsRoot });
+  const key = "idem-123";
+  const withKey = { method: "POST", headers: { "content-type": "application/json", "idempotency-key": key } };
+  try {
+    const first = await fetch(`http://127.0.0.1:${port}/ping?wait=true`, withKey);
+    const firstId = ((await first.json()) as { run_id: string }).run_id;
+
+    const replay = await fetch(`http://127.0.0.1:${port}/ping?wait=true`, withKey);
+    assert.equal(((await replay.json()) as { run_id: string }).run_id, firstId, "the key replays the run while it exists");
+
+    const del = await fetch(`http://127.0.0.1:${port}/runs/${firstId}`, { method: "DELETE" });
+    assert.equal(del.status, 204);
+
+    const again = await fetch(`http://127.0.0.1:${port}/ping?wait=true`, withKey);
+    const againId = ((await again.json()) as { run_id: string }).run_id;
+    assert.notEqual(againId, firstId, "the key is free after delete: a brand-new run starts");
+  } finally {
+    await closeServer(server);
+    rmSync(runsRoot, { recursive: true, force: true });
+  }
+});
+
+test("DELETE /runs/{id} enforces OIDC ownership: a non-owner is 404 and removes nothing", async () => {
+  const runsRoot = mkdtempSync(join(tmpdir(), "jaiph-srv-del-"));
+  const { server, port } = await startDeleteServer({
+    runsRoot,
+    authenticator: fakeOidc({ owner: "alice", intruder: "bob" }),
+  });
+  try {
+    const create = await fetch(`http://127.0.0.1:${port}/ping?wait=true`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer owner" },
+    });
+    const run = (await create.json()) as { run_id: string; run_dir: string };
+    assert.equal(existsSync(run.run_dir), true, "the owner's run dir exists");
+
+    // Another principal (bob) holds `cancel` but does not own the run → 404, no removal.
+    const intruder = await fetch(`http://127.0.0.1:${port}/runs/${run.run_id}`, {
+      method: "DELETE",
+      headers: { authorization: "Bearer intruder" },
+    });
+    assert.equal(intruder.status, 404, "a non-owner cannot see or delete the run");
+    assert.equal(existsSync(run.run_dir), true, "nothing is removed for a non-owner");
+
+    // The owner can delete it.
+    const owner = await fetch(`http://127.0.0.1:${port}/runs/${run.run_id}`, {
+      method: "DELETE",
+      headers: { authorization: "Bearer owner" },
+    });
+    assert.equal(owner.status, 204, "the owner deletes its own run");
+    assert.equal(existsSync(run.run_dir), false, "the owner's run dir is removed");
+  } finally {
+    await closeServer(server);
+    rmSync(runsRoot, { recursive: true, force: true });
   }
 });

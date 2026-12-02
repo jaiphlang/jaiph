@@ -205,6 +205,22 @@ trav_code="$(curl -s -o /dev/null -w '%{http_code}' \
   "${base}/runs/${art_id}/artifacts/%2e%2e%2frun_summary.jsonl")"
 e2e::assert_equals "${trav_code}" "404" "artifact path traversal is rejected with 404"
 
+# --- DELETE /runs/{id} removes a finished run and its directory ---
+# The make_artifact run above is terminal with a published artifact on disk.
+# Deleting it must answer 204, remove its directory (artifact included), and a
+# later GET must be 404.
+art_dir="$(printf '%s' "${art_json}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["run_dir"])')"
+if [[ ! -d "${art_dir}" ]]; then
+  e2e::fail "expected the make_artifact run dir to exist before delete: ${art_dir}"
+fi
+del_code="$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "${base}/runs/${art_id}")"
+e2e::assert_equals "${del_code}" "204" "DELETE /runs/{id} on a finished run is 204"
+if [[ -e "${art_dir}" ]]; then
+  e2e::fail "expected the run directory to be removed on delete: ${art_dir}"
+fi
+deleted_get_code="$(curl -s -o /dev/null -w '%{http_code}' "${base}/runs/${art_id}")"
+e2e::assert_equals "${deleted_get_code}" "404" "a deleted run's GET /runs/{id} is 404"
+
 # --- MCP Streamable HTTP (POST /mcp) on the SAME process ---
 # The same server also speaks MCP over HTTP: a client can initialize, list the
 # same tools, and call one — and that call lands in the SAME run registry as the

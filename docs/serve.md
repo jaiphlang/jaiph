@@ -40,7 +40,7 @@ The run object's `result_text` is the same content an MCP client sees — the de
 
 ## 3. Watch a run and download artifacts
 
-`GET /runs/{id}/events` streams the run's durable journal (`run_summary.jsonl`) as a one-shot snapshot or, with `accept: text/event-stream`, as live Server-Sent Events; a def's published [artifacts](artifacts.md) stream from `GET /runs/{id}/artifacts`. See [the `jaiph serve` reference](cli.md#jaiph-serve) for the streaming, journal-integrity, and path-traversal contract.
+`GET /runs/{id}/events` streams the run's durable journal (`run_summary.jsonl`) as a one-shot snapshot or, with `accept: text/event-stream`, as live Server-Sent Events; a def's published [artifacts](artifacts.md) stream from `GET /runs/{id}/artifacts`. Once you have copied a finished run out, `DELETE /runs/{id}` removes it and its directory so a long-lived worker's disk does not fill up. See [the `jaiph serve` reference](cli.md#jaiph-serve) for the streaming, journal-integrity, path-traversal, and deletion contract.
 
 ```bash
 curl -sN -H 'accept: text/event-stream' http://127.0.0.1:5247/runs/$ID/events

@@ -28,6 +28,9 @@ export const restRoutes: Route[] = [
   { method: "GET", pattern: /^\/defs$/, capability: "inspect", handle: handleDefs },
   { method: "GET", pattern: /^\/runs$/, capability: "inspect", handle: handleListRuns },
   { method: "POST", pattern: /^\/runs\/([^/]+)\/cancel$/, capability: "cancel", handle: handleCancelRun },
+  // Shares the `/runs/{id}` pattern with the GET below, so it is non-strict: a
+  // non-DELETE method falls through to the GET route instead of a 405 there.
+  { method: "DELETE", pattern: /^\/runs\/([^/]+)$/, capability: "cancel", strictMethod: false, handle: handleDeleteRun },
   { method: "GET", pattern: /^\/runs\/([^/]+)$/, capability: "inspect", handle: handleGetRun },
   // REST-prefix 404 fallbacks: an unmatched `/defs/*` or `/runs/*` path still
   // authenticates (as the pre-table `isRestApi` router did — probing an unknown
@@ -85,6 +88,31 @@ function handleCancelRun(ctx: ServeContext, _req: ServeRequest, params: string[]
   );
   ctx.registry.cancel(id);
   return { status: 202, headers: { "content-type": "application/json" }, body: JSON.stringify(toRunObject(record)) };
+}
+
+/**
+ * `DELETE /runs/{id}`: drop a finished run from the registry and remove its run
+ * directory (artifacts and any nested runs' dirs included), freeing its
+ * idempotency key. `204` on success; `409 E_RUN_ACTIVE` when the run is still
+ * running (nothing removed); `404` for an unknown or unowned id. Ownership is
+ * enforced exactly as for `GET`/`POST /runs/{id}/cancel`: a run the principal
+ * does not own is indistinguishable from nonexistent, and the route requires the
+ * `cancel` capability.
+ */
+function handleDeleteRun(ctx: ServeContext, _req: ServeRequest, params: string[]): ServeResponse {
+  const id = safeDecodeSegment(params[0]);
+  if (id === null) return errorResponse(404, "E_NOT_FOUND", "unknown run id");
+  const record = ctx.registry.get(id, ctx.current().principal);
+  if (!record) return errorResponse(404, "E_NOT_FOUND", "unknown run id");
+  if (!isTerminal(record.status)) {
+    return errorResponse(409, "E_RUN_ACTIVE", `run is still ${record.status}`);
+  }
+  const { principal, correlationId } = ctx.current();
+  ctx.opts.log?.(
+    `jaiph serve: run ${id} deleted — principal=${principal.subject} correlation=${correlationId || "-"}`,
+  );
+  ctx.registry.delete(id);
+  return { status: 204, headers: {}, body: "" };
 }
 
 /** `POST /{name}` — invoke a def as a new run. */

@@ -1253,3 +1253,27 @@ Messages (code stays `E_PARSE`, column points at the offending token, never colu
 - No message in the snapshot contains `call call`.
 - `docs/jaiph-skill.md` "common mistakes" section lists the same fixes; run `npm run build` so `src/runtime/embedded-assets.ts` matches it.
 - `npm test` and `bash e2e/test_all.sh` pass. CHANGELOG entry under Unreleased.
+
+## jaiph serve: DELETE /runs/{id} removes a finished run and its files
+
+Completed: 2026-12-02
+
+Source: jaiph-factory sandboxing design, 2026-12-02. The factory copies each finished run (journal and artifacts) out of a long-lived `jaiph serve` worker through the API. The worker's runs then pile up on its disk, which in a container is memory-backed (`tmpfs`) and limited. Eviction (`JAIPH_SERVE_RETAIN_RUNS`, `JAIPH_SERVE_RETAIN_AGE_SEC` in `src/cli/serve/run-registry.ts`) drops runs from memory only; their directories stay on disk.
+
+### Current behavior
+
+- There is no way for a caller to tell the worker it is done with a run. A run's directory under `JAIPH_RUNS_DIR` stays until the worker's disk is wiped.
+
+### Required behavior
+
+- `DELETE /runs/{id}` on a terminal run (succeeded, failed, cancelled, interrupted) removes its registry record, its idempotency-index entry, and its run directory with everything in it, including artifacts and nested runs' directories under it. Answers `204`.
+- On a run that is not terminal: `409 E_RUN_ACTIVE`, nothing removed. Unknown id: `404`.
+- Needs the `cancel` capability, and under OIDC the principal must own the run, as for `POST /runs/{id}/cancel`.
+- A later `GET /runs/{id}` is `404`. A `POST /{name}` that reuses the deleted run's idempotency key starts a new run.
+- Removing the directory never follows a symlink out of the runs dir.
+- The route appears in `GET /openapi.json`, the serve docs and the README's endpoint list.
+
+### Acceptance
+
+- Tests: delete a finished run, then `GET /runs/{id}` is `404` and its directory is gone; delete a running run is `409` and nothing changes; a symlink inside the run dir pointing outside is removed as a link, and its target is untouched; ownership is enforced under OIDC; the idempotency key is free after delete.
+- `npm test` and `bash e2e/test_all.sh` pass. CHANGELOG entry under Unreleased.

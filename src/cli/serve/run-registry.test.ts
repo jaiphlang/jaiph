@@ -33,6 +33,7 @@ function makeRegistry(overrides?: Partial<RunRegistryOptions>): RunRegistry {
     retainRuns: overrides?.retainRuns,
     retainAgeSec: overrides?.retainAgeSec,
     resolveRunDir: overrides?.resolveRunDir,
+    removeRunDir: overrides?.removeRunDir,
     initialRuns: overrides?.initialRuns,
   });
 }
@@ -108,6 +109,54 @@ test("idempotent replay: same key + args replays the original; changed args is a
   assert.equal(replay.kind === "replay" && replay.record, record, "replay returns the original record");
 
   assert.equal(reg.findIdempotent(key, "hash-2").kind, "conflict", "same key with changed args is a conflict");
+});
+
+test("delete: a terminal run drops its record + idempotency entry and removes its dir; its key is free to reuse", async () => {
+  const removed: string[] = [];
+  const reg = makeRegistry({
+    newRunId: () => "run-0",
+    resolveRunDir: () => "/runs/2026/run-0",
+    removeRunDir: (dir) => removed.push(dir),
+  });
+  const key = "alice\nbuild\nk1";
+  const started = reg.start(SPEC, { target: "x" }, ident("alice"), undefined, { key, argsHash: "hash-1" });
+  assert.ok("record" in started);
+  await (started as { done: Promise<void> }).done;
+  const id = (started as { record: { run_id: string } }).record.run_id;
+
+  assert.equal(reg.findIdempotent(key, "hash-1").kind, "replay", "the key resolves to the run before delete");
+
+  assert.equal(reg.delete(id), "deleted", "a terminal run is deleted");
+  assert.deepEqual(removed, ["/runs/2026/run-0"], "the run's on-disk directory is removed exactly once");
+  assert.equal(reg.get(id, principal("alice", true)), undefined, "the record is gone from the registry");
+  assert.equal(reg.findIdempotent(key, "hash-1").kind, "none", "the idempotency key is free to reuse after delete");
+});
+
+test("delete: a still-running run is left untouched and reported active (its record and dir never removed)", () => {
+  const gate = deferred<DefCallResult>();
+  const removed: string[] = [];
+  const reg = makeRegistry({
+    newRunId: () => "run-0",
+    callTool: () => gate.promise,
+    resolveRunDir: () => "/runs/2026/run-0",
+    removeRunDir: (dir) => removed.push(dir),
+  });
+  const started = reg.start(SPEC, { target: "x" }, ident("alice"));
+  assert.ok("record" in started);
+  const id = (started as { record: { run_id: string } }).record.run_id;
+
+  assert.equal(reg.delete(id), "active", "a non-terminal run cannot be deleted");
+  assert.deepEqual(removed, [], "no directory is removed for a running run");
+  assert.ok(reg.get(id, principal("alice", true)), "the running record is still present");
+
+  gate.resolve({ text: "ok", isError: false, exitStatus: 0 });
+});
+
+test("delete: an unknown id is reported unknown and removes nothing", () => {
+  const removed: string[] = [];
+  const reg = makeRegistry({ removeRunDir: (dir) => removed.push(dir) });
+  assert.equal(reg.delete("nope"), "unknown");
+  assert.deepEqual(removed, []);
 });
 
 test("cross-principal get: a run is invisible to another principal, visible to its owner and an owns-all principal", () => {
