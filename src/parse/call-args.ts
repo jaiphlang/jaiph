@@ -124,7 +124,10 @@ export function parseMultilineCallArgList(
   textAfterOpenParen: string,
 ): { args: Arg[]; next: number; rest: string } {
   const { source, filePath } = cursor;
-  const start = at + cursor.text(at).length - textAfterOpenParen.length;
+  // `splitComment(at).content` drops a trailing `# …` comment (and the whitespace
+  // before it) so `textAfterOpenParen` stays a suffix of the line; with no comment
+  // it is the full line, matching the previous behaviour exactly.
+  const start = at + cursor.splitComment(at).content.length - textAfterOpenParen.length;
   let parsed: { args: Arg[]; end: number };
   try {
     parsed = parseCallArgs(source, start, filePath);

@@ -1,0 +1,45 @@
+==================
+Trailing comment after a statement
+==================
+
+log "x"  # trailing
+helper(h)  # after a call
+
+---
+
+(source_file
+  (string)
+  (comment)
+  (identifier)
+  (identifier)
+  (comment))
+
+==================
+Trailing comment after a block-opening brace
+==================
+
+if a == "b" {  # opener comment
+  log "y"
+}
+
+---
+
+(source_file
+  (identifier)
+  (operator)
+  (string)
+  (comment)
+  (string))
+
+==================
+Full-line comment and a hash inside a string
+==================
+
+# full line comment
+log "a # b"
+
+---
+
+(source_file
+  (comment)
+  (string))

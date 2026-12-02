@@ -18,6 +18,7 @@ import { parseSendRhs } from "./send-rhs";
 import { isScriptHead } from "./stmt-call";
 import {
   afterKeyword,
+  afterTokenInLine,
   isKeywordForm,
   localDeclStep,
   makeInlineScriptExpr,
@@ -77,7 +78,7 @@ function parseSayBody(c: BlockCtx, level: "log" | "logerr" | "logwarn"): BlockRe
     if (quoted.kind !== "string") {
       fail(c.filePath, `multiline strings use triple quotes: ${level} """..."""`, c.innerNo, col);
     }
-    const trailing = c.cursor.textAfter(quoted).trim();
+    const trailing = afterTokenInLine(c, quoted).trim();
     if (trailing) {
       fail(c.filePath, `unexpected content after ${level} string: '${trailing}'`, c.innerNo, col);
     }

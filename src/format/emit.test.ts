@@ -959,4 +959,50 @@ describe("emitModule", () => {
     }
     assert.equal(before.envDecls![0].value, ".jaiph/tmp/x.md");
   });
+
+  it("preserves a trailing # comment after every statement form", () => {
+    const source = [
+      "channel ch -> sink",
+      "",
+      "export def main(input) {",
+      '  const a = "v"  # literal value',
+      "  const b = helper(input)  # managed capture",
+      "  const y = 'date +%s'()  # inline script capture",
+      "  helper(input)  # bare call",
+      "  log input  # bare identifier",
+      '  log "processing ${input}"  # quoted string',
+      '  logerr "oops"  # logerr string',
+      "  async task()  # async call",
+      '  send "payload" -> ch  # send to channel',
+      '  if input == "a" {  # comment after block opener',
+      '    log "branch a"  # nested statement',
+      "  }",
+      "  for line in input {  # for block opener",
+      "    log line",
+      "  }",
+      "  return input  # bare return",
+      "}",
+      "",
+      "def helper(x) {",
+      "  return x",
+      "}",
+      "",
+      "def task() {",
+      '  return "t"',
+      "}",
+      "",
+      "def sink(m) {",
+      "  log m",
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
+  it("normalises a one-space trailing comment to two spaces and is then idempotent", () => {
+    const source = ['export def main() {', '  log "x" # c', "}", ""].join("\n");
+    const expected = ['export def main() {', '  log "x"  # c', "}", ""].join("\n");
+    assert.equal(roundTrip(source), expected);
+    assert.equal(roundTrip(expected), expected);
+  });
 });

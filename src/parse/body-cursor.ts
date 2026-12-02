@@ -278,4 +278,35 @@ export class BodyCursor {
     const from = tok.offset + tok.text.length;
     return this.source.slice(from, this.lineEnd(from));
   }
+
+  /**
+   * Split the physical line at `at` into its statement content and an optional
+   * trailing `#` comment. A comment is a `#` that is preceded by whitespace and
+   * sits outside any string / `"""` block / script body — those are each one
+   * token, so a `#` only appears as a standalone lexeme when it is outside them.
+   * A whole-line `#` comment (the first token) is not a trailing comment: it is
+   * handled by the block loops, so `comment` stays undefined and `content` is
+   * the full line. `content` is right-trimmed of the whitespace before the `#`;
+   * `commentAt` is the `#`'s offset (or the line end when there is no comment),
+   * so callers can drop the comment's tokens by offset.
+   */
+  splitComment(at: number): { content: string; comment: string | undefined; commentAt: number } {
+    const line = this.text(at);
+    const lineEndAbs = at + line.length;
+    const toks = this.lineTokensOf(at);
+    if (!(toks[0]?.kind === "other" && toks[0].text === "#")) {
+      for (const tok of toks) {
+        if (tok.kind !== "other" || tok.text !== "#") continue;
+        const idx = tok.offset - at;
+        if (idx > 0 && (line[idx - 1] === " " || line[idx - 1] === "\t")) {
+          return {
+            content: line.slice(0, idx).replace(/[ \t]+$/, ""),
+            comment: line.slice(idx).replace(/\s+$/, ""),
+            commentAt: tok.offset,
+          };
+        }
+      }
+    }
+    return { content: line, comment: undefined, commentAt: lineEndAbs };
+  }
 }

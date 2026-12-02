@@ -33,6 +33,9 @@ export type ConfigBodyPart =
  * - `scriptBodyKind` (script, inline_script expr): `"oneline" | "fenced"`.
  * - `leadingComments`: `#` lines immediately before an import / channel /
  *   test block / env decl.
+ * - `trailingComment`: a `# …` comment written after a def-body step on the
+ *   same line (incl. the `#`). The formatter re-emits it after the step's first
+ *   line, normalised to two spaces before the `#`.
  */
 export interface NodeTrivia {
   tripleQuoted?: boolean;
@@ -42,6 +45,7 @@ export interface NodeTrivia {
   bodyIdentifier?: string;
   scriptBodyKind?: "oneline" | "fenced";
   leadingComments?: string[];
+  trailingComment?: string;
   /** Order and comment lines inside `config { … }`; keyed on the metadata object. */
   configBodySequence?: ConfigBodyPart[];
 }

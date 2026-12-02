@@ -1182,3 +1182,35 @@ Build: the `build` script copies `src/runtime` into `dist/src/runtime`, a tree t
 - `npm run arch:check` passes with the new `config.ts` rule; the synthetic violation fails.
 - `tsc`, `npm test`, `npm run lint`, `scripts/build-registry.test.mjs`, the standalone-binary / release smoke tests in CI config, and `bash e2e/test_all.sh` pass.
 - CHANGELOG entry under Unreleased.
+
+## Accept a trailing # comment after any statement, and compile the doc samples
+
+Completed: 2026-12-02
+
+Source: code audit 2026-11-15. Reproduced with the built CLI.
+
+### Current behavior
+
+The docs contradict each other and the parser:
+
+- `docs/grammar.md` line 23: "Trailing `#` on a step line is not a comment."
+- `docs/grammar.md` line 346: trailing text after `log`/`fail`/`return` is an error "where a trailing `#` comment is still allowed".
+- `rejectTrailingAfterString` (`src/parse/block-ctx.ts` around line 99) allows `#` after `fail "…"` and `return "…"`. `parseSayBody` (`src/parse/stmt-say.ts` around line 79) rejects it after `log "…"`.
+
+Accepted today: `const a = "v"  # c`, `return "ok"  # c`, `fail "x"  # c`. Rejected: `log "x" # c`, `helper(h)  # c`, `const b = helper(h)  # c`, `if … {  # c`, `const y = 'date'()  # c`, `return h  # c`, `log h  # c`.
+
+Doc samples fail for this reason: `docs/language.md` lines 171, 200, 365, 410–412, 417 and `docs/testing.md` lines 104–106. No test compiles doc samples; `integration/docs-grammar-language-split.test.ts` only greps.
+
+### Required behavior
+
+- A `#` preceded by whitespace, outside any string / `"""` block / script body, starts a comment that runs to end of line, after any complete statement and after a block-opening `{`, in `.jh` and `.test.jh`.
+- The comment is kept as trivia and the formatter preserves it (normalised to two spaces before `#`).
+- `docs/grammar.md` states one rule in both places.
+- New integration test that extracts every `jaiph` / `jh` fenced block from `docs/*.md` and `README.md` and compiles it (wrap statement fragments in a def). A fence can opt out with an explicit marker (for example an HTML comment `<!-- no-compile: reason -->` on the line before); every opt-out carries a reason.
+
+### Acceptance
+
+- Each rejected form listed above now parses; add them to the valid txtar cases and to formatter round-trip tests.
+- `#` inside a string, a `"""` block, an inline script and a script body is unchanged.
+- The doc-sample test passes with all samples in `docs/language.md` and `docs/testing.md` compiled, not opted out, unless they show an error on purpose.
+- `integration/format-roundtrip.test.ts`, `npm test`, `bash e2e/test_all.sh` pass. Tree-sitter / TextMate grammars under `grammars/` and `plugins/` highlight the trailing comment. CHANGELOG entry under Unreleased.

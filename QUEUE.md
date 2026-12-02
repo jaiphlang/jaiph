@@ -19,37 +19,7 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Accept a trailing # comment after any statement, and compile the doc samples #dev-ready #in-progress
-
-Source: code audit 2026-11-15. Reproduced with the built CLI.
-
-### Current behavior
-
-The docs contradict each other and the parser:
-
-- `docs/grammar.md` line 23: "Trailing `#` on a step line is not a comment."
-- `docs/grammar.md` line 346: trailing text after `log`/`fail`/`return` is an error "where a trailing `#` comment is still allowed".
-- `rejectTrailingAfterString` (`src/parse/block-ctx.ts` around line 99) allows `#` after `fail "…"` and `return "…"`. `parseSayBody` (`src/parse/stmt-say.ts` around line 79) rejects it after `log "…"`.
-
-Accepted today: `const a = "v"  # c`, `return "ok"  # c`, `fail "x"  # c`. Rejected: `log "x" # c`, `helper(h)  # c`, `const b = helper(h)  # c`, `if … {  # c`, `const y = 'date'()  # c`, `return h  # c`, `log h  # c`.
-
-Doc samples fail for this reason: `docs/language.md` lines 171, 200, 365, 410–412, 417 and `docs/testing.md` lines 104–106. No test compiles doc samples; `integration/docs-grammar-language-split.test.ts` only greps.
-
-### Required behavior
-
-- A `#` preceded by whitespace, outside any string / `"""` block / script body, starts a comment that runs to end of line, after any complete statement and after a block-opening `{`, in `.jh` and `.test.jh`.
-- The comment is kept as trivia and the formatter preserves it (normalised to two spaces before `#`).
-- `docs/grammar.md` states one rule in both places.
-- New integration test that extracts every `jaiph` / `jh` fenced block from `docs/*.md` and `README.md` and compiles it (wrap statement fragments in a def). A fence can opt out with an explicit marker (for example an HTML comment `<!-- no-compile: reason -->` on the line before); every opt-out carries a reason.
-
-### Acceptance
-
-- Each rejected form listed above now parses; add them to the valid txtar cases and to formatter round-trip tests.
-- `#` inside a string, a `"""` block, an inline script and a script body is unchanged.
-- The doc-sample test passes with all samples in `docs/language.md` and `docs/testing.md` compiled, not opted out, unless they show an error on purpose.
-- `integration/format-roundtrip.test.ts`, `npm test`, `bash e2e/test_all.sh` pass. Tree-sitter / TextMate grammars under `grammars/` and `plugins/` highlight the trailing comment. CHANGELOG entry under Unreleased.
-
-## Make parse errors for common agent mistakes say what to change #dev-ready #in-progress
+## Make parse errors for common agent mistakes say what to change #dev-ready
 
 Source: code audit 2026-11-15. Messages captured verbatim from the built CLI.
 
@@ -84,4 +54,26 @@ Messages (code stays `E_PARSE`, column points at the offending token, never colu
 - Every input in the table (plus `try {` and `h() && g()`) is in `test-fixtures/compiler-txtar/parse-errors.txt` with the new message and correct column; snapshot refreshed.
 - No message in the snapshot contains `call call`.
 - `docs/jaiph-skill.md` "common mistakes" section lists the same fixes; run `npm run build` so `src/runtime/embedded-assets.ts` matches it.
+- `npm test` and `bash e2e/test_all.sh` pass. CHANGELOG entry under Unreleased.
+
+## jaiph serve: DELETE /runs/{id} removes a finished run and its files #dev-ready
+
+Source: jaiph-factory sandboxing design, 2026-12-02. The factory copies each finished run (journal and artifacts) out of a long-lived `jaiph serve` worker through the API. The worker's runs then pile up on its disk, which in a container is memory-backed (`tmpfs`) and limited. Eviction (`JAIPH_SERVE_RETAIN_RUNS`, `JAIPH_SERVE_RETAIN_AGE_SEC` in `src/cli/serve/run-registry.ts`) drops runs from memory only; their directories stay on disk.
+
+### Current behavior
+
+- There is no way for a caller to tell the worker it is done with a run. A run's directory under `JAIPH_RUNS_DIR` stays until the worker's disk is wiped.
+
+### Required behavior
+
+- `DELETE /runs/{id}` on a terminal run (succeeded, failed, cancelled, interrupted) removes its registry record, its idempotency-index entry, and its run directory with everything in it, including artifacts and nested runs' directories under it. Answers `204`.
+- On a run that is not terminal: `409 E_RUN_ACTIVE`, nothing removed. Unknown id: `404`.
+- Needs the `cancel` capability, and under OIDC the principal must own the run, as for `POST /runs/{id}/cancel`.
+- A later `GET /runs/{id}` is `404`. A `POST /{name}` that reuses the deleted run's idempotency key starts a new run.
+- Removing the directory never follows a symlink out of the runs dir.
+- The route appears in `GET /openapi.json`, the serve docs and the README's endpoint list.
+
+### Acceptance
+
+- Tests: delete a finished run, then `GET /runs/{id}` is `404` and its directory is gone; delete a running run is `409` and nothing changes; a symlink inside the run dir pointing outside is removed as a link, and its target is untouched; ownership is enforced under OIDC; the idempotency key is free after delete.
 - `npm test` and `bash e2e/test_all.sh` pass. CHANGELOG entry under Unreleased.

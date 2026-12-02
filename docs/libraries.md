@@ -98,6 +98,7 @@ Companion scripts (e.g. `queue.py` next to `queue.jh`) must be referenced with *
 
 Add `export` to the defs and scripts you want importers to see:
 
+<!-- no-compile: illustrative sketch — `…` body placeholders, not a runnable module -->
 ```jh
 export def get_first_task() { … }
 export def has_tasks() { … }

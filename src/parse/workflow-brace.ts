@@ -43,7 +43,11 @@ const PARSERS: BodyParsers = {
 };
 
 function makeCtx(cursor: BodyCursor, at: number, trivia: Trivia, opts: BlockParseOpts | undefined): BlockCtx {
-  const innerRaw = cursor.text(at);
+  // A trailing `# …` comment is stripped from the line the handlers see — its
+  // text, its tokens, and the trailing-content readers — and carried on `comment`
+  // so the dispatcher can attach it to the parsed step as formatter trivia.
+  const { content: innerRaw, comment, commentAt } = cursor.splitComment(at);
+  const tokens = comment === undefined ? cursor.tokens(at) : cursor.tokens(at).filter((t) => t.offset < commentAt);
   return {
     filePath: cursor.filePath,
     at,
@@ -53,7 +57,8 @@ function makeCtx(cursor: BodyCursor, at: number, trivia: Trivia, opts: BlockPars
     trivia,
     opts,
     cursor,
-    tokens: cursor.tokens(at),
+    tokens,
+    comment,
     parse: PARSERS,
   };
 }
@@ -169,11 +174,11 @@ function dispatch(c: BlockCtx): BlockResult {
   applyAssignmentGuards(c);
   const keyword = keyOf(c.tokens[0]);
   const handler = keyword === undefined ? undefined : STATEMENT[keyword];
-  if (handler) {
-    const result = handler(c);
-    if (result) return result;
-  }
-  return tryBareCall(c) ?? tryLegacySend(c) ?? rejectNonStatement(c);
+  const result = (handler ? handler(c) : null) ?? tryBareCall(c) ?? tryLegacySend(c) ?? rejectNonStatement(c);
+  // A trailing `# …` comment on the statement line is kept as formatter trivia
+  // on the step it annotates; the formatter re-emits it after the step's line.
+  if (c.comment !== undefined) c.trivia.setNode(result.step, { trailingComment: c.comment });
+  return result;
 }
 
 /**
