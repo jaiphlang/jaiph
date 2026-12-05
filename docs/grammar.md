@@ -115,15 +115,16 @@ Crossings (calling a string, `prompt` on a script, `const x = scriptName`, `${sc
 ## Definitions
 
 ```ebnf
-def_decl      = [ "export" ] "def" IDENT "(" [ param_list ] ")" [ ":" type_expr ] "{" [ config_block ] { def_step } "}" ;
+def_decl      = [ "export" ] "def" IDENT "(" [ def_param_list ] ")" [ ":" type_expr ] "{" [ config_block ] { def_step } "}" ;
 script_decl   = [ "export" ] "script" IDENT [ use_clause ] "=" script_rhs [ returns_schema ] ;
 prompt_decl   = [ "export" ] "prompt" IDENT "(" [ param_list ] ")" [ use_clause ] "=" prompt_rhs [ returns_schema ] ;
 type_decl     = [ "export" ] "type" TYPE_NAME "=" type_expr ;
 prompt_rhs    = double_quoted_string | triple_quoted_block ;
+def_param_list = IDENT [ ":" type_expr ] { "," IDENT [ ":" type_expr ] } ;
 param_list    = IDENT { "," IDENT } ;
 ```
 
-Definition parentheses are required even when parameterless (omitting them is `E_PARSE`); `def` parameter names must be unique, non-reserved identifiers (`E_PARSE`); and a def body may open with a `config { … }` block that precedes the first step. An optional `: type_expr` return annotation sits between `)` and `{` — see [Language — `def` return types](language.md#def-return-types). A `script` (named, `import script`, or nested) may declare the record type its stdout parses into with a `returns_schema` — on the body line for a one-liner, on the line after the closing `'''` for a fenced body; an inline `'…'(args)` script cannot (`E_PARSE`). See [Language — `script`](language.md#script). `type` is a contextual keyword (not reserved): a declaration only at top level when followed by `TYPE_NAME =`, so `const type = …` and a def parameter named `type` still work. For type resolution, export/import, and recursion, see [Language — Type declarations](language.md#type-declarations). See also the [Validation catalog](#validation-catalog) and [Language — Module surface](language.md#module-surface).
+Definition parentheses are required even when parameterless (omitting them is `E_PARSE`); `def` parameter names must be unique, non-reserved identifiers (`E_PARSE`); and a def body may open with a `config { … }` block that precedes the first step. A `def` parameter may declare a record type with `: type_expr` (`def apply(r: Review, note)`); an unannotated parameter is `string`, and a typed prompt parameter is `E_PARSE` (prompt bodies are text) — see [Language — Typed parameters](language.md#typed-parameters). An optional `: type_expr` return annotation sits between `)` and `{` — see [Language — `def` return types](language.md#def-return-types). A `script` (named, `import script`, or nested) may declare the record type its stdout parses into with a `returns_schema` — on the body line for a one-liner, on the line after the closing `'''` for a fenced body; an inline `'…'(args)` script cannot (`E_PARSE`). See [Language — `script`](language.md#script). `type` is a contextual keyword (not reserved): a declaration only at top level when followed by `TYPE_NAME =`, so `const type = …` and a def parameter named `type` still work. For type resolution, export/import, and recursion, see [Language — Type declarations](language.md#type-declarations). See also the [Validation catalog](#validation-catalog) and [Language — Module surface](language.md#module-surface).
 
 Script RHS:
 

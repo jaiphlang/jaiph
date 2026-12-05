@@ -83,6 +83,26 @@ test("jaiph format: short record types stay one line, long ones break per field 
   assert.equal(shape(format(lf.text, "x.jh").ast), shape(lf.ast), "format does not change the program");
 });
 
+test("jaiph format: typed def parameters round-trip with single spaces, idempotently", () => {
+  const src = [
+    'type Review = { status: "approve" | "reject", changes: [string] }',
+    "",
+    "def apply(r: Review, note) {",
+    '  log "${r.status}"',
+    "}",
+    "",
+    "export def main(r: Review, flags: [string]) {",
+    "  apply(r, \"ok\")",
+    "}",
+    "",
+  ].join("\n");
+  const f = format(src, "x.jh");
+  assert.match(f.text, /def apply\(r: Review, note\) \{/, "typed and untyped params emit with a single space");
+  assert.match(f.text, /export def main\(r: Review, flags: \[string\]\) \{/, "array-typed param round-trips");
+  assert.equal(format(f.text, "x.jh").text, f.text, "typed-param format is idempotent");
+  assert.equal(shape(format(f.text, "x.jh").ast), shape(f.ast), "format does not change the program");
+});
+
 test("jaiph format: script `returns T` round-trips on each declaration form", () => {
   // Authored in the formatter's canonical declaration order (script imports,
   // then imports, then types, then scripts, then defs) so the only thing under

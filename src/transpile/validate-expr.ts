@@ -15,7 +15,7 @@ import {
   validateSimpleInterpolationIdentifiers,
 } from "./validate-string";
 import { validateMatchExpr } from "./validate-match";
-import { validateLiteralRefs } from "./validate-literal-refs";
+import { validateLiteralRefs, validateTypedCallArgs } from "./validate-literal-refs";
 import {
   checkSubjectLeaf,
   extractConstScriptName,
@@ -341,6 +341,9 @@ function validateCallable(expr: Expr, ctx: ValidatorCtx): void {
     validateArity(ctx.diag, ctx.ast.filePath, loc, expr.callee.value, expr.args, ctx.ast, ctx.refCtx);
     validateArgVarRefs(ctx.diag, ctx.ast.filePath, loc, expr.args, ctx.knownVars, ctx.recoverBindings, ctx);
     validateNestedCallArgs(expr.args, loc, ctx);
+    // Typed parameters: each argument bound to a `name: T` parameter must be
+    // assignable to `T` (direct / alias / async / match-arm calls all land here).
+    validateTypedCallArgs(expr.callee.value, expr.args, loc, ctx);
   }
 }
 

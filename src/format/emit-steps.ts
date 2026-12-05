@@ -17,7 +17,7 @@ import {
   returnsClause,
   tn,
 } from "./emit-shared";
-import { emitScriptDecl, emitPromptDecl, renderTypeInline } from "./emit-decls";
+import { emitScriptDecl, emitPromptDecl, renderTypeInline, renderDefParams } from "./emit-decls";
 
 // Step / expression / test-block emitters. The declaration emitters in
 // `emit.ts` call `emitSteps` for rule / workflow bodies; splitting the step
@@ -449,7 +449,7 @@ function emitLocalDef(def: Def, pad: string, ci: string, trivia: Trivia): string
   const lines: string[] = [];
   for (const c of emitComments(def.comments)) lines.push(`${ci}${c}`);
   const ret = def.returnType !== undefined ? `: ${renderTypeInline(def.returnType)}` : "";
-  lines.push(`${ci}def ${def.name}(${def.params.join(", ")})${ret} {`);
+  lines.push(`${ci}def ${def.name}(${renderDefParams(def)})${ret} {`);
   lines.push(...emitSteps(def.steps, pad, ci + pad, trivia));
   lines.push(`${ci}}`);
   return lines;

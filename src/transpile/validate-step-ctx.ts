@@ -1,5 +1,5 @@
 import type { Diagnostics } from "../diagnostics";
-import type { jaiphModule, StepDef } from "../types";
+import type { Expr, jaiphModule, StepDef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import type { TypeWorld } from "../type-world";
 import {
@@ -58,6 +58,15 @@ export interface ValidatorCtx {
    * bookkeeping.
    */
   recordTypes: Map<string, TypeExpr>;
+  /**
+   * Resolve a call ref's record / array result type (a typed `script … returns T`
+   * or `def … : T`), for inferring a typed call argument's static type (typed
+   * records 7/11). Set only in a def scope; absent elsewhere. The two resolvers
+   * plus `recordTypes` form the `LiteralTypeCtx` the argument checker uses.
+   */
+  resolveCallType?: (ref: string) => TypeExpr | undefined;
+  /** Resolve a prompt expr's record result type (a `returns T` prompt), as above. */
+  resolvePromptType?: (expr: Extract<Expr, { kind: "prompt" }>) => TypeExpr | undefined;
   /**
    * `const`s declared later in the current def than the step being validated.
    * A bare `if`/`match` subject naming one of these is a use-before-declaration

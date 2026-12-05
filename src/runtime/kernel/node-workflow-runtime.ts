@@ -29,7 +29,7 @@ import { buildStepDisplayParamPairs } from "./format-params";
 import { resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import type { DefMetadata } from "../../types";
 import { interpolateDefMetadata, resolveModuleMetadata } from "../../config";
-import { extractJson, checkValue, bindTypedCapture, bindRecordConst, canonicalText, describeSchema, resolveReturnsSchema, buildTypeWorld, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, type RecordValue, type TypeWorld } from "./schema";
+import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, bindRecordConst, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, type RecordValue, type TypeWorld } from "./schema";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, type LiteralBuildHost, type BuildResult } from "./build-literal";
 import {
@@ -628,10 +628,14 @@ export class NodeWorkflowRuntime {
         );
         return 1;
       }
-      // Bind CLI args to declared parameter names by position.
-      resolved.def.params.forEach((name, i) => {
-        if (i < args.length) rootScope.vars.set(name, args[i]);
-      });
+      // Bind CLI args to declared parameter names by position. A typed parameter
+      // is parsed and checked from text before any step runs; a failure names the
+      // parameter and runs no step.
+      const bound = bindEntryArgs(rootScope, resolved.def, resolved.filePath, args, this.typeWorld());
+      if (!bound.ok) {
+        this.emitter.emitLog("LOGERR", bound.error);
+        return 1;
+      }
       const result = await this.executeDef(resolved.filePath, resolved.def.name, rootScope, args, false);
       // Persist the workflow's return value so the CLI can print it after the run tree.
       // Empty/undefined values are written as an empty file so the consumer can distinguish
@@ -674,10 +678,10 @@ export class NodeWorkflowRuntime {
       if (!resolved) {
         return { status: 1, output: `Unknown def: ${ref}` };
       }
-      // Bind args to declared parameter names by position.
-      resolved.def.params.forEach((name, i) => {
-        if (i < args.length) rootScope.vars.set(name, args[i]);
-      });
+      // Bind args to declared parameter names by position; a typed parameter is
+      // parsed and checked from text before any step runs.
+      const bound = bindEntryArgs(rootScope, resolved.def, resolved.filePath, args, this.typeWorld());
+      if (!bound.ok) return { status: 1, output: "", error: bound.error };
       const result = await this.executeDef(resolved.filePath, resolved.def.name, rootScope, args, false);
       return { status: result.status, output: result.output, error: result.error, returnValue: result.returnValue };
     } finally {
@@ -748,6 +752,9 @@ export class NodeWorkflowRuntime {
         env: this.scrubKernelKeys(workflowEnv),
         declaredParamNames: resolved.def.params,
       };
+      // Typed parameters arrive as canonical-JSON argv; re-materialize them as
+      // records so `r.field` reads the record inside the callee.
+      materializeTypedParams(childScope, resolved.def, resolved.filePath, this.typeWorld());
       const ctx: WorkflowContext = {
         defName,
         routes: new Map(),
@@ -804,6 +811,7 @@ export class NodeWorkflowRuntime {
         declaredParamNames: def.params,
         locals: callerScope.locals ? new Map(callerScope.locals) : new Map(),
       };
+      materializeTypedParams(childScope, def, callerScope.filePath, this.typeWorld());
       const out = await this.executeSteps(childScope, def.steps, io);
       return this.widenUntypedReturn(def, out);
     }, def.params);

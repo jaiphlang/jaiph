@@ -7,8 +7,8 @@
 // describing the shape to the agent (`describeSchema`).
 
 import { parseReturnsSchema, type TypeExpr, type TypeField, type SchemaField } from "../../prompt-schema";
-import type { TypeRef } from "../../types";
-import { buildTypeWorld, expandErrorMessage, resolveReturnsRef, type TypeWorld } from "../../type-world";
+import type { Def, TypeRef } from "../../types";
+import { buildTypeWorld, expandErrorMessage, expandType, resolveReturnsRef, type TypeWorld } from "../../type-world";
 
 export { buildTypeWorld, type TypeWorld };
 
@@ -253,6 +253,100 @@ export function parseScriptResult(
   const checked = checkValue(parsed, type, "script");
   if (!checked.ok) return { ok: false, message: `${label}: ${checked.message}` };
   return checked;
+}
+
+/**
+ * Parse and check one entry-def argument that arrived as text from outside the
+ * program (`jaiph run` / `serve` / `jaiph mcp`) against its declared parameter
+ * type (typed-records 7/11). This is the one place outside prompts and scripts
+ * where text becomes a record, because the text comes from outside: the trimmed
+ * argument must be exactly one JSON value matching `type` — the strict
+ * script-result rule, no prose extraction. `type_ref`s are expanded against
+ * `modulePath` / `world`. Returns the canonical value, or a message prefixed
+ * `argument "<name>": …`.
+ */
+export function checkEntryArg(
+  world: TypeWorld,
+  modulePath: string,
+  paramName: string,
+  type: TypeExpr,
+  text: string,
+): { ok: true; value: RecordValue; type: TypeExpr } | { ok: false; error: string } {
+  const label = `argument "${paramName}"`;
+  const expanded = expandType(type, modulePath, world);
+  if (!expanded.ok) {
+    const name = type.kind === "type_ref" ? type.name : "the declared type";
+    return { ok: false, error: `${label}: ${expandErrorMessage(expanded.error, name)}` };
+  }
+  const parsed = parseScriptResult(text, expanded.type, label);
+  return parsed.ok ? { ok: true, value: parsed.value, type: expanded.type } : { ok: false, error: parsed.message };
+}
+
+/** The subset of the runtime `Scope` the typed-parameter binders mutate. */
+export interface EntryBindScope {
+  vars: Map<string, string>;
+  records?: Map<string, RecordValue>;
+}
+
+/** Bind one checked typed parameter: a record / array into `records`, a scalar into `vars`. */
+function bindCheckedParam(scope: EntryBindScope, name: string, value: RecordValue, type: TypeExpr): void {
+  if (type.kind === "record") {
+    bindTypedCapture((scope.records ??= new Map()), scope.vars, name, value as { [key: string]: RecordValue }, type.fields);
+  } else if (value !== null && typeof value === "object") {
+    (scope.records ??= new Map()).set(name, value);
+    scope.vars.delete(name);
+  } else {
+    scope.vars.set(name, canonicalText(value));
+  }
+}
+
+/**
+ * Bind entry-def arguments (from `jaiph run` / `serve` / `jaiph mcp`) to the
+ * declared parameters by position. A typed parameter's text is parsed and checked
+ * against its type via {@link checkEntryArg}, binding a record / array into
+ * `records` (field access reads it) or a scalar into `vars`; a failure names the
+ * parameter and the caller runs no step. An untyped parameter binds text verbatim.
+ */
+export function bindEntryArgs(
+  scope: EntryBindScope,
+  def: Def,
+  filePath: string,
+  args: string[],
+  world: TypeWorld,
+): { ok: true } | { ok: false; error: string } {
+  for (let i = 0; i < def.params.length; i += 1) {
+    if (i >= args.length) continue;
+    const name = def.params[i]!;
+    const declared = def.paramTypes?.[name];
+    if (declared === undefined) {
+      scope.vars.set(name, args[i]!);
+      continue;
+    }
+    const res = checkEntryArg(world, filePath, name, declared, args[i]!);
+    if (!res.ok) return { ok: false, error: res.error };
+    bindCheckedParam(scope, name, res.value, res.type);
+  }
+  return { ok: true };
+}
+
+/**
+ * Re-materialize a called def's record / array-typed parameters from their
+ * canonical-JSON argv (already bound as strings in `scope.vars`) into `records`,
+ * so `r.field` reads the record inside the callee. A record widens to canonical
+ * JSON when passed to a def, so this is our own value, not outside text; the
+ * compiler proved the shape, so a parse failure is defensive and leaves the string
+ * binding untouched. Untyped parameters keep their string binding.
+ */
+export function materializeTypedParams(scope: EntryBindScope, def: Def, filePath: string, world: TypeWorld): void {
+  if (def.paramTypes === undefined) return;
+  for (const name of def.params) {
+    const declared = def.paramTypes[name];
+    if (declared === undefined) continue;
+    const text = scope.vars.get(name);
+    if (text === undefined) continue;
+    const res = checkEntryArg(world, filePath, name, declared, text);
+    if (res.ok) bindCheckedParam(scope, name, res.value, res.type);
+  }
 }
 
 /** `script "name" returns T` prefix for a typed script's runtime error messages. */

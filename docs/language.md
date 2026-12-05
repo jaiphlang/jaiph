@@ -58,7 +58,7 @@ Crossings: interpolating, an `if` subject, or a call argument on a handle **is**
 | `config { … }` | Module-level configuration block (`agent.*`, `run.*`, and `module.*`). See [Configuration](configuration.md). |
 | `script name [use KEY …] = … [returns T]` | Executable definition. Invoked with a bare call `name(args)`. The optional `use` clause requests host env keys for this script's subprocess; each key must be granted with `--env KEY[=VALUE]` (see [Subprocess environment](#subprocess-environment)). An optional [`returns T`](#script) declares the record type its stdout parses into. |
 | `prompt name([params]) [use KEY …] = …` | Named, parameterised [prompt](#named-prompts). Invoked with `prompt name(args)`, never a bare call `name(args)`. The optional `use` clause requests host env keys for this prompt's agent subprocess (same `--env` grant as a script). |
-| `def name([params]) [: T] { … }` | Interpreted callable. Invoked with a bare call `name(args)`. An optional [`: T` return type](#def-return-types) declares the record type the def returns. `export def main` is the `jaiph run` entry; it is optional in library modules. |
+| `def name([params]) [: T] { … }` | Interpreted callable. Invoked with a bare call `name(args)`. A parameter may declare a record [type](#typed-parameters) (`r: Review`); an optional [`: T` return type](#def-return-types) declares the record type the def returns. `export def main` is the `jaiph run` entry; it is optional in library modules. |
 
 Visibility: same-file, all names. Across `import`, only names in `mod.exports` (`E_VALIDATE: "<name>" is not exported from module "<alias>"`). Zero exports means nothing is public.
 
@@ -240,6 +240,15 @@ A `def` may declare the record type it returns with `: type_expr` between `)` an
 - **Typed callers.** `const r = review(diff)` and `alias.review(diff)` bind a record of type `T`, so `r.field` access is checked. `async review(diff)` is a `Handle<T>` that resolves to the record. The record widens to canonical JSON wherever a string is expected; an entry def's typed return is written to the return file as canonical JSON.
 
 An untyped def is unchanged: its result is a string / output handle, and `return r` of a record binding widens to canonical JSON for the caller.
+
+### Typed parameters
+{: #typed-parameters}
+
+A `def` parameter may declare a record type with `: type_expr` — `def apply(r: Review, note)`, over any [type](#type-declarations). An unannotated parameter is `string`, as before. A named [prompt](#named-prompts) parameter cannot be typed (prompt bodies are text): a typed prompt parameter is `E_PARSE` (`prompt parameters are text`).
+
+- **Checked at the call site.** Each argument bound to a typed parameter must be assignable to the parameter type (same rule as a [typed return](#def-return-types) and an [annotated const](#const-bind-a-value)). A [record literal](#record-literals) argument is checked field by field; a record binding or a typed call result is checked by shape; a string argument is `E_VALIDATE` (`argument "r" of "apply" is Review, got string; text becomes a record only through a prompt or script that declares returns Review`). This applies to direct, `alias.`, and `async` calls. A record argument passed to an **untyped** parameter widens to canonical JSON (allowed).
+- **A record binding inside the def.** Inside the def the typed parameter is a record of type `T`, so `r.field` access and enum-field comparisons are checked exactly like a typed capture.
+- **Parsed at the entry.** When a typed-parameter def is the run target — `jaiph run file.jh args…`, a `jaiph serve` HTTP run, or a `jaiph mcp` tool call — the runtime parses each typed argument from its text before the first step: the trimmed argument must be exactly one JSON value matching `T` (the strict [script-result rule](#script), no prose extraction). This is the one place outside prompts and scripts where text becomes a record, because the text comes from outside the program. A failure exits non-zero, names the parameter (`argument "r": …`), and runs no step.
 
 ### `async` — concurrent execution with handles
 {: #run-async-concurrent-execution-with-handles}

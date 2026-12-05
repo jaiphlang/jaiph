@@ -26,7 +26,7 @@ The defaults are `--host 127.0.0.1` and `--port 5247`; all logs go to stderr. St
 
 ## 2. Discover and invoke a def
 
-`POST /{name}` starts a run from a JSON object of the def's string parameters; see [the `jaiph serve` reference](cli.md#jaiph-serve) for the full endpoint list, their capabilities, and the run resource:
+`POST /{name}` starts a run from a JSON object of the def's string parameters; a [typed parameter](language.md#typed-parameters) takes its string as JSON text, parsed before the run (a malformed value fails the run with `argument "<name>": …`). See [the `jaiph serve` reference](cli.md#jaiph-serve) for the full endpoint list, their capabilities, and the run resource:
 
 ```bash
 # Async: 202 + a Location header pointing at the run resource.

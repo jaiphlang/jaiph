@@ -49,7 +49,7 @@ A tool's description comes from the `#` comment lines directly above the def, an
 
 ## 5. Understand the input and result
 
-Each parameter is a required string, and a successful `tools/call` returns the def's `return` value as a text block from a durable run under `.jaiph/runs/`; see [the `jaiph mcp` reference](cli.md#jaiph-mcp) for the input schema, failure results, and error codes.
+Each parameter is a required string, and a successful `tools/call` returns the def's `return` value as a text block from a durable run under `.jaiph/runs/`; see [the `jaiph mcp` reference](cli.md#jaiph-mcp) for the input schema, failure results, and error codes. A [typed parameter](language.md#typed-parameters) still takes its string as JSON text, parsed before the run; a malformed value fails the call with `argument "<name>": …`.
 
 ## 6. Stream progress and cancel {#7-stream-progress-and-cancel-a-long-call}
 

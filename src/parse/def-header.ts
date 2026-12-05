@@ -17,6 +17,8 @@ export interface DefHeader {
   exported: boolean;
   /** Declared return type (`def name(params): T { … }`), absent when untyped. */
   returnType?: TypeExpr;
+  /** Declared parameter types (`def apply(r: Review, note)`), by name; absent when none. */
+  paramTypes?: Record<string, TypeExpr>;
 }
 
 /**
@@ -122,11 +124,30 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
     fail(filePath, "expected newline after '{'", lineNo);
   }
 
+  // Parameter types (`def apply(r: Review, note)`): a `name: type_expr`
+  // annotation is parsed through the shared grammar and collected by name. An
+  // unannotated parameter stays `string` (absent from the map).
+  const paramTypes: Record<string, TypeExpr> = {};
+  const params = parseParamList(
+    filePath,
+    raw.slice(open!.col, close),
+    lineNo,
+    open!.col + 1,
+    (paramName, typeText, typeLineNo, typeCol) => {
+      const parsed = parseTypeExpr(typeText);
+      if (!parsed.ok) {
+        fail(filePath, parsed.message, typeLineNo, typeCol);
+      }
+      paramTypes[paramName] = parsed.type;
+    },
+  );
+
   return {
     name: head.name.text,
-    params: parseParamList(filePath, raw.slice(open!.col, close), lineNo, open!.col + 1),
+    params,
     exported: head.at === 1,
     ...(returnType !== undefined ? { returnType } : {}),
+    ...(Object.keys(paramTypes).length > 0 ? { paramTypes } : {}),
   };
 }
 
