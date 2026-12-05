@@ -61,6 +61,11 @@ export function parsePromptDefBlock(
     .map((p) => p.trim())
     .filter((p) => p.length > 0);
   for (const p of params) {
+    // A typed prompt parameter (`r: Review`) is rejected: prompt bodies are text,
+    // so their parameters are always strings (typed-records 7/11).
+    if (p.includes(":")) {
+      fail(filePath, "prompt parameters are text", lineNo);
+    }
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(p)) {
       fail(filePath, `invalid prompt parameter name "${p}"`, lineNo);
     }

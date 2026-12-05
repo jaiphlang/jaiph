@@ -1,4 +1,4 @@
-import type { ScriptDef, PromptDef, TypeDeclDef } from "../types";
+import type { ScriptDef, PromptDef, TypeDeclDef, Def } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import type { Trivia } from "../parser";
 import {
@@ -23,6 +23,20 @@ export function emitUseClause(use: string[] | undefined): string {
 // Width at which a record type / record literal is broken onto one field per
 // line. A record that renders within this many columns stays on one line.
 const RECORD_WIDTH = 80;
+
+/**
+ * Parameter list of a `def`, with a `: Type` suffix on each annotated parameter
+ * (`def apply(r: Review, note)`, typed-records 7/11). An unannotated parameter is
+ * emitted bare, exactly as before.
+ */
+export function renderDefParams(def: Def): string {
+  return def.params
+    .map((p) => {
+      const t = def.paramTypes?.[p];
+      return t !== undefined ? `${p}: ${renderTypeInline(t)}` : p;
+    })
+    .join(", ");
+}
 
 /** One-line rendering of a type expression (no line breaks). */
 export function renderTypeInline(t: TypeExpr): string {

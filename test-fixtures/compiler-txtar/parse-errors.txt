@@ -3071,9 +3071,7 @@ export def main(a = "x") {
   log "x"
 }
 
-=== parameter with a type annotation
-# @expect error E_PARSE "parameters are bare names; default values and types are not supported" @1:17
+=== prompt parameter with a type annotation
+# @expect error E_PARSE "prompt parameters are text" @1:1
 --- input.jh
-export def main(a: string) {
-  log "x"
-}
+prompt greet(r: Review) = "hi"

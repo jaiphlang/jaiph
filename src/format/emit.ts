@@ -19,7 +19,7 @@ import {
 } from "./emit-shared";
 import { emitSteps } from "./emit-steps";
 import { emitTestBlock } from "./emit-test";
-import { emitUseClause, emitScriptDecl, emitPromptDecl, emitTypeDecl, renderTypeInline } from "./emit-decls";
+import { emitUseClause, emitScriptDecl, emitPromptDecl, emitTypeDecl, renderTypeInline, renderDefParams } from "./emit-decls";
 
 // Module + declaration emitters: the `emitModule` entry point and the top-level
 // declaration/config formatters. The step-tree and expression emitters live in
@@ -282,7 +282,7 @@ function emitDef(wf: Def, pad: string, exported: boolean, trivia: Trivia): strin
   const lines: string[] = [];
   lines.push(...emitComments(wf.comments));
 
-  const paramStr = `(${wf.params.join(", ")})`;
+  const paramStr = `(${renderDefParams(wf)})`;
   const prefix = exported ? "export " : "";
   const ret = wf.returnType !== undefined ? `: ${renderTypeInline(wf.returnType)}` : "";
   lines.push(`${prefix}def ${wf.name}${paramStr}${ret} {`);

@@ -19,27 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Typed records 7/11: typed def parameters, checked at call sites and at entry #dev-ready
-
-Let def parameters declare record types. Calls are checked at compile time; text arriving from outside (CLI, `serve`, MCP) is parsed at entry. The full design is `design/2026-12-05-typed-records.md` ("Typed parameters"). Requires record values with static types, record literals with the shared assignability module, and `checkValue` in `src/runtime/kernel/schema.ts`. If those are not in the tree, stop and report it.
-
-### Required behavior
-
-1. **Syntax.** `def apply(r: Review, note) { … }`. An unannotated parameter is `string`. `Def.params` keeps names and gains a parallel type list (or becomes `{ name, type? }[]`; update all users). Named prompts' params stay untyped (a typed prompt param is `E_PARSE`, `prompt parameters are text`).
-2. **Call sites.** For each argument bound to a typed parameter the argument must be assignable to the parameter type (design doc "Assignability"; call the shared assignability module added with record literals). A data record literal argument is checked against the parameter type contextually. A string argument is `E_VALIDATE` (`argument "r" of "apply" is Review, got string; text becomes a record only through a prompt or script that declares returns Review`). A record argument to an untyped parameter widens to canonical JSON (allowed). Applies to direct calls, `alias.` calls, `async` calls, and channel route targets once channels are typed.
-3. **Inside the def** the parameter is a record binding with static type `T` (field access checked).
-4. **Entry defs.** When a typed-parameter def is the run target (`jaiph run file.jh args…`, `serve` HTTP runs, `jaiph mcp` tool calls), the runtime parses each typed argument with the strict script-result rule (trimmed text must be exactly one JSON value matching `T`, checked with `checkValue`) before the first step. A failure exits non-zero with `argument "r": <message>` and runs no step (no step events beyond the run start / failure). This is the one place outside prompts and scripts where text becomes a record, because the text comes from outside the program.
-5. **Formatter** emits `def apply(r: Review, note)`.
-
-### Acceptance
-
-- Parser and validator tests for every case in items 1–3, with messages.
-- Runtime tests: record param field access; widening to an untyped param; entry parse success and failure through `runNamedDef` (or the equivalent entry function).
-- CLI e2e: `jaiph run file.jh '{"status":"approve","changes":[]}'` succeeds and `jaiph run file.jh 'nope'` fails with the message and a non-zero exit.
-- An MCP or serve integration test (`integration/mcp-server.test.ts` or `integration/serve-server.test.ts`) asserting that a malformed typed argument fails the call with the message.
-- Round-trip formatter test. `docs/language.md` and `docs/grammar.md` updated; `docs/cli.md` / `docs/mcp.md` / `docs/serve.md` mention that typed params take JSON text. CHANGELOG entry under Unreleased.
-- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
-
 ## Typed records 8/11: validate test mocks against declared types #dev-ready
 
 A mock must not drift from the real shape. The full design is `design/2026-12-05-typed-records.md` ("Tests and mocks"). Requires typed prompt captures as records and `checkValue` in `src/runtime/kernel/schema.ts`; typed script results and typed def returns if they exist in the tree.

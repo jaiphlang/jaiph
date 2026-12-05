@@ -193,6 +193,8 @@ export function validateDef(
       scope: DEF_SCOPE,
       knownVars: flatVars(scope),
       recordTypes: flatRecordTypes(scope),
+      resolveCallType: (ref) => callRecordType(ref, scope),
+      resolvePromptType: (e) => promptRecordType(e, scope),
       forwardConsts: flatPending(scope),
       refCtx,
       localScripts: refCtx.localScripts,
@@ -391,11 +393,29 @@ export function validateDef(
     }
   };
 
+  // Typed parameters are record bindings inside the def (`def apply(r: Review)`
+  // makes `r.status` checkable). Expand each annotation against this module; an
+  // unresolvable type ref is reported once at the def line, and a record / array
+  // type seeds the scope's record-type map so field access is checked.
+  const paramRecordTypes = new Map<string, TypeExpr>();
+  for (const [p, t] of Object.entries(def.paramTypes ?? {})) {
+    const expanded = expandType(t, filePath, typeWorld);
+    if (!expanded.ok) {
+      diag.capture(() =>
+        diag.error(filePath, def.loc.line, def.loc.col, "E_VALIDATE", expandErrorMessage(expanded.error, annotationName(t))),
+      );
+      continue;
+    }
+    if (expanded.type.kind === "record" || expanded.type.kind === "array") {
+      paramRecordTypes.set(p, expanded.type);
+    }
+  }
+
   const envNames = (baseCtx.ast.envDecls ?? []).map((e) => e.name);
   const root: LexScope = {
     vars: new Set<string>([...inheritedKnownVars, ...envNames, ...def.params]),
     locals: new Map(inheritedLocals),
-    recordTypes: new Map(),
+    recordTypes: paramRecordTypes,
     bindings: new Map(def.params.map((p) => [p, { kind: "parameter", line: def.loc.line }])),
     pending: new Set(),
   };

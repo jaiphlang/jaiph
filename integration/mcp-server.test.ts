@@ -203,6 +203,52 @@ test("jaiph mcp: scripted stdio session (initialize, list, call, invalid-params,
   }
 });
 
+const TYPED_PARAM_FIXTURE = [
+  'type Review = { status: "approve" | "reject", changes: [string] }',
+  "",
+  "# Applies a review record.",
+  "export def apply(r: Review) {",
+  '  log "applied ${r.status}"',
+  "}",
+  "",
+].join("\n");
+
+test("jaiph mcp: a malformed typed argument fails the call with the parameter message (typed-records 7/11)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "jaiph-mcp-typed-"));
+  const client = startMcp(join(root, "tools.jh"), root, mcpEnv(join(root, ".jaiph/runs")));
+  try {
+    writeFileSync(join(root, "tools.jh"), TYPED_PARAM_FIXTURE);
+    await initialize(client);
+
+    // A well-formed record argument (as JSON text) runs the body.
+    client.send({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "apply", arguments: { r: '{"status":"approve","changes":[]}' } },
+    });
+    const ok = await client.waitFor((m) => m.id === 1, "valid typed-arg call response");
+    const okResult = ok.result as { isError: boolean };
+    assert.equal(okResult.isError, false);
+
+    // A malformed record argument fails the call before any step, naming the param.
+    client.send({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "apply", arguments: { r: "nope" } },
+    });
+    const bad = await client.waitFor((m) => m.id === 2, "malformed typed-arg call response");
+    assert.equal(bad.error, undefined, "a typed-arg failure is a tool error, not a protocol error");
+    const badResult = bad.result as { content: Array<{ text: string }>; isError: boolean };
+    assert.equal(badResult.isError, true);
+    assert.match(badResult.content[0].text, /argument "r":/);
+  } finally {
+    await client.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("jaiph mcp: hot reload adds a tool (list_changed) and a broken edit keeps the previous tool set", async () => {
   const root = mkdtempSync(join(tmpdir(), "jaiph-mcp-reload-"));
   const jh = join(root, "tools.jh");

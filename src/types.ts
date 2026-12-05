@@ -195,6 +195,17 @@ export interface Def {
   name: string;
   /** Named parameters declared on the def definition(`()` means none). */
   params: string[];
+  /**
+   * Declared parameter types (`def apply(r: Review, note)`, typed-records 7/11),
+   * keyed by parameter name; only annotated parameters appear, and an
+   * unannotated parameter is `string`. `type` is the shared grammar
+   * (`src/prompt-schema.ts`); a `type_ref` inside it is resolved by the validator
+   * and, for the entry def, by the runtime. Each argument at a call site is
+   * checked assignable to the parameter type, and the entry def parses each typed
+   * argument from outside (`jaiph run` / `serve` / `jaiph mcp`) before the first
+   * step. Absent when no parameter is annotated.
+   */
+  paramTypes?: Record<string, TypeExpr>;
   comments: string[];
   steps: StepDef[];
   /**

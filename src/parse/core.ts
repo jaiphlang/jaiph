@@ -198,23 +198,76 @@ export function parseLogMessageRhs(
   );
 }
 
+/** Split `content` on top-level commas, ignoring commas inside `{}` / `[]` / `"…"`. */
+function splitTopLevelCommas(content: string): { text: string; offset: number }[] {
+  const parts: { text: string; offset: number }[] = [];
+  let depth = 0;
+  let inStr = false;
+  let start = 0;
+  for (let i = 0; i < content.length; i += 1) {
+    const ch = content[i]!;
+    if (inStr) {
+      if (ch === '"' && content[i - 1] !== "\\") inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === "{" || ch === "[") depth += 1;
+    else if (ch === "}" || ch === "]") depth -= 1;
+    else if (ch === "," && depth === 0) {
+      parts.push({ text: content.slice(start, i), offset: start });
+      start = i + 1;
+    }
+  }
+  parts.push({ text: content.slice(start), offset: start });
+  return parts;
+}
+
+/** Index of the first top-level `:` in `s` (not inside `{}` / `[]` / `"…"`), or -1. */
+function topLevelColon(s: string): number {
+  let depth = 0;
+  let inStr = false;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i]!;
+    if (inStr) {
+      if (ch === '"' && s[i - 1] !== "\\") inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === "{" || ch === "[") depth += 1;
+    else if (ch === "}" || ch === "]") depth -= 1;
+    else if (ch === ":" && depth === 0) return i;
+  }
+  return -1;
+}
+
 /**
  * Parse a parenthesised parameter list from a definition header.
  * Input: the content between '(' and ')' (exclusive).
- * Returns validated, deduplicated parameter names.
+ * Returns validated, deduplicated parameter names. When `onType` is provided
+ * (def headers, typed-records 7/11), a `name: type_expr` annotation calls it with
+ * the type text; without it (mock defs, prompts) a type annotation is rejected.
  */
-export function parseParamList(filePath: string, content: string, lineNo: number, baseCol = 1): string[] {
+export function parseParamList(
+  filePath: string,
+  content: string,
+  lineNo: number,
+  baseCol = 1,
+  onType?: (name: string, typeText: string, lineNo: number, col: number) => void,
+): string[] {
   if (!content.trim()) return [];
   const names: string[] = [];
   const seen = new Set<string>();
-  let offset = 0;
-  for (const raw of content.split(",")) {
-    const name = raw.trim();
+  for (const { text: raw, offset } of splitTopLevelCommas(content)) {
     // 1-based column of the parameter's first non-space character on the line.
     const col = baseCol + offset + (raw.length - raw.trimStart().length);
-    offset += raw.length + 1; // + the comma that split() removed
-    if (!name) {
+    const colonAt = topLevelColon(raw);
+    const name = (colonAt === -1 ? raw : raw.slice(0, colonAt)).trim();
+    const typeText = colonAt === -1 ? undefined : raw.slice(colonAt + 1).trim();
+    if (!name && typeText === undefined) {
       fail(filePath, "empty parameter name in parameter list", lineNo);
+    }
+    if (typeText !== undefined && onType === undefined) {
+      fail(filePath, "parameters are bare names; default values and types are not supported", lineNo, col);
     }
     if (/[=:]/.test(name)) {
       fail(filePath, "parameters are bare names; default values and types are not supported", lineNo, col);
@@ -230,6 +283,12 @@ export function parseParamList(filePath: string, content: string, lineNo: number
     }
     seen.add(name);
     names.push(name);
+    if (typeText !== undefined) {
+      if (typeText === "") {
+        fail(filePath, `parameter "${name}" has an empty type after ':'`, lineNo, col);
+      }
+      onType!(name, typeText, lineNo, col);
+    }
   }
   return names;
 }

@@ -2274,11 +2274,11 @@
     "code": "E_PARSE",
     "message": "parameters are bare names; default values and types are not supported"
   },
-  "parameter with a type annotation": {
+  "prompt parameter with a type annotation": {
     "file": "input.jh",
     "line": 1,
-    "col": 17,
+    "col": 1,
     "code": "E_PARSE",
-    "message": "parameters are bare names; default values and types are not supported"
+    "message": "prompt parameters are text"
   }
 }

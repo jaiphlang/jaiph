@@ -20,6 +20,7 @@ export function parseDefBlock(
     comments: pendingComments,
     steps: [],
     ...(header.returnType !== undefined ? { returnType: header.returnType } : {}),
+    ...(header.paramTypes !== undefined ? { paramTypes: header.paramTypes } : {}),
     loc: { line: lineNo, col: 1 },
   };
 
