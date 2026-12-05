@@ -26,7 +26,7 @@ For the formal grammar (EBNF, lexical rules, and the validation catalog) see [Gr
 | `string` | Text. Literals, params, slurped handles. | `${…}` interpolation, call arguments, `const`, `prompt` body, `send` payload, `return`. |
 | `script` | The declaration. | Invocable with a bare call `name(args)`. |
 | output handle | The result of a script / def / prompt call, and of a `recover` / `catch` binding. Its bytes live on disk (or in a pipe) until a force site slurps them. | `stdin h -> script()` and a `prompt h` / `prompt ${h}` body stream it; a force site slurps it to a `string`. |
-| `record` | A typed-prompt capture (`returns T`), a `const r2 = r` copy, or a required record / array field of one. Held as the parsed, canonical value; reads never re-parse JSON. | Deep field access `r.a.b.c` and enum-field comparison in `if` / `match` ([Dot notation](#prompt-agent-interaction)); widens to **canonical JSON** wherever a `string` is expected (`${r}`, a call argument, `send`, `return`). |
+| `record` | A typed-prompt or [typed-script](#script) capture (`returns T`), a `const r2 = r` copy, or a required record / array field of one. Held as the parsed, canonical value; reads never re-parse JSON. | Deep field access `r.a.b.c` and enum-field comparison in `if` / `match` ([Dot notation](#prompt-agent-interaction)); widens to **canonical JSON** wherever a `string` is expected (`${r}`, a call argument, `send`, `return`). |
 
 A call **always runs at the call site** — this is lazy *slurp*, not lazy execution. The result is an output handle, not a string; the bytes are read into memory only at a force site. A huge slurp may exhaust memory — that is you asking for the bytes.
 
@@ -51,12 +51,12 @@ Crossings: interpolating, an `if` subject, or a call argument on a handle **is**
 | Top-level | Description |
 |---|---|
 | `import "path" as alias` | Loads another module. `.jh` is appended unless the path already ends in `.jh`. Resolution: relative-first; then, for paths containing a `/` (and when a workspace root is known), library fallback (`<workspace>/.jaiph/libs/<name>/...`). The resolved file must be inside the workspace or the entry file's directory; otherwise `E_IMPORT_NOT_FOUND`. |
-| `import script "path" as name [use KEY …]` | Loads an external script file (no `.jh` appended). Path is relative-only. Treated as a `script` symbol. The optional `use` clause requests host env keys for the script's spawns, same as on a named `script`. |
+| `import script "path" as name [use KEY …] [returns T]` | Loads an external script file (no `.jh` appended). Path is relative-only. Treated as a `script` symbol. The optional `use` clause requests host env keys for the script's spawns, same as on a named `script`; an optional [`returns T`](#script) declares the record type its stdout parses into. |
 | `export def` / `export script` | Marks a definition public. Names are private by default: same-file code can call any name; `import` can only call names listed in `mod.exports`. Zero exports means nothing is public. |
 | `channel name [-> target [, target …]]` | Declares a named queue. Inline routes target defs with 1 to 3 parameters (message, channel, sender). |
 | `const NAME = value` | Module-scoped immutable string. The value is a double-quoted or triple-quoted string, or a single bare token (an identifier or a number). An expression is rejected. See [`const`](#const-bind-a-value). |
 | `config { … }` | Module-level configuration block (`agent.*`, `run.*`, and `module.*`). See [Configuration](configuration.md). |
-| `script name [use KEY …] = …` | Executable definition. Invoked with a bare call `name(args)`. The optional `use` clause requests host env keys for this script's subprocess; each key must be granted with `--env KEY[=VALUE]` (see [Subprocess environment](#subprocess-environment)). |
+| `script name [use KEY …] = … [returns T]` | Executable definition. Invoked with a bare call `name(args)`. The optional `use` clause requests host env keys for this script's subprocess; each key must be granted with `--env KEY[=VALUE]` (see [Subprocess environment](#subprocess-environment)). An optional [`returns T`](#script) declares the record type its stdout parses into. |
 | `prompt name([params]) [use KEY …] = …` | Named, parameterised [prompt](#named-prompts). Invoked with `prompt name(args)`, never a bare call `name(args)`. The optional `use` clause requests host env keys for this prompt's agent subprocess (same `--env` grant as a script). |
 | `def name([params]) { … }` | Interpreted callable. Invoked with a bare call `name(args)`. `export def main` is the `jaiph run` entry; it is optional in library modules. |
 
@@ -158,7 +158,7 @@ Capture rules:
 | Callee | Captured value |
 |---|---|
 | Def | Explicit `return` value of the callee. |
-| Named script | Trimmed stdout. |
+| Named script | Trimmed stdout, or a [record](#script) when the script declares `returns T`. |
 | Inline script | Trimmed stdout. |
 
 Call arguments:
@@ -217,6 +217,15 @@ print("hi")
 | `catch` / `recover` | Allowed on a standalone call step with inline-script body. Forbidden on inline scripts in `log` / `logerr` / `logwarn` / `return` / `const` RHS. |
 | Subprocess env | Same sterile env as named scripts, minus `use` (inline scripts cannot request host keys). Module `const` values are not auto-exported — pass via `$1`, `$2`. |
 | `async` | Not supported. |
+
+### Typed script results
+{: #script}
+
+A `script` (named or `import script`) may declare the record type its stdout must parse into, with `returns T` — the same `returns "{ … }"` string and `returns TypeName` / `returns alias.Name` forms a [prompt](#prompt-agent-interaction) uses, over any [type](#type-declarations). Placement follows a named prompt: on the body line for a one-liner (`script load = 'cat config.json' returns Config`), on the line after the closing `'''` for a fenced body. A nested script accepts it too; an inline `'…'(args)` script cannot (`E_PARSE` — name the script to declare its result type).
+
+When the script exits 0, its **trimmed stdout must be exactly one JSON value matching `T`** — strict, with no fenced-block or prose extraction (that stays specific to prompts, because agents wrap JSON in prose and scripts should not). Invalid JSON or a shape mismatch fails the step with a message naming the declaration and the JSON path (`script "load" returns Config: …`); the failure is deterministic and not retried, so `catch` / `recover` handle it like any failed step. A non-zero exit fails exactly as an untyped script, without parsing.
+
+A call to a typed script yields a [record](#value-types) of type `T`: `const c = load()` binds `c` as a record, `c.field` access is checked at compile time, and the record widens to canonical JSON wherever a string is expected. `async load()` is a handle that resolves to the record. Because the result is a record and not a byte stream, a typed script cannot be a `stdin` producer or a non-final [pipeline](#run-execute-a-def-or-script) stage (`E_VALIDATE`); as the final stage (`stdin x -> load()`) it is allowed and yields the record.
 
 ### `async` — concurrent execution with handles
 {: #run-async-concurrent-execution-with-handles}
@@ -594,7 +603,7 @@ Module `const` values are **not** automatically exported into script environment
 | Step | Status | Capture value | Logs |
 |---|---|---|---|
 | Call (def) | def exit code | explicit `return` value | def artifacts |
-| Call (script, named) | script exit code | trimmed stdout | script `.out` / `.err` |
+| Call (script, named) | script exit code | trimmed stdout, or a [record](#script) with `returns T` | script `.out` / `.err` |
 | `` '…'() `` (inline) | script exit code | trimmed stdout | script `.out` / `.err` |
 | `prompt` | prompt exit code | final assistant answer | transcript artifacts |
 | `log` / `logerr` / `logwarn` | always 0 | empty | event stream + stdout/stderr |

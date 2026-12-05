@@ -12,6 +12,7 @@ import { validateExpr, validateNamedPromptReturnsCapture } from "./validate-expr
 import {
   checkSubjectLeaf,
   makeImportedKindLookup,
+  resolveScriptDef,
   resolveSubjectLeaf,
   validateChannelRef,
   validateDotFieldRefs,
@@ -42,6 +43,7 @@ export {
   parseSchemaFieldNames,
   resolveRouteTargetParams,
   resolvePromptDef,
+  resolveScriptDef,
   validateNoShellRedirection,
 } from "./validate-step-helpers";
 export { validateRef } from "./validate-ref-resolution";
@@ -190,12 +192,41 @@ function runTargetKind(ref: string, ctx: ValidatorCtx): RefTargetKind | undefine
  * inline). Rejects a def / prompt target and `run async`; also validates the
  * stdin value string's interpolation refs like any const/exec value.
  */
+/**
+ * Reject a typed script (`script … returns T`) used as a pipeline producer or a
+ * non-final stage: its result is a parsed record, not the byte stream a pipeline
+ * feeds. The final stage is checked separately and is allowed.
+ */
+function rejectTypedScriptPipelineStage(
+  expr: Extract<StepDef, { type: "exec" }>["body"],
+  s: Extract<StepDef, { type: "exec" }>,
+  ctx: ValidatorCtx,
+): void {
+  if (expr.kind !== "call") return;
+  const script = resolveScriptDef(expr.callee.value, ctx.ast, ctx.refCtx);
+  if (!script || (script.returns === undefined && script.returnsRef === undefined)) return;
+  const t = script.returnsRef
+    ? (script.returnsRef.alias ? `${script.returnsRef.alias}.${script.returnsRef.name}` : script.returnsRef.name)
+    : script.returns;
+  ctx.diag.error(
+    ctx.ast.filePath,
+    s.loc.line,
+    s.loc.col,
+    "E_VALIDATE",
+    `script "${expr.callee.value}" returns ${t}; it cannot feed a pipeline`,
+  );
+}
+
 function validateStdinClause(s: Extract<StepDef, { type: "exec" }>, ctx: ValidatorCtx): void {
   const stdin = s.stdin;
   if (!stdin) return;
   // Validates the producer resolves; a prompt producer is rejected here by the
   // shared call-shape check ("prompt … cannot be called as a script or def").
   validateExpr(stdin, s.loc, "const", ctx);
+  // A typed script's result is a record, not a byte stream, so it cannot feed a
+  // pipeline as the producer or a non-final stage (the final stage, below, is
+  // allowed and yields the record).
+  rejectTypedScriptPipelineStage(stdin, s, ctx);
   // Intermediate pipeline stages are consumers: each must be a script.
   for (const stage of s.stages ?? []) {
     validateExpr(stage, s.loc, "const", ctx);
@@ -211,6 +242,7 @@ function validateStdinClause(s: Extract<StepDef, { type: "exec" }>, ctx: Validat
         );
       }
     }
+    rejectTypedScriptPipelineStage(stage, s, ctx);
   }
   const body = s.body;
   if (body.kind === "inline_script") return;

@@ -1,0 +1,123 @@
+// `returns T` on script declarations (typed-records 4/11). A named script, an
+// `import script`, and a nested script may declare the record type their stdout
+// parses into — the same `returns "{ … }"` string / `returns TypeName` forms a
+// prompt uses. An inline script cannot (it has no name). Placement mirrors named
+// prompts: on the body line for a one-liner, on the line after the closing '''
+// for a fenced body.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parsejaiph } from "../parser";
+import type { JaiphError } from "../errors";
+
+/** Capture a parse error's {code, line, col, message}. */
+function parseErr(src: string): { code: string; line: number; col: number; message: string } {
+  try {
+    parsejaiph(src, "test.jh");
+  } catch (e) {
+    const je = e as JaiphError;
+    return { code: je.code, line: je.line, col: je.col, message: je.message };
+  }
+  throw new Error("expected a parse error");
+}
+
+test("one-line script: returns TypeName on the same line", () => {
+  const mod = parsejaiph("script load = 'cat config.json' returns Config", "test.jh");
+  assert.equal(mod.scripts[0].body, "cat config.json");
+  assert.deepEqual(mod.scripts[0].returnsRef, { name: "Config" });
+  assert.equal(mod.scripts[0].returns, undefined);
+});
+
+test("one-line script: returns with a quoted record schema", () => {
+  const mod = parsejaiph(`script load = 'cat x' returns "{ ok: boolean }"`, "test.jh");
+  assert.equal(mod.scripts[0].returns, "{ ok: boolean }");
+  assert.equal(mod.scripts[0].returnsRef, undefined);
+});
+
+test("one-line script: returns alias.Name", () => {
+  const mod = parsejaiph("script load = 'cat x' returns lib.Config", "test.jh");
+  assert.deepEqual(mod.scripts[0].returnsRef, { name: "Config", alias: "lib" });
+});
+
+test("one-line script: use clause stays before =, returns after the body", () => {
+  const mod = parsejaiph("script load use TOKEN = 'cat x' returns Config", "test.jh");
+  assert.deepEqual(mod.scripts[0].use, ["TOKEN"]);
+  assert.deepEqual(mod.scripts[0].returnsRef, { name: "Config" });
+});
+
+test("fenced script: returns on the line after the closing '''", () => {
+  const src = ["script load = '''", "cat config.json", "'''", "returns Config", ""].join("\n");
+  const mod = parsejaiph(src, "test.jh");
+  assert.equal(mod.scripts[0].body, "cat config.json");
+  assert.deepEqual(mod.scripts[0].returnsRef, { name: "Config" });
+});
+
+test("fenced script: a plain closing fence still leaves returns unset", () => {
+  const src = ["script load = '''", "cat config.json", "'''", "export def main() {", "  load()", "}", ""].join("\n");
+  const mod = parsejaiph(src, "test.jh");
+  assert.equal(mod.scripts[0].returnsRef, undefined);
+  assert.equal(mod.scripts[0].returns, undefined);
+});
+
+test("import script: returns after the path/alias", () => {
+  const src = ['import script "./load.py" as load returns Config', "export def main() {", "  load()", "}"].join("\n");
+  const mod = parsejaiph(src, "test.jh");
+  assert.equal(mod.scriptImports?.[0].alias, "load");
+  assert.deepEqual(mod.scriptImports?.[0].returnsRef, { name: "Config" });
+});
+
+test("import script: returns after the optional use clause", () => {
+  const src = [
+    'import script "./load.py" as load use TOKEN returns Config',
+    "export def main() {", "  load()", "}",
+  ].join("\n");
+  const mod = parsejaiph(src, "test.jh");
+  assert.deepEqual(mod.scriptImports?.[0].use, ["TOKEN"]);
+  assert.deepEqual(mod.scriptImports?.[0].returnsRef, { name: "Config" });
+});
+
+test("import script: returns alias.Name", () => {
+  const src = ['import script "./load.py" as load returns lib.Config', "export def main() {", "  load()", "}"].join("\n");
+  const mod = parsejaiph(src, "test.jh");
+  assert.deepEqual(mod.scriptImports?.[0].returnsRef, { name: "Config", alias: "lib" });
+});
+
+test("nested script in a def accepts returns", () => {
+  const src = [
+    "type Config = { ok: boolean }",
+    "export def main() {",
+    "  script load = 'cat x' returns Config",
+    "  load()",
+    "}",
+    "",
+  ].join("\n");
+  const mod = parsejaiph(src, "test.jh");
+  const decl = mod.defs[0].steps.find((s) => s.type === "local_decl");
+  assert.ok(decl && decl.type === "local_decl" && decl.decl.kind === "script");
+  if (decl.type === "local_decl" && decl.decl.kind === "script") {
+    assert.deepEqual(decl.decl.script.returnsRef, { name: "Config" });
+  }
+});
+
+test("inline script cannot declare a result type (E_PARSE, names the script)", () => {
+  const src = ["export def main() {", "  const c = 'cat x'() returns Config", "}", ""].join("\n");
+  const err = parseErr(src);
+  assert.equal(err.code, "E_PARSE");
+  assert.equal(err.line, 2);
+  assert.equal(err.col, 13);
+  assert.match(err.message, /name the script to declare its result type: script x = '…' returns T/);
+});
+
+test("fenced script: a misplaced returns on the closing fence line is E_PARSE", () => {
+  const src = ["script load = '''", "cat x", "''' returns Config", ""].join("\n");
+  const err = parseErr(src);
+  assert.equal(err.code, "E_PARSE");
+  assert.equal(err.line, 1);
+  assert.match(err.message, /returns goes on the line after the closing ''' fence/);
+});
+
+test("one-line script: a single-quoted returns schema is rejected", () => {
+  const err = parseErr("script load = 'cat x' returns '{ ok: boolean }'");
+  assert.equal(err.code, "E_PARSE");
+  assert.equal(err.line, 1);
+});

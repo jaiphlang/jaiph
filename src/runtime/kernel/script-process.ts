@@ -2,9 +2,11 @@ import { spawn } from "node:child_process";
 import { createReadStream, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
+import type { TypeRef } from "../../types";
 import { errText } from "../../errors";
 import { resolveInterpreterFromShebang } from "../../parser";
 import { killProcessTreeEscalating, spawnInOwnGroup, trackChildGroup } from "./portability";
+import { checkScriptReturns, type TypeWorld } from "./schema";
 import type { StepResult } from "./runtime-mock";
 
 /**
@@ -316,6 +318,43 @@ function spawnAndCapture(
       }
     }
   });
+}
+
+/**
+ * Run `exec` (a script subprocess) under a script's `returns T`. An untyped
+ * script is a pass-through. For a typed one, the stdout is teed into memory (a
+ * typed script emits exactly one JSON value, not a byte stream, so this is
+ * bounded by design) while still streaming to the step's capture. On a 0 exit
+ * the buffer is strictly parsed and checked against T; the checked record rides
+ * on `returnRecord` for the capture site to bind into `records`. A parse/shape
+ * mismatch fails the step (status 1) and writes the diagnostic to the step's
+ * stderr, so STEP_END, the run tree, and a `catch` / `recover` binding all see
+ * why a 0-exit script failed its returns check. A non-zero exit fails as today,
+ * without parsing.
+ */
+export async function runTypedScript(
+  world: TypeWorld,
+  script: { name: string; returns?: string; returnsRef?: TypeRef },
+  filePath: string,
+  io: StepIO | undefined,
+  exec: (io: StepIO | undefined) => Promise<StepResult>,
+): Promise<StepResult> {
+  if (script.returns === undefined && script.returnsRef === undefined) return exec(io);
+  const chunks: Buffer[] = [];
+  const teeIo: StepIO = {
+    appendOut: (c) => {
+      chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      io?.appendOut(c);
+    },
+    appendErr: (c) => io?.appendErr(c),
+    ...(io?.killSignal ? { killSignal: io.killSignal } : {}),
+  };
+  const result = await exec(teeIo);
+  if (result.status !== 0) return result;
+  const checked = checkScriptReturns(world, script, filePath, Buffer.concat(chunks).toString("utf8"));
+  if (checked.ok) return { ...result, returnRecord: checked.value };
+  teeIo.appendErr(`${checked.error}\n`);
+  return { ...result, status: 1, error: checked.error };
 }
 
 /** Working directory for a script step: the workspace root, else the module dir. */

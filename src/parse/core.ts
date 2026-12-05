@@ -7,6 +7,17 @@ export function fail(filePath: string, message: string, lineNo: number, col = 1)
 export const SINGLE_QUOTE_MESSAGE =
   'single-quoted strings are not supported; use double quotes ("...") instead';
 
+/**
+ * Reject a `returns T` after an inline script (`'…'(args) returns T`): only a
+ * named script can declare a result type. No-op when `rest` is not a `returns`
+ * clause, so the caller's normal trailing-content handling still runs.
+ */
+export function rejectInlineScriptReturns(filePath: string, rest: string, lineNo: number, col: number): void {
+  if (/^returns\b/.test(rest.trim())) {
+    fail(filePath, "name the script to declare its result type: script x = '…' returns T", lineNo, col);
+  }
+}
+
 /** Shape error for a malformed `const NAME = VALUE` (top-level or in a def body). */
 export const CONST_DECL_SHAPE_MESSAGE = "invalid declaration — expected: const NAME = VALUE";
 

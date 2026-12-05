@@ -39,7 +39,7 @@ import {
   nowIso,
   sanitizeName,
 } from "./runtime-arg-parser";
-import { runScriptProcess, type StdinSource, type StepIO } from "./script-process";
+import { runScriptProcess, runTypedScript, type StdinSource, type StepIO } from "./script-process";
 import {
   OutputHandles,
   forceValue,
@@ -277,6 +277,22 @@ export class NodeWorkflowRuntime {
     return r.returnValue !== undefined || r.valueFile !== undefined;
   }
 
+  /**
+   * Bind a capture `name` from a completed call: a typed script's checked record
+   * goes into `records` (so `name.field` reads walk it); otherwise the forced
+   * string goes into `vars`. Either binding clears the other so a rebind never
+   * leaves a stale value of the wrong kind.
+   */
+  private bindCapture(scope: Scope, name: string, record: RecordValue | undefined, text: string): void {
+    if (record !== undefined) {
+      (scope.records ??= new Map()).set(name, record);
+      scope.vars.delete(name);
+    } else {
+      scope.records?.delete(name);
+      scope.vars.set(name, text);
+    }
+  }
+
   /** Resolve a handle value to the string it represents. Updates scope var in place. */
   private async resolveHandleVar(scope: Scope, varName: string): Promise<StepResult> {
     const handleId = scope.handles?.get(varName);
@@ -286,7 +302,9 @@ export class NodeWorkflowRuntime {
     // forced value of `__JAIPH_HANDLE__N` stays a literal on any later read.
     scope.handles!.delete(varName);
     if (result.status === 0) {
-      scope.vars.set(varName, forceValue(result));
+      // A resolved `async load()` on a typed script yields a record, bound into
+      // `records` so `${name.field}` and dot access read the parsed value.
+      this.bindCapture(scope, varName, result.returnRecord, forceValue(result));
     } else {
       scope.vars.set(varName, "");
     }
@@ -896,7 +914,10 @@ export class NodeWorkflowRuntime {
     expr: Expr,
     promptCaptureName: string | undefined,
     io: StepIO | undefined,
-  ): Promise<{ ok: true; value: string; output: string } | { ok: false; result: StepResult; output: string }> {
+  ): Promise<
+    | { ok: true; value: string; output: string; record?: RecordValue }
+    | { ok: false; result: StepResult; output: string }
+  > {
     if (expr.kind === "literal") {
       const ir = await this.interpolateWithCaptures(literalText(expr.raw), scope);
       if (!ir.ok) return { ok: false, result: ir.result, output: "" };
@@ -905,7 +926,9 @@ export class NodeWorkflowRuntime {
     if (expr.kind === "call") {
       const r = await this.executeRunRef(scope, expr.callee.value, expr.args);
       if (r.status !== 0) return { ok: false, result: r, output: "" };
-      return { ok: true, value: forceValue(r), output: "" };
+      // A typed script call carries a checked record; the const handler binds it
+      // into `records`. An untyped call yields its stdout as a string.
+      return { ok: true, value: forceValue(r), output: "", record: r.returnRecord };
     }
     if (expr.kind === "inline_script") {
       const shebang = shebangForLang(expr.lang);
@@ -1154,10 +1177,9 @@ export class NodeWorkflowRuntime {
         accOut += r.output;
         if (!r.ok) return this.mergeStepResult(accOut, accErr, r.result);
         // Prompt handlers bind via captureName side effect inside runPromptStep;
-        // all other Expr kinds bind here.
-        if (v.kind !== "prompt") {
-          scope.vars.set(step.name, r.value);
-        }
+        // all other Expr kinds bind here. A typed script call carries a record,
+        // bound into `records` (not `vars`) so `name.field` reads walk it.
+        if (v.kind !== "prompt") this.bindCapture(scope, step.name, r.record, r.value);
         continue;
       }
       if (step.type === "exec") {
@@ -1701,7 +1723,10 @@ export class NodeWorkflowRuntime {
           "script",
           ref,
           args,
-          async (io) => this.executeScript(scope.filePath, fileName, args, scriptEnv, io, stdin, onSpawn),
+          async (io) =>
+            runTypedScript(this.typeWorld(), sc, scope.filePath, io, (tio) =>
+              this.executeScript(scope.filePath, fileName, args, scriptEnv, tio, stdin, onSpawn),
+            ),
           undefined,
           endGate,
         );
@@ -1742,7 +1767,9 @@ export class NodeWorkflowRuntime {
         ref,
         args,
         async (io) =>
-          this.executeScript(resolvedScript.filePath, fileName, args, scriptEnv, io, stdin, onSpawn),
+          runTypedScript(this.typeWorld(), resolvedScript.script, resolvedScript.filePath, io, (tio) =>
+            this.executeScript(resolvedScript.filePath, fileName, args, scriptEnv, tio, stdin, onSpawn),
+          ),
         undefined,
         endGate,
       );
@@ -2175,9 +2202,16 @@ export class NodeWorkflowRuntime {
   ): StepResult | null {
     if (outcome.kind === "terminal") return outcome.result;
     if (outcome.kind === "value" && step.captureName) {
-      scope.vars.set(step.captureName, forceValue(outcome.result));
+      // A typed script (e.g. the final stage of `stdin x -> load()`) carries a
+      // record; bind it into `records` so dot access reads the parsed value.
+      this.bindCapture(scope, step.captureName, outcome.result.returnRecord, forceValue(outcome.result));
     }
     return null;
+  }
+
+  /** The flattened named-type view of the module graph, built lazily and cached. */
+  private typeWorld(): TypeWorld {
+    return (this._typeWorld ??= buildTypeWorld(this.graph.modules));
   }
 
   /**

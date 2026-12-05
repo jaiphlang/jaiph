@@ -86,12 +86,15 @@ export function emitScriptDecl(
   const useClause = emitUseClause(script.use);
   const bodyKind = tn(trivia, script).scriptBodyKind;
   const langTag = script.lang ?? "";
+  const returns = returnsClause(script);
   if (bodyKind === "fenced" || script.body.includes("\n") || script.body.includes("'")) {
     lines.push(`${ci}${prefix}script ${script.name}${useClause} = ${langTag}'''`);
     lines.push(...emitFencedScriptBodyLines(script.body, `${ci}${pad}`));
     lines.push(`${ci}'''`);
+    // `returns` goes on its own line after the closing fence (as for prompts).
+    if (script.returns || script.returnsRef) lines.push(`${ci}${returnsClause(script, "")}`);
   } else {
-    lines.push(`${ci}${prefix}script ${script.name}${useClause} = ${langTag}'${script.body}'`);
+    lines.push(`${ci}${prefix}script ${script.name}${useClause} = ${langTag}'${script.body}'${returns}`);
   }
   return lines;
 }

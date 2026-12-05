@@ -34,7 +34,7 @@ export interface ImportDef {
   loc: SourceLoc;
 }
 
-/** `import script "<path>" as <name> [use KEY …]` — binds an external script file as a local script symbol. */
+/** `import script "<path>" as <name> [use KEY …] [returns T]` — binds an external script file as a local script symbol. */
 export interface ScriptImportDef {
   /** Relative path to the script file (as written in source). */
   path: string;
@@ -46,6 +46,10 @@ export interface ScriptImportDef {
    * `--env KEY[=VALUE]`; script env is otherwise sterile (env-allowlist.ts).
    */
   use?: string[];
+  /** Optional flat returns schema (same rules as a named script's `returns`). */
+  returns?: string;
+  /** Optional `returns <TypeName>` reference (mutually exclusive with `returns`). */
+  returnsRef?: TypeRef;
   loc: SourceLoc;
 }
 
@@ -192,6 +196,14 @@ export interface ScriptDef {
    * `--env KEY[=VALUE]`; script env is otherwise sterile (env-allowlist.ts).
    */
   use?: string[];
+  /**
+   * Optional flat returns schema (same rules as a prompt's `returns`). When set,
+   * the script's trimmed stdout must be exactly one JSON value matching the type;
+   * a call then yields a record of that type rather than a byte stream.
+   */
+  returns?: string;
+  /** Optional `returns <TypeName>` reference (mutually exclusive with `returns`). */
+  returnsRef?: TypeRef;
   loc: SourceLoc;
 }
 

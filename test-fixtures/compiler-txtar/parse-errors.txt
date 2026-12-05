@@ -1272,7 +1272,7 @@ export def main() {
 }
 
 === script with returns on closing fence rejected
-# @expect error E_PARSE "unexpected content after closing fence: 'returns" @1:1
+# @expect error E_PARSE "returns goes on the line after the closing ''' fence" @1:1
 --- input.jh
 script transform = '''
 echo hello

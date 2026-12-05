@@ -1,7 +1,7 @@
 import type { Def, Expr } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import { validatePromptDefBody } from "./validate-prompt-def";
-import { returnsType } from "./validate-types";
+import { returnsType, validateScriptReturns } from "./validate-types";
 import { constRecordType, wholeInterpolationPath } from "./validate-field-path";
 import {
   DEF_SCOPE,
@@ -41,6 +41,7 @@ export interface DefScopeModuleCtx {
   baseCtx: BaseDefCtx;
   moduleScripts: Set<string>;
   resolvePromptReturnType: (ref: string) => TypeExpr | undefined;
+  resolveScriptReturnType: (ref: string) => TypeExpr | undefined;
 }
 
 /**
@@ -126,7 +127,7 @@ export function validateDef(
   inheritedKnownVars: Set<string>,
   inheritedLocals: Map<string, LocalSym>,
 ): void {
-  const { baseCtx, moduleScripts, resolvePromptReturnType } = mod;
+  const { baseCtx, moduleScripts, resolvePromptReturnType, resolveScriptReturnType } = mod;
   const diag = baseCtx.diag;
   const filePath = baseCtx.ast.filePath;
   const typeWorld = baseCtx.typeWorld;
@@ -197,6 +198,17 @@ export function validateDef(
     return returnsType(expr, filePath, typeWorld);
   };
 
+  // The resolved record type of a `const c = load()` / `async load()` call to a
+  // typed script: a nested script resolves from the visible scope (so a
+  // `returns` script declared inside a branch types `c.field` only there), then
+  // the module-level / imported resolver. A def / prompt local shadowing the
+  // name, or an untyped script, is `undefined` (its result stays a string).
+  const callRecordType = (ref: string, scope: LexScope): TypeExpr | undefined => {
+    const local = flatLocals(scope).get(ref);
+    if (local) return local.kind === "script" ? returnsType(local.script, filePath, typeWorld) : undefined;
+    return resolveScriptReturnType(ref);
+  };
+
   const descend = (
     steps: Def["steps"],
     scope: LexScope,
@@ -216,6 +228,11 @@ export function validateDef(
         scope.pending.delete(s.name);
         if (s.value.kind === "prompt") {
           const recType = promptRecordType(s.value, scope);
+          if (recType !== undefined) scope.recordTypes.set(s.name, recType);
+        } else if (s.value.kind === "call") {
+          // `const c = load()` / `const c = async load()` of a typed script
+          // carries that script's record type to `c` so `c.field` is checked.
+          const recType = callRecordType(s.value.callee.value, scope);
           if (recType !== undefined) scope.recordTypes.set(s.name, recType);
         } else if (s.value.kind === "literal") {
           // `const r2 = r` / `const f = r.meta`: a whole-string interpolation of
@@ -245,8 +262,12 @@ export function validateDef(
           validateDef(s.decl.def, mod, inheritedKnownVars, selfLocals);
         } else if (s.decl.kind === "prompt") {
           validatePromptDefBody(diag, filePath, s.decl.prompt, inheritedKnownVars, typeWorld);
+        } else if (s.decl.kind === "script") {
+          // A nested `script … returns T` validates its returns like a module one.
+          const nestedScript = s.decl.script;
+          diag.capture(() => validateScriptReturns(diag, nestedScript, filePath, typeWorld));
         }
-        // Nested scripts need no body validation (module scripts don't either).
+        // Nested script bodies otherwise need no validation (module scripts don't either).
         scope.locals.set(name, localSymFromDecl(s.decl));
         continue;
       }
@@ -258,6 +279,10 @@ export function validateDef(
           scope.vars.add(s.captureName);
           if (s.body.kind === "prompt") {
             const recType = promptRecordType(s.body, scope);
+            if (recType !== undefined) scope.recordTypes.set(s.captureName, recType);
+          } else if (s.body.kind === "call") {
+            // `const c = stdin x -> load()` final stage: a typed script result.
+            const recType = callRecordType(s.body.callee.value, scope);
             if (recType !== undefined) scope.recordTypes.set(s.captureName, recType);
           }
         }

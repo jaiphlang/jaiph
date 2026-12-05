@@ -3,6 +3,7 @@ import { createTrivia, type Trivia } from "./trivia";
 import { fail, SINGLE_QUOTE_MESSAGE, isJaiphInterpolationRef, rejectTrailingContent } from "./core";
 import { firstToken } from "./slice-lexer";
 import { parseCallRef } from "./call-args";
+import { matchReturnsTypeRef } from "./returns-clause";
 import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw } from "./triple-quote";
 import type { BodyCursor } from "./body-cursor";
 
@@ -17,18 +18,6 @@ export type PromptBodyKind = "string" | "identifier" | "triple_quoted";
 /** True when the line after the one at `at` exists. */
 function hasNextLine(cursor: BodyCursor, at: number): boolean {
   return !cursor.atEnd(cursor.next(at));
-}
-
-/**
- * Match an unquoted `returns <TypeName>` / `returns <alias>.<TypeName>` clause.
- * The type name must start with an uppercase letter; the alias (an imported
- * module) may be any identifier. Returns the reference or null (a quoted schema
- * or anything else is handled by the caller's existing paths).
- */
-function matchReturnsTypeRef(trimmed: string): TypeRef | null {
-  const m = trimmed.match(/^returns\s+(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Z][A-Za-z0-9_]*)\s*$/);
-  if (!m) return null;
-  return m[1] !== undefined ? { name: m[2], alias: m[1] } : { name: m[2] };
 }
 
 /**

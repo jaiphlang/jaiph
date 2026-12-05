@@ -8,6 +8,7 @@
  */
 import { spawnSync } from "node:child_process";
 import type { StepDef } from "../../types";
+import type { RecordValue } from "./schema";
 
 /** Mock body definition: shell for script mocks, Jaiph steps for workflow/rule mocks. */
 export type MockBodyDef =
@@ -27,6 +28,13 @@ export type StepResult = {
   output: string;
   error: string;
   returnValue?: string;
+  /**
+   * The checked, canonical record a typed script (`script … returns T`) produced
+   * from its stdout. Set by `applyScriptReturns` on a status-0 result; the
+   * capture site binds it into `scope.records` instead of binding a string, and
+   * an `async` handle carries it through resolution. Absent for untyped calls.
+   */
+  returnRecord?: RecordValue;
   /**
    * The file whose bytes are this result's forced value when `returnValue` is
    * unset — the "output handle" byte source. For a leaf script it is the

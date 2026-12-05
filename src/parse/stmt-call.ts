@@ -4,7 +4,7 @@
 
 import type { Expr } from "../types";
 import type { Token } from "./lexer";
-import { fail, rejectTrailingContent } from "./core";
+import { fail, rejectInlineScriptReturns, rejectTrailingContent } from "./core";
 import { parseCallRef, parseCallRefMultiline } from "./call-args";
 import { parseAttachedBlock } from "./attached-block";
 import { adjacent, isPunct } from "./body-cursor";
@@ -174,6 +174,8 @@ export function parseInlineScriptTail(
   if (trimmed === "") {
     return { step: execStep(body, stepLoc, { stdin, captureName }), next: result.next };
   }
+  // An inline script cannot declare a result type: only a named script can.
+  rejectInlineScriptReturns(c.filePath, trimmed, closingNo, hostCol);
   const recoverMatch = trimmed.match(/^recover([\s(].*)$/s);
   const catchMatch = trimmed.match(/^catch(\s.*)$/s);
   const attached =

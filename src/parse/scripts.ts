@@ -1,10 +1,11 @@
-import type { ScriptDef } from "../types";
+import type { ScriptDef, TypeRef } from "../types";
 import { createTrivia, type Trivia } from "./trivia";
 import type { Token } from "./lexer";
 import { fail } from "./core";
 import { rejectRemovedOnelineBacktick, rejectRemovedScriptFence, rejectTagWithShebang, SCRIPT_FENCE } from "./fence";
 import { BLOCK_OPENER, declHead, isPunct, keyOf, type BodyCursor } from "./body-cursor";
 import { readFencedScript } from "./triple-quote";
+import { parseScriptReturnsClause } from "./returns-clause";
 import { ENV_KEY_RE, isReservedEnvKey } from "../env-reserved";
 
 /** Re-exported for the public parser entry (match-arm inline-script check in validate). */
@@ -158,7 +159,13 @@ export function parseScriptBlock(
   rejectRemovedScriptFence(filePath, rhs, lineNo);
   rejectRemovedOnelineBacktick(filePath, rhs, lineNo);
 
-  const make = (body: string, lang: string | undefined, kind: "fenced" | "oneline"): ScriptDef => {
+  type Returns = { returns?: string; returnsRef?: TypeRef };
+  const make = (
+    body: string,
+    lang: string | undefined,
+    kind: "fenced" | "oneline",
+    ret: Returns,
+  ): ScriptDef => {
     rejectTagWithShebang(filePath, lang, body, lineNo);
     const scriptDef: ScriptDef = {
       name: scriptName,
@@ -166,6 +173,8 @@ export function parseScriptBlock(
       body,
       ...(lang ? { lang } : {}),
       ...(useKeys ? { use: useKeys } : {}),
+      ...(ret.returns !== undefined ? { returns: ret.returns } : {}),
+      ...(ret.returnsRef !== undefined ? { returnsRef: ret.returnsRef } : {}),
       loc: { line: lineNo, col: 1 },
     };
     trivia.setNode(scriptDef, { scriptBodyKind: kind });
@@ -173,27 +182,45 @@ export function parseScriptBlock(
   };
 
   // Case 1: Fenced block — opening ''' (after an optional tag) ends the line.
+  // A `returns` clause goes on the line AFTER the closing ''' (as named prompts
+  // place it after """), never on the closing-fence line itself.
   const opener = first?.kind === "other" ? BLOCK_OPENER.exec(first.text) : null;
   if (opener && first!.text.endsWith(SCRIPT_FENCE)) {
     const lang = opener[1];
     const { body, next, afterClose } = readFencedScript(cursor, at, rhs.slice(lang?.length ?? 0));
     if (afterClose.trim()) {
+      if (/^returns\b/.test(afterClose.trim())) {
+        fail(filePath, "returns goes on the line after the closing ''' fence", lineNo);
+      }
       fail(filePath, `unexpected content after closing fence: '${afterClose.trim()}'`, lineNo);
     }
-    return { scriptDef: make(body, lang, "fenced"), next, exported: isExported };
+    let ret: Returns = {};
+    let consumeEnd = next;
+    const afterLine = cursor.atEnd(next) ? "" : cursor.text(next).trim();
+    if (/^returns\b/.test(afterLine)) {
+      ret = parseScriptReturnsClause(filePath, cursor.lineNo(next), 1, afterLine);
+      consumeEnd = cursor.next(next);
+    }
+    return { scriptDef: make(body, lang, "fenced", ret), next: consumeEnd, exported: isExported };
   }
 
-  // Case 2: One-line single-quote script body
+  // Case 2: One-line single-quote script body, with an optional `returns`
+  // clause on the same line after the closing quote.
   if (first?.kind === "script_oneline") {
     const quote = first.text.indexOf("'");
     const body = first.text.slice(quote + 1, -1);
     const trailing = raw.slice(first.col - 1 + first.text.length).trim();
+    let ret: Returns = {};
     if (trailing) {
-      fail(filePath, `unexpected content after script body: '${trailing}'`, lineNo);
+      if (!/^returns\b/.test(trailing)) {
+        fail(filePath, `unexpected content after script body: '${trailing}'`, lineNo);
+      }
+      const col = cursor.firstCol(at, "returns") || first.col - 1 + first.text.length;
+      ret = parseScriptReturnsClause(filePath, lineNo, col, trailing);
     }
     validateScriptBodyNoInterpolation(body, filePath, lineNo, 1);
     const lang = quote > 0 ? first.text.slice(0, quote) : undefined;
-    return { scriptDef: make(body, lang, "oneline"), next: cursor.next(at), exported: isExported };
+    return { scriptDef: make(body, lang, "oneline", ret), next: cursor.next(at), exported: isExported };
   }
   if (first?.kind === "other" && /^(?:[A-Za-z_][A-Za-z0-9_.-]*)?'$/.test(first.text)) {
     fail(filePath, "unterminated one-line script — missing closing '", lineNo, 1);

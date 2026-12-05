@@ -281,6 +281,35 @@ export function resolvePromptDef(
   return undefined;
 }
 
+/**
+ * Resolve a module-level or imported script ref to its `returns` spec, for deep
+ * field access / record typing at a call site. Covers both declared `script`s
+ * and `import script` aliases. Nested (def-local) scripts are resolved by the
+ * caller from lexical scope. `undefined` when the ref is not a module/imported
+ * script.
+ */
+export function resolveScriptDef(
+  ref: string,
+  ast: jaiphModule,
+  refCtx: RefResolutionContext,
+): { returns?: string; returnsRef?: TypeRef; modulePath: string } | undefined {
+  const parts = ref.split(".");
+  const pick = (mod: jaiphModule | undefined, name: string, modulePath: string) => {
+    const s = mod?.scripts.find((x) => x.name === name);
+    if (s) return { returns: s.returns, returnsRef: s.returnsRef, modulePath };
+    const si = mod?.scriptImports?.find((x) => x.alias === name);
+    if (si) return { returns: si.returns, returnsRef: si.returnsRef, modulePath };
+    return undefined;
+  };
+  if (parts.length === 1) return pick(ast, parts[0]!, ast.filePath);
+  if (parts.length === 2) {
+    const importedFile = refCtx.importsByAlias.get(parts[0]!);
+    if (!importedFile) return undefined;
+    return pick(refCtx.importedAstCache.get(importedFile), parts[1]!, importedFile);
+  }
+  return undefined;
+}
+
 export function extractConstScriptName(rhs: string): string | undefined {
   const trimmed = rhs.trim();
   if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(trimmed)) return trimmed;

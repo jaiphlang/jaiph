@@ -977,7 +977,7 @@
     "line": 1,
     "col": 1,
     "code": "E_PARSE",
-    "message": "unexpected content after closing fence: 'returns \"{ x: string }\"'"
+    "message": "returns goes on the line after the closing ''' fence"
   },
   "script with double-quoted body rejected": {
     "file": "input.jh",

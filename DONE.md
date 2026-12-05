@@ -1379,3 +1379,35 @@ Make a typed prompt capture a real, statically typed record value instead of JSO
 - `e2e/dot_notation.jh` / `.test.jh` extended with a nested field and an enum `if`.
 - `docs/language.md` Value types table gains a `record` row; the `if` / `match` subject rows and the Dot-notation row describe deep access and enum checks. CHANGELOG entry under Unreleased.
 - `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
+
+## Typed records 4/11: script result types `script name = … returns T`
+
+Completed: 2026-12-05
+
+Let a script declare the record type its stdout must parse into, the same way a prompt does with `returns`. Scripts and prompts are the only places text becomes a record; there is no conversion operator (no `as`). The full design is `design/2026-12-05-typed-records.md` ("Script results"). Requires the recursive type grammar plus `checkValue` / canonical JSON in `src/runtime/kernel/schema.ts`, and record values in scope (`Scope.records` plus static types in the validator). If those are not in the tree, stop and report it.
+
+### Required behavior
+
+1. **Syntax.** An optional `returns type_expr` on every named script form:
+   - `script load = 'cat config.json' returns Config` (single-line body: on the same line).
+   - Multi-line bodies (`'''…'''` and fenced): `returns Config` on the line after the closing delimiter, exactly as named prompts place it after `"""`.
+   - `script x use TOKEN = … returns T` (the `use` clause stays before `=`).
+   - `import script "./load.py" as load returns Config` and `… as load use TOKEN returns Config` (`returns` after the optional `use` clause).
+   - Nested script declarations inside a def accept it too.
+   `type_expr` is a type name, `alias.Name`, or an inline type (`returns { ok: boolean }`); the string form `returns "{…}"` is accepted as on prompts.
+   `ScriptDef` (and the script-import AST) gains `returns?`. Grammar productions in `docs/grammar.md` (`script_decl`, `import_script_stmt`) gain `[ returns_type ]`.
+2. **Inline scripts** cannot declare a result type: `'…'(args) returns T` is `E_PARSE` (`name the script to declare its result type: script x = '…' returns T`).
+3. **Runtime.** When the script exits 0, its trimmed stdout must be exactly one JSON value matching `T` — no fenced-block or prose extraction (that stays specific to prompts, because agents wrap JSON in prose and scripts should not). Invalid JSON fails the step with `script "load" returns Config: not valid JSON: <parser message>`; a shape mismatch with `script "load" returns Config: <message from checkValue>` (nested path). Not retried. A non-zero exit fails exactly as today, without parsing. Stderr is unaffected.
+4. **Callers.** `const c = load()`, `alias.load()`, and `return load()` yield a record of type `T` (validator static type and `Scope.records`); field access is checked statically. `async load()` is `Handle<T>`; every existing force site resolves it to the record. In string positions the record widens to canonical JSON. `catch` / `recover` handle a parse failure like any failed step, and the binding carries the message.
+5. **Pipelines.** A typed script's result is a record, not a byte stream: using it as a `stdin` producer or a non-final pipeline stage is `E_VALIDATE` (`script "load" returns Config; it cannot feed a pipeline`). As the final stage (`stdin x -> load()`) it is allowed and yields the record.
+6. **No implicit text conversion.** A string never becomes a record anywhere else in the language. Keep that true: there is no `as`, and record-typed positions reject string-typed values (later tasks add those positions with a hint pointing at `returns`).
+7. **Formatter** emits `returns T` as described in item 1 and lays out long inline record types like type declarations.
+
+### Acceptance
+
+- Parser tests for every form in item 1 (with exact placement rules and errors for a misplaced `returns`), and item 2, with line and column.
+- Validator tests: field access on a typed script result; unknown field rejected; pipeline producer / middle stage rejected and final stage accepted; cross-module `import script … returns lib.Config`.
+- Runtime tests: valid JSON binds and extra keys are dropped; trailing prose after the JSON fails (no extraction); invalid-JSON and nested-mismatch messages; non-zero exit fails without a parse message; `catch` receives the message; `recover` retries and succeeds on the second attempt; `async` + resolve yields the record.
+- An e2e test (new `e2e/tests/NNN_script_returns.sh` with `.jh` / `.test.jh`) where a script prints JSON, a nested field is logged, and a failing case asserts the exit code and message.
+- Round-trip formatter test (`integration/format-roundtrip.test.ts`). `docs/language.md` (scripts section and Value types) and `docs/grammar.md` updated. CHANGELOG entry under Unreleased.
+- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.

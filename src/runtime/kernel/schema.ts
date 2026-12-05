@@ -143,33 +143,50 @@ function typeName(v: unknown): string {
 type CheckResult = { ok: true; value: RecordValue } | { ok: false; message: string };
 
 /**
+ * How a mismatch names the offending location. A prompt's output reads as
+ * `prompt response field "path" …`; a script's output (checked strictly, no
+ * extraction) names the bare JSON path so the caller can prefix it with the
+ * declaration (`script "load" returns Config: changes[2].path expected …`).
+ */
+export type CheckStyle = "prompt" | "script";
+
+/** The "where" phrase for a path under `style` (`field "a.b"` / `root`, or bare `a.b`). */
+function whereAt(style: CheckStyle, path: string): string {
+  if (style === "script") return path || "root";
+  return path ? `field "${path}"` : "root";
+}
+
+/**
  * Check `v` against `type` at JSON path `path` ("" at the root), producing a
  * canonical `RecordValue` on success or one message naming the offending path,
  * the value, and (for enums) the allowed literals. Records and arrays recurse to
  * any depth; the path extends with `.field` and `[i]` (`changes[2].owner.name`).
+ * `style` selects the wording (prompt vs script); the path logic is identical.
  */
-function checkAt(path: string, v: unknown, type: TypeExpr): CheckResult {
+function checkAt(path: string, v: unknown, type: TypeExpr, style: CheckStyle): CheckResult {
+  const lead = style === "script" ? "" : "prompt response ";
+  const where = whereAt(style, path);
   if (type.kind === "scalar") {
     if (typeof v === type.type) return { ok: true, value: v as RecordValue };
-    return { ok: false, message: `prompt response field "${path}" expected ${type.type}, got ${typeName(v)}` };
+    return { ok: false, message: `${lead}${where} expected ${type.type}, got ${typeName(v)}` };
   }
   if (type.kind === "enum") {
     const allowed = type.values.map((x) => `"${x}"`).join(" | ");
     if (typeof v !== "string") {
-      return { ok: false, message: `prompt response field "${path}" expected one of ${allowed}, got ${typeName(v)}` };
+      return { ok: false, message: `${lead}${where} expected one of ${allowed}, got ${typeName(v)}` };
     }
     if (!type.values.includes(v)) {
-      return { ok: false, message: `prompt response field "${path}" must be one of ${allowed}, got "${v}"` };
+      return { ok: false, message: `${lead}${where} must be one of ${allowed}, got "${v}"` };
     }
     return { ok: true, value: v };
   }
   if (type.kind === "array") {
     if (!Array.isArray(v)) {
-      return { ok: false, message: `prompt response field "${path}" expected an array, got ${typeName(v)}` };
+      return { ok: false, message: `${lead}${where} expected an array, got ${typeName(v)}` };
     }
     const out: RecordValue[] = [];
     for (let i = 0; i < v.length; i += 1) {
-      const el = checkAt(`${path}[${i}]`, v[i], type.element);
+      const el = checkAt(`${path}[${i}]`, v[i], type.element, style);
       if (!el.ok) return el;
       out.push(el.value);
     }
@@ -177,8 +194,7 @@ function checkAt(path: string, v: unknown, type: TypeExpr): CheckResult {
   }
   if (type.kind === "record") {
     if (v === null || typeof v !== "object" || Array.isArray(v)) {
-      const what = path ? `field "${path}"` : "root";
-      return { ok: false, message: `prompt response ${what} expected an object, got ${typeName(v)}` };
+      return { ok: false, message: `${lead}${where} expected an object, got ${typeName(v)}` };
     }
     const rec = v as Record<string, unknown>;
     const out: { [key: string]: RecordValue } = {};
@@ -187,9 +203,14 @@ function checkAt(path: string, v: unknown, type: TypeExpr): CheckResult {
       // A key that is absent or `null` means absent; an absent required field is an error.
       if (!(f.name in rec) || rec[f.name] === null) {
         if (f.optional) continue;
-        return { ok: false, message: `prompt response is missing required field "${fp}"` };
+        return {
+          ok: false,
+          message: style === "script"
+            ? `missing required field "${fp}"`
+            : `prompt response is missing required field "${fp}"`,
+        };
       }
-      const fv = checkAt(fp, rec[f.name], f.type);
+      const fv = checkAt(fp, rec[f.name], f.type, style);
       if (!fv.ok) return fv;
       out[f.name] = fv.value;
     }
@@ -197,16 +218,69 @@ function checkAt(path: string, v: unknown, type: TypeExpr): CheckResult {
     return { ok: true, value: out };
   }
   // type_ref: `returns` strings never contain one (rejected at parse); defensive.
-  return { ok: false, message: `prompt response field "${path}" has an unresolved type reference` };
+  return { ok: false, message: `${lead}${where} has an unresolved type reference` };
 }
 
 /**
  * Check a parsed JSON value against a type. On success the returned value is
  * canonical: keys in declared order, absent optionals omitted, unknown keys
  * dropped. A failure is a deterministic post-processing error and is not retried.
+ * `style` selects the error wording (defaults to the prompt form).
  */
-export function checkValue(value: unknown, type: TypeExpr): CheckResult {
-  return checkAt("", value, type);
+export function checkValue(value: unknown, type: TypeExpr, style: CheckStyle = "prompt"): CheckResult {
+  return checkAt("", value, type, style);
+}
+
+/**
+ * Strictly parse and check a typed script's trimmed stdout against `type`: it
+ * must be exactly one JSON value, with no fenced-block or prose extraction —
+ * that stays specific to prompts, because agents wrap JSON in prose and scripts
+ * should not. `label` names the declaration for the error (`script "load"
+ * returns Config`). Invalid JSON or a shape mismatch returns a message with the
+ * nested path; success returns the canonical record value. Not retried.
+ */
+export function parseScriptResult(
+  text: string,
+  type: TypeExpr,
+  label: string,
+): CheckResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.trim());
+  } catch (e) {
+    return { ok: false, message: `${label}: not valid JSON: ${(e as Error).message}` };
+  }
+  const checked = checkValue(parsed, type, "script");
+  if (!checked.ok) return { ok: false, message: `${label}: ${checked.message}` };
+  return checked;
+}
+
+/** `script "name" returns T` prefix for a typed script's runtime error messages. */
+export function scriptReturnsLabel(script: { name: string; returns?: string; returnsRef?: TypeRef }): string {
+  const t = script.returnsRef
+    ? (script.returnsRef.alias ? `${script.returnsRef.alias}.${script.returnsRef.name}` : script.returnsRef.name)
+    : script.returns;
+  return `script "${script.name}" returns ${t}`;
+}
+
+/**
+ * Resolve a typed script's `returns T` and strictly check `text` (its trimmed
+ * stdout) against it, with no extraction. Returns the canonical record on
+ * success, or a message naming the declaration and the JSON path. The runtime
+ * calls this only for a status-0 result and wraps the outcome in a StepResult.
+ */
+export function checkScriptReturns(
+  world: TypeWorld,
+  script: { name: string; returns?: string; returnsRef?: TypeRef },
+  filePath: string,
+  text: string,
+): { ok: true; value: RecordValue } | { ok: false; error: string } {
+  const label = scriptReturnsLabel(script);
+  const schemaRes = resolveReturnsSchema(script.returns, script.returnsRef, filePath, world);
+  if (!schemaRes.ok) return { ok: false, error: `${label}: ${schemaRes.error}` };
+  const recordType: TypeExpr = { kind: "record", fields: schemaRes.fields ?? [] };
+  const parsed = parseScriptResult(text, recordType, label);
+  return parsed.ok ? { ok: true, value: parsed.value } : { ok: false, error: parsed.message };
 }
 
 /** Canonicalise a value that already matches `type` (keys ordered, optionals/unknowns dropped). */
