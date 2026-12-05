@@ -1562,3 +1562,36 @@ Let `for` iterate array values element by element, with each element statically 
 - An e2e test (new `e2e/tests/NNN_for_arrays.sh` with `.jh` / `.test.jh`) iterating `r.changes` from a mocked prompt and logging a field per element.
 - `docs/language.md` (`for` section and the step table row) and `docs/grammar.md` updated. CHANGELOG entry under Unreleased.
 - `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
+
+## Typed records 11/11: document typed records for users and agents
+
+Completed: 2026-12-06
+
+### PO notes
+
+### PO notes
+
+Done by hand in the main session after the engineer loop (10 runs) ended at task 10.
+
+- New explanation page `docs/spec-typed-records.md`, linked once in the Explanation nav after Async Handles. Both samples compile.
+- `docs/jaiph-skill.md`: the skill body is capped at 120 lines, so the typed-records guidance is one paragraph, not an example; the full example lives on the spec page. Fixed two outdated mistakes (parameters "bare names only, no type"; `returns` "must be quoted"). `src/runtime/embedded-assets.ts` regenerated.
+- `docs/why-jaiph.md` mentions named types.
+- `design/2026-12-05-typed-records.md` marked shipped, example fixed (named prompts need `prompt name(…)`; no nested calls in arguments), and an "Implementation notes" section lists the review gaps. Those gaps are queued as follow-up tasks.
+- CHANGELOG: one Docs entry. The Unreleased Summary has 10 bullets (one per feature task); consolidate to 3–5 at release.
+
+Publish user-facing documentation for typed records once the feature tasks have landed. The design is `design/2026-12-05-typed-records.md`; the reference pages (`docs/language.md`, `docs/grammar.md`) were updated by each feature task. Only document behaviour that is in the tree: check each feature (`type`, `prompt … returns T`, `script … returns T`, deep field access, record literals (including call and prompt fields), `const r: T`, `def …: T`, typed params, mock validation, typed channels, `for` over arrays) with a compiling sample before describing it, and leave out anything not implemented.
+
+### Required behavior
+
+1. New explanation page `docs/spec-typed-records.md` (front matter like `docs/spec-async-handles.md`: `title`, `permalink: /spec-typed-records`, `diataxis: explanation`, `redirect_from`). Content: the two-zone model (static inside, checked where text enters: prompts, scripts, entry arguments), why `returns` lives on declarations and there is no conversion operator, canonical JSON when values leave the program, what is deliberately missing (`as` / text-to-record conversion, mutation, `async` literal fields) and why. Summary-first and within the size rules in `integration/docs-structure.test.ts`. Link reference sections instead of restating rules (ADR `design/0003-docs-one-fact-one-owner.md`).
+2. Add it to the Explanation section of the nav in `docs/_layouts/docs.html` (exactly once; `integration/docs-nav-structure-task7.test.ts`).
+3. `docs/jaiph-skill.md`: a short section with one end-to-end example and the rules an agent writing Jaiph needs (`type`, `prompt/script … returns T`, record literals, `const r: T`, `def …: T`, typed params). Run `npm run build` so `src/runtime/kernel/embedded-assets.ts` is regenerated, and commit the regenerated file.
+4. `docs/why-jaiph.md` "Strict structure around AI steps" mentions named types and typed script results in one or two sentences.
+5. Every code sample compiles (`integration/docs-sample-compile.test.ts`).
+6. Set the design doc's **Status** to `shipped` and list anything that changed during implementation.
+
+### Acceptance
+
+- `integration/docs-*.test.ts`, `npm test`, and `npm run lint` pass.
+- `src/runtime/kernel/embedded-assets.ts` matches `docs/jaiph-skill.md` after `npm run build` (no diff).
+- CHANGELOG entry under Unreleased.
