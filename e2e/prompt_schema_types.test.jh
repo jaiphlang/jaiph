@@ -18,3 +18,9 @@ test "array-of-records field interpolates as JSON text" {
   const got = p.changes("t")
   expect_equal got "[{\"path\":\"a.ts\",\"start\":1,\"note\":\"x\"}]"
 }
+
+test "nested record field interpolates as canonical JSON" {
+  mock prompt "{\"meta\":{\"tags\":[\"x\",\"y\"],\"owner\":\"ann\"},\"note\":\"hi\"}"
+  const got = p.meta("t")
+  expect_equal got "{\"owner\":\"ann\",\"tags\":[\"x\",\"y\"]}"
+}

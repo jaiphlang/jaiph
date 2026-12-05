@@ -1,3 +1,13 @@
+# Unreleased
+
+## Summary
+
+- **Richer prompt result shapes:** A typed `prompt … returns "…"` schema can now nest records and arrays to any depth, hold arrays of scalars (`tags: [string]`), and mark fields optional (`note?: string`). Captured results are stored as canonical JSON, so `${r}` prints the same bytes every run.
+
+## All changes
+
+- **Feat — Typed `returns` schemas gain nesting, arrays of any element, and optional fields:** The `returns "{ … }"` grammar is generalised into one recursive type grammar (`src/prompt-schema.ts`): a field type is a scalar, a string enum, a nested record, or an array `[type]` whose element is any type (a scalar, enum, record, or another array), and a field may be optional (`name?: type`, where a key that is absent or `null` counts as absent). Records and arrays nest to any depth; fields are separated by `,` or a newline with an optional trailing separator. One runtime checker (`src/runtime/kernel/schema.ts` `checkValue`) validates the agent's JSON against a type at any depth (error paths read `changes[2].owner.name`), drops unknown keys, and returns a canonical value; `canonicalJson` serialises it compactly with keys in declared order and absent optionals omitted. A typed prompt capture now binds that canonical JSON instead of the agent's raw text, so `${r}` and the legacy `${r}_${field}` exports are byte-stable (`bindTypedCapture`, wired from `src/runtime/kernel/node-workflow-runtime.ts`). New rejections — an unterminated or empty bracket, postfix `[]`, or a type name inside a `returns` string — are `E_PARSE` naming the fix; the legacy flat-schema / enum / one-level-array errors keep their codes and messages. This is step 1 of the typed-records plan (`design/2026-12-05-typed-records.md`). Docs: [Language — `prompt`](docs/language.md). Tests: `src/prompt-schema.test.ts`, `src/runtime/kernel/schema.test.ts`, `src/transpile/validate-prompt-schema.test.ts`, `e2e/tests/24_prompt_schema_types.sh`.
+
 # 0.16.4
 
 ## Summary

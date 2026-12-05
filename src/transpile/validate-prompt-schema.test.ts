@@ -68,17 +68,18 @@ test("validatePromptReturnsSchema: rejects an empty enum option as E_PARSE", () 
   );
 });
 
-test("validatePromptReturnsSchema: rejects a nested array as E_PARSE", () => {
-  assert.throws(
-    () => validatePromptReturnsSchema("{ xs: [[{ a: string }]] }", "test.jh", 1, 1),
-    /E_PARSE.*nested arrays/,
-  );
+test("validatePromptReturnsSchema: accepts a nested array (array of arrays)", () => {
+  validatePromptReturnsSchema("{ xs: [[{ a: string }]] }", "test.jh", 1, 1);
 });
 
-test("validatePromptReturnsSchema: rejects a record inside a record as E_PARSE", () => {
+test("validatePromptReturnsSchema: accepts a record inside a record", () => {
+  validatePromptReturnsSchema("{ xs: [{ a: { b: string } }] }", "test.jh", 1, 1);
+});
+
+test("validatePromptReturnsSchema: rejects a type reference as E_PARSE", () => {
   assert.throws(
-    () => validatePromptReturnsSchema("{ xs: [{ a: { b: string } }] }", "test.jh", 1, 1),
-    /E_PARSE.*record inside a record/,
+    () => validatePromptReturnsSchema("{ review: Review }", "test.jh", 1, 1),
+    /E_PARSE.*type names are not allowed inside a returns string/,
   );
 });
 
@@ -91,7 +92,7 @@ test("validatePromptReturnsSchema: rejects unsupported type", () => {
 
 test("validatePromptReturnsSchema: rejects malformed entry", () => {
   assert.throws(
-    () => validatePromptReturnsSchema("{ just-a-value }", "test.jh", 1, 1),
+    () => validatePromptReturnsSchema("{ badentry }", "test.jh", 1, 1),
     /invalid returns schema entry/,
   );
 });

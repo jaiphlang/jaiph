@@ -1,8 +1,8 @@
 # typed-records — design doc
 
-*Named, strictly typed record types (`type Review = { … }`) that are checked at compile time everywhere inside a Jaiph program, and checked at runtime only where untrusted text enters it: agent output (`prompt … returns T`) and any other text (`expr as T`).*
+*Named, strictly typed record types (`type Review = { … }`). They are checked at compile time everywhere inside a Jaiph program. Records are written in the program as literals (`const r = { … }`) or produced by a declaration that says what it returns (`prompt … returns T`, `script … returns T`). A string is always a string: there is no conversion from text to a record.*
 
-**Status:** proposed. Implementation is queued as tasks 1–8 below.
+**Status:** proposed. Implementation is queued as the "Typed records" tasks.
 **Date (UTC):** 2026-12-05
 
 ## Problem
@@ -17,20 +17,18 @@ The half that is missing makes structured data unsafe as soon as it moves:
 1. **Types die at the def boundary.** A def cannot declare that it returns a `Review`, so `const r = review(diff)` is a plain string and `r.status` is `E_VALIDATE` in the caller.
 2. **Schemas are not reusable.** Every schema is a string literal at one prompt site, with escaped quotes for enum literals.
 3. **Script output is never checked.** Scripts that print JSON are consumed with `jq` glue or string matching. Nothing fails when the shape drifts.
-4. **Shapes are shallow.** One level of array-of-records, no nested records, no optional fields, and `r.a.b` does not parse.
+4. **Records cannot be built in a program.** Passing structured data to a def or a channel means hand-writing JSON inside a string.
+5. **Shapes are shallow.** One level of array-of-records, no nested records, no optional fields, and `r.a.b` does not parse.
 
 ## Model
 
-There are two zones, with a hard border between them:
-
-- **Inside a program, types are static.** Field access, passing a record to a def, returning it, and comparing an enum field to a literal are all checked by the compiler. A program that compiles cannot read a field that does not exist or compare an enum field to a value outside its literals.
-- **At the border, text is converted explicitly and the conversion can fail.** Agent output, script stdout, CLI arguments, and any other string become a record only through one of two forms, and both are ordinary failing steps that `catch` and `recover` handle:
-  - `prompt … returns T` tells the agent the shape (the schema instruction is appended to the prompt, as today) and checks the reply.
-  - `expr as T` only checks.
-
-A string never becomes a record implicitly. A record becomes a string implicitly wherever a string is expected (see [Leaving the program](#leaving-the-program)), because that direction cannot fail.
-
-This is the TypeScript-types-plus-zod split, or Rust structs plus `serde::from_str`.
+- **A string is a string.** No operator, rule, or runtime step turns a string value into a record. `"{\"a\": 1}"` stays text.
+- **Records come from three places only:**
+  1. **Literals** in the program: `const r = { status: "approve", changes: [] }`. The shape is checked at compile time, and no text is converted at runtime. A field may hold a call or a prompt, and its value then has that call's type.
+  2. **Declarations that say what they return**, for work done outside the program: `prompt … returns T` and `script … returns T`. The output is checked when the prompt or script finishes, and a mismatch fails that step like any other failure, so `catch` and `recover` handle it. `returns` sits on the declaration, so every call site gets the type.
+  3. **Typed parameters of the entry def**, filled from outside by `jaiph run`, `serve`, or MCP. The argument is parsed before the first step runs.
+- **Everything else is static.** Field access, passing a record to a def, returning it, sending it on a channel, and comparing an enum field to a literal are all checked by the compiler.
+- **Leaving the program is implicit.** A record widens to canonical JSON wherever a string is expected, because that direction cannot fail.
 
 ```jh
 type Change = { path: string, note?: string }
@@ -39,26 +37,31 @@ type Review = {
   changes: [Change],
 }
 
+prompt review_diff(diff) = "Review this diff: ${diff}" returns Review
+
+script ci_report = '''
+  curl -s "$CI_URL/report.json"
+'''
+returns Review
+
 def review(diff): Review {
-  const r = prompt "Review this diff: ${diff}" returns Review   # border: checked at runtime
-  return r                                                      # checked at compile time
+  const r = review_diff(diff)        # checked when the prompt finishes
+  return r                           # checked at compile time
 }
 
-def from_ci(): Review {
-  const raw = fetch_ci_report()
-  return raw as Review          # border: explicit, can fail
-  # return raw                  # E_VALIDATE: def "from_ci" returns Review, got string; convert with "as Review"
+def skipped(path): Review {
+  return { status: "unsure", changes: [{ path: path, note: "not reviewed" }] }   # literal, compile time
 }
 
 def apply(r: Review) {
-  if r.status == "approve" {    # field and literal both checked at compile time
-    log "approved: ${r.changes}"  # array field widens to canonical JSON
+  if r.status == "approve" {         # field and literal both checked at compile time
+    log "approved: ${r.changes}"     # array field widens to canonical JSON
   }
 }
 
 export def main(diff) {
-  const r = review(diff)
-  apply(r)
+  apply(review(diff))
+  apply(ci_report())
 }
 ```
 
@@ -77,8 +80,6 @@ type_ref   = TYPE_NAME | IDENT "." TYPE_NAME ;      (* local, or imported throug
 TYPE_NAME  = UPPER { ALNUM | "_" } ;
 ```
 
-Rules:
-
 | Aspect | Rule |
 |---|---|
 | Placement | Top level only. A `type` inside a def body is `E_PARSE`. |
@@ -86,38 +87,85 @@ Rules:
 | Names | `TYPE_NAME` must start with an uppercase letter (`E_PARSE` otherwise, message says to capitalise). Type names join the unified per-module namespace, so `type Review` and `def Review` clash (`E_PARSE`). |
 | Multi-line | A record may span lines. Fields are separated by `,` or a newline, and a trailing separator is allowed. |
 | Nesting | Unlimited: records in records, arrays of arrays, arrays of scalars or enums. |
-| Optional fields | `name?: T`. The key may be absent or `null` in input JSON. Both mean absent. |
+| Optional fields | `name?: T`. In JSON input the key may be absent or `null`; both mean absent. In a literal the field may be left out. |
 | Recursion | A type that refers to itself, directly or through other types, is `E_VALIDATE` (`recursive type "X": X -> Y -> X`). |
 | Unknown reference | `E_VALIDATE`, listing the types in scope. |
-| Export / import | `export type` makes a type reachable as `alias.Name` from importing modules. Same rule as `export def`: across `import`, only exported names are reachable. |
-| Equality | Structural. Two types are the same if their shapes are identical: same field names, same optionality, same field types, same enum literal **set**. There is no width subtyping and no enum widening at first. The legacy string schema `returns "{ … }"` is an anonymous type that follows the same rule, so it interoperates with named types. |
+| Export / import | `export type` makes a type reachable as `alias.Name` from importing modules. Same rule as `export def`. |
 
 The string-schema form `returns "{ … }"` keeps working and accepts the full grammar above, apart from type references. It is not deprecated in this work.
+
+## Assignability
+
+Types are structural. A value of type `S` may be used where `T` is expected when `S` is assignable to `T`:
+
+| `S` | assignable to `T` when |
+|---|---|
+| scalar | `T` is the same scalar. |
+| string literal `"x"` (from a literal in source) | `T` is `string`, or an enum that contains `"x"`. |
+| enum | `T` is `string`, or an enum that contains every literal of `S`. |
+| record | `T` is a record; every required field of `T` is present in `S`; `S` has no field that `T` lacks; each present field is assignable. |
+| array `[E]` | `T` is `[F]` and `E` is assignable to `F`. The empty array literal `[]` is assignable to every array type. |
+
+The check is implemented once in the compiler and used by every typed position. The legacy string schema is an anonymous type under the same rule, so it works with named types.
 
 ## Where types are written
 
 | Site | Syntax | Check |
 |---|---|---|
-| Prompt result | `const r = prompt … returns T` (inline and named prompts) | runtime, at the border |
-| Conversion | `const r = expr as T`, `return expr as T` | runtime, at the border |
+| Prompt result | `prompt … returns T` (inline and named prompts) | when the prompt finishes |
+| Script result | `script name = … returns T`, `import script "…" as name returns T` | when the script finishes |
+| Annotated const | `const r: Review = …` | compile time |
 | Def result | `def name(params): T { … }` | compile time |
-| Def parameter | `def name(r: T, other) { … }` | compile time at call sites. Runtime only for an entry def called from the CLI, `serve`, or MCP |
-| Channel payload | `channel name: T -> route, …` | compile time at `send`. The route target's first param must accept `T` |
+| Def parameter | `def name(r: T, other) { … }` | compile time at call sites. At runtime only for the entry def |
+| Channel payload | `channel name: T -> route, …` | compile time at `send` |
 
-`T` is any `type_expr`, so `def tags(): [string]` and `as { ok: boolean }` are legal. Named types are the recommended style.
+`T` is any `type_expr`, so `def tags(): [string]` and `returns { ok: boolean }` are legal. Named types are the recommended style.
 
-### `as T`
+### Record literals
 
-- Allowed as the outermost form of a `const` right-hand side and of a `return` value. Not inside interpolation, call arguments, or `if` subjects, which keeps every point that can fail at statement level, where `catch` and `recover` attach.
-- The operand must be string-typed: a call to an untyped def or a script, an inline script, an identifier bound to a string, or a string literal. `as` on an expression that is already a record is `E_VALIDATE` (`already Review; "as" converts text`).
-- `prompt … as T` is `E_PARSE`. The hint says to use `returns T`, which also tells the agent the shape.
-- Runtime: the operand's text, trimmed, must be **exactly one JSON value**. There is no fenced-block or prose extraction. That lenient extraction stays specific to `prompt … returns`, because agents wrap JSON in prose and scripts should not. A failure fails the step with `as Review: <path> expected number, got string` (same path format as prompt schema errors), and it is not retried.
-- `expr as T catch (e) { … }` and `recover` work, because `as` is part of the step.
+```jh
+const r = {
+  status: "approve",
+  changes: [{ path: "src/a.ts" }, { path: file, note: "${reason}" }],
+}
+const t: Review = { status: verdict.status, changes: [] }
+
+const responses = {
+  agent1: call_prompt(),
+  agent2: prompt "hello" returns { hello: string },
+  report: ci_report(),
+}
+```
+
+| Aspect | Rule |
+|---|---|
+| Positions | A `const` right-hand side and a `return` value accept any literal. A call argument, a `send` payload, and a nested literal inside those accept only **data literals** (no calls or prompts inside), because Jaiph does not nest captures inside calls. Not in `${…}`, `if`, or `match` subjects. |
+| Data field values | A string literal (`${…}` interpolation allowed), a number literal, `true` / `false`, a bare identifier, a dotted field reference (`r.a.b`), a nested record literal, or an array literal `[ v, … ]`. |
+| Producing field values | In a `const` / `return` literal, a field may also be anything a `const` right-hand side accepts: a def or script call, an inline script, an inline or named prompt (with or without `returns`), or a `match` expression. `async` is not allowed in a field. A `prompt … returns T` in a field counts as captured, so the "must capture to a variable" rule is satisfied. |
+| Field types | A producing field has the type of what it produces: a record for a typed def, `script … returns T`, or `prompt … returns T`, and `string` otherwise. Output handles are read in full: a field is a force site, and a record never holds a handle. |
+| Array literals | `[ v, … ]` follows the same rules as a record: anywhere a record literal is allowed, and elements may be producing values in a `const` / `return` literal (`const reviews = [review(a), review(b)]`). Without an expected type, the element type is the common type of the elements: string literals combine into the set of their literals (`["a", "b"]` is `["a" \| "b"]`, assignable to `[string]`), and records must have the same fields. Elements with no common type (`["a", 1]`) are `E_VALIDATE`; there are no union types. `[]` without an expected type is `E_VALIDATE` (`annotate it: const xs: [string] = []`). |
+| Evaluation | Fields are evaluated one at a time, in source order, nested literals depth-first. If a field fails, the remaining fields do not run and the step fails with the failing field's error, prefixed with its path (`responses.agent2: prompt returned invalid JSON`). |
+| `catch` / `recover` | Not allowed on a literal step in the first version (`E_PARSE`: bind the call to its own `const` to handle its failure). Re-running every field on `recover` would repeat side effects of the fields that already succeeded. |
+| Type of a literal | With an expected type (annotated const, typed parameter, typed def return, typed channel), the literal is checked against it: every required field present, no extra fields, each value assignable. Without one, it gets its own anonymous type. Plain string literals stay string-literal types, so an unannotated `const r = { status: "approve" }` can still be passed where `status` is an enum. |
+| Interpolated strings | `"${x}"` has type `string`, so it cannot fill an enum field. Use a bare field reference of that enum type instead (`status: r.status`). |
+| Numbers | A number field accepts a number literal or a number-typed field reference. A string never fills a number field. |
+| Multi-line | Fields separated by `,` or newlines, trailing separator allowed, same as type declarations. |
+| Runtime | The runtime builds the value and stores it in canonical form. Data fields are not validated again: the compiler already proved their types. Producing fields bring values that were already checked where they were produced (typed prompt or script), or plain strings. |
+
+There is still no field assignment, spread, or arithmetic. A literal is a value; to change a field, write a new literal.
+
+### `prompt … returns T` and `script … returns T`
+
+- A prompt's `returns` also appends the schema instruction to the prompt, as today. Agent replies keep their lenient JSON extraction (JSON inside prose or a fenced block).
+- A script's `returns` is strict: when the script exits 0, its trimmed stdout must be exactly one JSON value matching `T`. A non-zero exit fails as today, without parsing.
+- `returns` is allowed on named scripts, `import script`, and nested script declarations. An inline script cannot declare it (`E_PARSE`: name the script).
+- A typed script's result is a record, not a byte stream, so it cannot be a `stdin` producer or a middle stage of a pipeline (`E_VALIDATE`). As the final stage it is allowed.
+- Failures name the declaration and the JSON path: `script "ci_report" returns Review: changes[2].path expected string, got number`. They are not retried.
 
 ### `def name(params): T`
 
 - `:` sits between `)` and `{`. Today that slot is empty in `def_decl`.
-- Every `return` in the def, including returns inside `catch` / `recover` bodies that return from the def, must be statically `T`. A string-typed `return` is `E_VALIDATE`, and the hint names `as T`.
+- Every `return` in the def, including returns inside `catch` / `recover` bodies that return from the def, must be assignable to `T`. A string-typed return is `E_VALIDATE`, and the hint says that text becomes a record only through `prompt` or `script` `returns`.
 - **Definite return.** A step list definitely returns when it contains a top-level `return` or `fail`, or an `if` with an `else` where every branch definitely returns. A typed def whose body does not definitely return is `E_VALIDATE` (`def "x" declares : Review but can finish without returning one`).
 - A call to a typed def yields a record of type `T`. `async typed()` yields `Handle<T>`, and resolving it yields the record.
 - An untyped def is unchanged: its result is a string / output handle, exactly as today.
@@ -125,8 +173,8 @@ The string-schema form `returns "{ … }"` keeps working and accepts the full gr
 ### Typed parameters
 
 - `def apply(r: Review, note)`. An unannotated parameter is `string`, as today.
-- At a call site the argument must statically match. A string argument for a record parameter is `E_VALIDATE`, and the hint suggests converting first with `const r = x as Review`. A record argument for a string parameter is allowed (implicit widening).
-- Entry defs (`jaiph run`, `serve`, `jaiph mcp`) get text arguments. For a typed parameter the runtime parses the argument with `as` semantics before the first step runs. A failure exits non-zero, names the parameter, and runs no step.
+- At a call site the argument must be assignable. A string argument for a record parameter is `E_VALIDATE`. A record argument for a string parameter is allowed (widening).
+- The entry def (`jaiph run`, `serve`, `jaiph mcp`) gets text from outside. For a typed parameter the runtime parses the argument with the strict script rule before the first step runs. A failure exits non-zero, names the parameter, and runs no step.
 
 ## The record value type
 
@@ -134,20 +182,18 @@ The string-schema form `returns "{ … }"` keeps working and accepts the full gr
 
 | Operation | Rule |
 |---|---|
-| Field access | `r.a.b.c`, any depth, every segment checked statically. Allowed wherever `IDENT.IDENT` is allowed today: `${…}`, bare in `return` / call args / `if` / `match` subjects. |
+| Field access | `r.a.b.c`, any depth, every segment checked statically. Allowed wherever `IDENT.IDENT` is allowed today: `${…}`, bare in `return` / call args / `if` / `match` subjects, and as a literal field value. |
 | Reading a scalar or enum field | Its text (`number` uses JSON number text, `boolean` is `true` / `false`). |
 | Reading a record or array field | A record value of that type. In a string context it widens to canonical JSON. |
 | Reading an absent optional field | `""` in a string context, and it compares as `""`. There is no null value. |
-| Optional record or array fields | Usable only in string contexts in the first version (`${r.opt}` widens to canonical JSON or `""`). Reaching through one (`r.opt.x`), binding it (`const o = r.opt`), or passing it to a typed parameter is `E_VALIDATE` (`"opt" is optional; read it as text or make it required`). Narrowing is a follow-up. |
+| Optional record or array fields | Usable only in string contexts in the first version. Reaching through one (`r.opt.x`), binding it, or passing it to a typed parameter is `E_VALIDATE` (`"opt" is optional; read it as text or make it required`). |
 | `if` / `match` on an enum field | The literal on the right of `==` / `!=`, and every `match` arm string, must be one of the enum literals (`E_VALIDATE`, listing them). Regex arms are unchecked. |
 | `if` / `match` on a whole record or array | `E_VALIDATE`. Compare a field. |
 | `const r2 = r` | `r2` keeps type `T`. Today a bare-identifier const desugars to `"${r}"` (a string). For record-typed sources it must not. |
 | Interpolation `${r}` | Canonical JSON (below). |
-| Passing to a def | See [Typed parameters](#typed-parameters). |
 | Returning from an untyped def | Widens to canonical JSON. The caller gets a string. |
-| `for` | Unchanged in this work: `for x in r` on a record is `E_VALIDATE`. Iterating arrays is a follow-up. |
-
-No record literals, no field assignment, no spread, no arithmetic. Records enter a program only through `returns` and `as`. Building records inside Jaiph would turn it into a general-purpose language, and nothing in the current use cases needs it.
+| `for` over an array | `for c in r.changes { … }` binds each element in order, with the element's static type: a record element is a record binding, and a scalar or enum element reads as its text. An empty array runs zero iterations. `for` over a string keeps today's line iteration. `for` over a record, or over an optional array field, is `E_VALIDATE`. |
+| Indexing and length | Not in this work. `r.list[0]` is `E_PARSE`, and `${r.list}` reads as canonical JSON. |
 
 ### Leaving the program
 
@@ -155,9 +201,9 @@ A record widens to **canonical JSON** wherever a string is expected: `${r}`, a s
 
 Canonical JSON means: compact (no whitespace), keys in the order the type declares them, absent optional fields omitted, unknown input keys dropped. Two runs that read the same data print the same bytes, which keeps logs, diffs, and test assertions stable.
 
-**Unknown keys** in input JSON are accepted and dropped, as `validateSchema` does today. A record value contains exactly its declared fields.
+**Unknown keys** in JSON from prompts, scripts, and entry arguments are accepted and dropped, as `validateSchema` does today. In a literal, an extra field is a compile error.
 
-**Numbers** are JSON numbers. There is no separate integer type. An integer field is a follow-up if real programs need it.
+**Numbers** are JSON numbers. There is no separate integer type.
 
 ## Runtime representation
 
@@ -171,29 +217,30 @@ The runtime holds the parsed, validated value. It does not keep JSON text and re
 
 The compiler stores a static type per binding in the validator's scope (`src/transpile/validate-def-scope.ts`). That map replaces the current "typed prompt captures" bookkeeping in `src/transpile/validate-step-ctx.ts`.
 
-## One type grammar, one validator
+## One type grammar, one checker
 
-`src/prompt-schema.ts` becomes the single type grammar and parser (layer-0 leaf, no I/O), used by `type` declarations, `returns "…"` strings, and annotations. `src/runtime/kernel/schema.ts` becomes the single runtime checker. It produces either a `RecordValue` in canonical form or one error message with a JSON path. `describeSchema` describes nested types for the agent.
+`src/prompt-schema.ts` becomes the single type grammar and parser (layer-0 leaf, no I/O), used by `type` declarations, `returns "…"` strings, and annotations. `src/runtime/kernel/schema.ts` becomes the single runtime checker for text from outside. It produces either a `RecordValue` in canonical form or one error message with a JSON path. `describeSchema` describes nested types for the agent. Compile-time assignability lives in one compiler module, used by every typed position.
 
 ## Formatter
 
 `jaiph format` lays out the new syntax and never adds, removes, or infers annotations. A formatter must not change what a program means, and adding `: Review` changes what later edits are allowed to do. Layout rules:
 
 - One `type` per declaration, emitted in source order with the other declarations.
-- A record type that fits on one line within the existing width rule stays on one line. A longer one is emitted one field per line with trailing commas.
-- `def f(a: T, b): R {`, `channel c: T -> r`, `as T` and `returns T` are emitted with single spaces as shown.
+- A record type or record literal that fits on one line within the existing width rule stays on one line. A longer one is emitted one field per line with trailing commas.
+- `def f(a: T, b): R {`, `const r: T = …`, `channel c: T -> r`, and `returns T` are emitted with single spaces as shown. A multi-line script's `returns` goes on the line after the closing delimiter, as for named prompts.
 
 ## Tests and mocks
 
-- A `mock prompt` response consumed by a prompt with `returns T` is validated against `T` at mock-consumption time, with the same error as a live reply. A mock cannot drift from the real shape.
-- A mocked def or script whose real target declares `: T`, or whose result is consumed by `as T`, goes through the same check.
+- A `mock prompt` response consumed by a prompt with `returns T` is validated against `T` when it is consumed, with the same error as a live reply. A mock cannot drift from the real shape.
+- A mocked script whose declaration has `returns T`, and a mocked def whose declaration has `: T`, go through the same check.
 
 ## Rejected alternatives
 
-- **Implicit runtime check at a typed `return`** (no `as`). Rejected because it hides where a program can fail. With `as`, every fallible point is visible in the source, and the rest of the program is checked at compile time.
-- **Unifying `returns` into `as`** (`prompt … as T`). Rejected because `returns` does more than check: it appends the schema instruction to the prompt. Two keywords for two behaviours.
-- **Records kept as JSON text with a compile-time tag.** Rejected as the runtime model. It re-parses on every read and blurs the border, because any string could be passed off as a record by the runtime.
-- **Nominal typing.** Rejected for now. Structural equality lets legacy string schemas, named types, and imported types interoperate without conversion. Revisit if two unrelated types with the same shape cause real confusion.
+- **An `as T` conversion operator.** Rejected: a string is a string. Text from outside the program becomes a record only where the outside work is declared (`prompt` / `script` `returns`) or where the program is entered (typed entry parameters). Records made inside the program are literals, checked at compile time. Every point that can fail at runtime is a prompt, a script, or the entry.
+- **`returns` on calls instead of declarations.** Rejected: a declaration-level type gives every call site the type, and the declaration is the one place that knows what the outside work prints.
+- **Implicit runtime check at a typed `return`.** Rejected because it hides where a program can fail.
+- **Records kept as JSON text with a compile-time tag.** Rejected as the runtime model. It re-parses on every read and blurs the line between text and records.
+- **Nominal typing.** Rejected for now. Structural assignability lets legacy string schemas, named types, imported types, and literals interoperate.
 - **Formatter-inferred annotations.** Rejected. See [Formatter](#formatter).
 
 ## Implementation plan
@@ -201,18 +248,22 @@ The compiler stores a static type per binding in the validator's scope (`src/tra
 Each step is a standalone queue task with its own acceptance criteria. Every step keeps the suite green and ships usable behaviour.
 
 1. Shared type grammar and runtime checker (nested records, `[T]`, `?`, canonical JSON). Legacy string schemas gain nesting.
-2. `type` declarations, `export type`, `returns T` / named-prompt `returns T`, formatter support.
+2. `type` declarations, `export type`, `returns T` on prompts, formatter support.
 3. Record value type: static type map in the validator, `r.a.b` access, enum-literal checks in `if` / `match`, `const r2 = r`, runtime `records` map.
-4. `expr as T`.
-5. `def name(params): T`, definite-return check, typed handles.
-6. Typed parameters, including runtime parsing for entry defs (CLI, `serve`, MCP).
-7. Mock validation against declared types.
-8. Typed channels.
-9. Docs: explanation page, language / grammar reference updates, skill file.
+4. `script … returns T`.
+5. Record literals, `const r: T = …`, and the shared assignability check.
+6. `def name(params): T`, definite-return check, typed handles.
+7. Typed parameters, including runtime parsing for the entry def (CLI, `serve`, MCP).
+8. Mock validation against declared types.
+9. Typed channels.
+10. `for` over arrays.
+11. Docs: explanation page, language / grammar reference updates, skill file.
 
 ## Follow-ups (not queued)
 
-- `for item in r.list` over array values.
+- Indexing (`r.list[0]`) and length.
+- `async` fields in a record literal (`{ a: async f(), b: async g() }`) to fan out concurrently, joined when the literal is built.
+- `catch` on a record literal step.
 - MCP `inputSchema` and `serve` request validation generated from typed entry-def parameters, plus structured MCP output from typed entry-def returns.
 - Optional record fields as typed bindings (needs a narrowing rule).
-- Enum widening (`"a"` is assignable to `"a" | "b"`) if structural exactness proves too strict.
+- An integer type, if real programs need one.

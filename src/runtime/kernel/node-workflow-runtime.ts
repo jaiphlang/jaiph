@@ -29,8 +29,8 @@ import { buildStepDisplayParamPairs } from "./format-params";
 import { resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import type { DefMetadata } from "../../types";
 import { interpolateDefMetadata, resolveModuleMetadata, jsonFieldText } from "../../config";
-import { extractJson, validateSchema, describeSchema } from "./schema";
-import { parseReturnsSchema, type SchemaField } from "../../prompt-schema";
+import { extractJson, checkValue, bindTypedCapture, describeSchema, type RecordValue } from "./schema";
+import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import {
   decodeCallArgLiteral,
   interpolate,
@@ -2050,19 +2050,19 @@ export class NodeWorkflowRuntime {
           output: lastOutput,
         };
       }
-      const schemaErr = validateSchema(extracted.obj, schemaFields);
-      if (schemaErr) {
+      const recordType: TypeExpr = { kind: "record", fields: schemaFields };
+      const checked = checkValue(extracted.obj, recordType);
+      if (!checked.ok) {
         return {
           ok: false,
-          result: { status: 1, output: "", error: schemaErr },
+          result: { status: 1, output: "", error: checked.message },
           output: lastOutput,
         };
       }
+      // The capture binds the record's canonical JSON, not the agent's raw text,
+      // so downstream reads (`${r}`, `${r.field}`) are stable byte-for-byte.
       if (captureName) {
-        scope.vars.set(captureName, extracted.source);
-        for (const field of schemaFields) {
-          scope.vars.set(`${captureName}_${field.name}`, jsonFieldText(extracted.obj[field.name]));
-        }
+        bindTypedCapture(scope.vars, captureName, checked.value as { [key: string]: RecordValue }, schemaFields);
       }
     } else if (captureName) {
       scope.vars.set(captureName, lastFinal);

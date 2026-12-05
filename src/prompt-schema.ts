@@ -1,253 +1,332 @@
 /**
- * Grammar and parser for a `prompt … returns "{ … }"` schema.
+ * The Jaiph type grammar and its parser.
  *
- * Shared, layer-0 leaf (no imports, no I/O): the compile-time validator
- * (`src/transpile/validate-prompt-schema.ts`) parses the schema to turn a
- * malformed schema into a diagnostic, and the runtime
- * (`src/runtime/kernel/schema.ts` + `node-workflow-runtime.ts`) parses the
- * same string to describe the shape in the prompt and to validate the agent's
- * JSON. One parser, so the grammar lives in exactly one place.
+ * Shared, layer-0 leaf (no imports, no I/O). One grammar, one parser, used by:
+ *   - the compile-time validator (`src/transpile/validate-prompt-schema.ts`),
+ *     which turns a malformed `returns "…"` schema into a diagnostic, and
+ *   - the runtime (`src/runtime/kernel/schema.ts` + `node-workflow-runtime.ts`),
+ *     which checks and canonicalises the agent's JSON and describes the shape.
  *
  * Grammar (after the `returns` string's `\"` escapes are decoded):
- *   schema    = "{" [ field ("," field)* ] "}"
- *   field     = NAME ":" type
- *   type      = scalar | enum | array
- *   scalar    = "string" | "number" | "boolean"        (case-insensitive)
- *   enum      = STRING ("|" STRING)*                    (quoted string literals)
- *   array     = "[" "{" [ rec_field ("," rec_field)* ] "}" "]"
- *   rec_field = NAME ":" (scalar | enum)               (one level of nesting)
+ *   type_expr = scalar | enum | record | array | type_ref
+ *   scalar    = "string" | "number" | "boolean"          (case-insensitive)
+ *   enum      = STRING { "|" STRING }                     (quoted string literals)
+ *   record    = "{" [ field { sep field } [ sep ] ] "}"   sep = "," | newline
+ *   field     = IDENT [ "?" ] ":" type_expr
+ *   array     = "[" type_expr "]"
+ *   type_ref  = TYPE_NAME | IDENT "." TYPE_NAME           TYPE_NAME starts uppercase
+ *
+ * `type_ref` nodes are returned unresolved; resolving them is the caller's job.
+ * A `returns "…"` string must be a record at the top level and must not contain
+ * a type reference (see `parseReturnsSchema`).
  */
 
 export type ScalarType = "string" | "number" | "boolean";
 
-/** A field type usable inside an array record: a scalar or a string enum. */
-export type RecordFieldType =
+/** A type expression. Records and arrays nest to any depth. */
+export type TypeExpr =
   | { kind: "scalar"; type: ScalarType }
-  | { kind: "enum"; values: string[] };
+  | { kind: "enum"; values: string[] }
+  | { kind: "record"; fields: TypeField[] }
+  | { kind: "array"; element: TypeExpr }
+  | { kind: "type_ref"; name: string; alias?: string };
 
-export type RecordField = { name: string; type: RecordFieldType };
+export type TypeField = { name: string; optional: boolean; type: TypeExpr };
 
-/** A top-level field type: scalar, string enum, or an array of records. */
-export type FieldType = RecordFieldType | { kind: "array"; fields: RecordField[] };
+/** Back-compat alias: a top-level `returns` field is a record field. */
+export type SchemaField = TypeField;
 
-export type SchemaField = { name: string; type: FieldType };
+type ParseError = { code: "E_PARSE" | "E_SCHEMA"; message: string };
 
-export type ParseResult =
-  | { ok: true; fields: SchemaField[] }
-  // `code` is the Jaiph error code the compiler should surface: legacy flat-schema
-  // failures keep `E_SCHEMA`; the enum / array grammar failures are `E_PARSE`.
-  | { ok: false; code: "E_PARSE" | "E_SCHEMA"; message: string };
+export type TypeExprResult = { ok: true; type: TypeExpr } | ({ ok: false } & ParseError);
+export type ParseResult = { ok: true; fields: TypeField[] } | ({ ok: false } & ParseError);
 
 const SCALARS = new Set<string>(["string", "number", "boolean"]);
 
-/** Strip the outer `{ … }`, mirroring the historical lenient trimming. */
-function stripBraces(raw: string): string {
-  return raw.trim().replace(/^\s*\{\s*/, "").replace(/\s*\}\s*$/, "").trim();
+function isTypeName(s: string): boolean {
+  return /^[A-Z]/.test(s);
 }
 
-/**
- * Split `s` on `sep` only at bracket depth 0 and outside `"…"` string literals,
- * so a comma inside an array record (`[{ a: string, b: number }]`) or a `|`
- * inside a quoted enum value never splits the wrong level.
- */
-function splitTop(s: string, sep: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let inStr = false;
-  let cur = "";
-  for (let i = 0; i < s.length; i += 1) {
-    const c = s[i]!;
-    if (inStr) {
-      cur += c;
-      if (c === '"') inStr = false;
-      continue;
-    }
-    if (c === '"') {
-      inStr = true;
-      cur += c;
-    } else if (c === "[" || c === "{") {
-      depth += 1;
-      cur += c;
-    } else if (c === "]" || c === "}") {
-      depth -= 1;
-      cur += c;
-    } else if (c === sep && depth === 0) {
-      out.push(cur);
-      cur = "";
+// ── Tokeniser ────────────────────────────────────────────────────────────────
+// `,` and newline both become a single `sep` token: in this grammar a comma only
+// ever separates record fields, exactly like a newline, so unifying them keeps
+// the parser's separator handling in one place.
+
+type Token =
+  | { t: "{" } | { t: "}" } | { t: "[" } | { t: "]" }
+  | { t: ":" } | { t: "|" } | { t: "?" } | { t: "." } | { t: "sep" }
+  | { t: "str"; value: string }
+  | { t: "ident"; value: string };
+
+type LexResult = { ok: true; tokens: Token[] } | ({ ok: false } & ParseError);
+
+function lex(src: string): LexResult {
+  const tokens: Token[] = [];
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i]!;
+    if (c === " " || c === "\t" || c === "\r") {
+      i += 1;
+    } else if (c === "\n" || c === ",") {
+      tokens.push({ t: "sep" });
+      i += 1;
+    } else if (c === "{" || c === "}" || c === "[" || c === "]" || c === ":" || c === "|" || c === "?" || c === ".") {
+      tokens.push({ t: c });
+      i += 1;
+    } else if (c === '"') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"') j += 1;
+      if (j >= src.length) {
+        return { ok: false, code: "E_PARSE", message: 'unterminated string literal; close it with a quote like "value"' };
+      }
+      tokens.push({ t: "str", value: src.slice(i + 1, j) });
+      i = j + 1;
+    } else if (/[A-Za-z_]/.test(c)) {
+      let j = i;
+      while (j < src.length && /[A-Za-z0-9_]/.test(src[j]!)) j += 1;
+      tokens.push({ t: "ident", value: src.slice(i, j) });
+      i = j;
     } else {
-      cur += c;
+      return { ok: false, code: "E_PARSE", message: `unexpected character ${JSON.stringify(c)} in type` };
     }
   }
-  out.push(cur);
-  return out;
+  return { ok: true, tokens };
 }
 
-type TypeResult =
-  | { ok: true; type: FieldType }
-  | { ok: false; code: "E_PARSE" | "E_SCHEMA"; message: string };
+function tokenText(t: Token): string {
+  if (t.t === "ident") return t.value;
+  if (t.t === "str") return `"${t.value}"`;
+  if (t.t === "sep") return ",";
+  return t.t;
+}
 
-function parseEnum(rest: string): TypeResult {
-  const values: string[] = [];
-  for (const raw of splitTop(rest, "|")) {
-    const part = raw.trim();
-    if (part.length === 0) {
+// ── Recursive-descent parser ─────────────────────────────────────────────────
+
+type P = { toks: Token[]; i: number };
+
+function peek(p: P): Token | undefined {
+  return p.toks[p.i];
+}
+
+function skipSeps(p: P): void {
+  while (p.toks[p.i]?.t === "sep") p.i += 1;
+}
+
+function parseType(p: P): TypeExprResult {
+  skipSeps(p);
+  const tok = peek(p);
+  if (!tok) return { ok: false, code: "E_PARSE", message: "expected a type but reached the end" };
+  if (tok.t === "{") return parseRecord(p);
+  if (tok.t === "[") return parseArray(p);
+  if (tok.t === "str") return parseEnum(p);
+  if (tok.t === "ident") return parseIdentType(p);
+  return { ok: false, code: "E_PARSE", message: `expected a type, got "${tokenText(tok)}"` };
+}
+
+function parseEnum(p: P): TypeExprResult {
+  const first = p.toks[p.i] as Extract<Token, { t: "str" }>;
+  p.i += 1;
+  const values = [first.value];
+  while (peek(p)?.t === "|") {
+    p.i += 1; // consume |
+    skipSeps(p);
+    const t = peek(p);
+    if (!t || t.t !== "str") {
+      if (!t || t.t === "}" || t.t === "]" || t.t === "sep" || t.t === "|") {
+        return { ok: false, code: "E_PARSE", message: 'enum has an empty option; list one or more quoted values like "a" | "b"' };
+      }
       return {
         ok: false,
         code: "E_PARSE",
-        message: 'enum has an empty option; list one or more quoted values like "a" | "b"',
+        message: `enum values must be quoted string literals (e.g. "a" | "b"); got ${tokenText(t).slice(0, 40)}`,
       };
     }
-    const m = part.match(/^"([^"]*)"$/);
-    if (!m) {
-      return {
-        ok: false,
-        code: "E_PARSE",
-        message: `enum values must be quoted string literals (e.g. "a" | "b"); got ${part.slice(0, 40)}`,
-      };
-    }
-    values.push(m[1]!);
+    values.push(t.value);
+    p.i += 1;
   }
   return { ok: true, type: { kind: "enum", values } };
 }
 
-/** Parse a scalar or enum (the only forms allowed inside an array record). */
-function parseScalarOrEnum(rest: string): TypeResult {
-  const trimmed = rest.trim();
-  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+function parseIdentType(p: P): TypeExprResult {
+  const id = p.toks[p.i] as Extract<Token, { t: "ident" }>;
+  p.i += 1;
+  // A bare identifier followed by `|` is an attempted type-union: say to quote.
+  if (peek(p)?.t === "|") {
     return {
       ok: false,
       code: "E_PARSE",
-      message:
-        "a record inside a record is not allowed; array record fields must be string, number, boolean, or an enum",
+      message: `enum values must be quoted string literals (e.g. "a" | "b"); got ${id.value.slice(0, 40)}`,
     };
   }
-  if (trimmed.startsWith('"') || splitTop(trimmed, "|").length > 1) {
-    return parseEnum(trimmed);
-  }
-  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(trimmed)) {
-    if (trimmed.includes("[") || trimmed.includes("]")) {
-      return {
-        ok: false,
-        code: "E_PARSE",
-        message: "array fields use the form [{ field: type, … }]; postfix [] is not supported",
-      };
+  // `alias.Name` imported type reference.
+  if (peek(p)?.t === ".") {
+    p.i += 1;
+    const nameTok = peek(p);
+    if (!nameTok || nameTok.t !== "ident") {
+      return { ok: false, code: "E_PARSE", message: `expected a type name after "${id.value}."` };
     }
-    return {
-      ok: false,
-      code: "E_SCHEMA",
-      message: `unsupported type in returns schema: "${trimmed}" (only string, number, boolean allowed)`,
-    };
+    p.i += 1;
+    if (!isTypeName(nameTok.value)) {
+      return { ok: false, code: "E_PARSE", message: `type name "${nameTok.value}" must start with an uppercase letter` };
+    }
+    return { ok: true, type: { kind: "type_ref", name: nameTok.value, alias: id.value } };
   }
-  const lower = trimmed.toLowerCase();
-  if (!SCALARS.has(lower)) {
-    return {
-      ok: false,
-      code: "E_SCHEMA",
-      message: `unsupported type in returns schema: "${trimmed}" (only string, number, boolean allowed)`,
-    };
-  }
-  return { ok: true, type: { kind: "scalar", type: lower as ScalarType } };
+  const lower = id.value.toLowerCase();
+  if (SCALARS.has(lower)) return { ok: true, type: { kind: "scalar", type: lower as ScalarType } };
+  if (isTypeName(id.value)) return { ok: true, type: { kind: "type_ref", name: id.value } };
+  return {
+    ok: false,
+    code: "E_SCHEMA",
+    message: `unsupported type in returns schema: "${id.value}" (only string, number, boolean allowed)`,
+  };
 }
 
-function parseArray(rest: string): TypeResult {
-  const inner = rest.slice(1, -1).trim(); // between the outer [ ]
-  if (inner.startsWith("[")) {
-    return {
-      ok: false,
-      code: "E_PARSE",
-      message: "nested arrays are not allowed; use a single record: [{ field: type, … }]",
-    };
+function parseArray(p: P): TypeExprResult {
+  p.i += 1; // consume [
+  skipSeps(p);
+  if (peek(p)?.t === "]") {
+    return { ok: false, code: "E_PARSE", message: "an array needs an element type, e.g. [string] or [{ field: type }]" };
   }
-  if (!inner.startsWith("{") || !inner.endsWith("}")) {
-    return {
-      ok: false,
-      code: "E_PARSE",
-      message: "an array field must contain a single record: [{ field: type, … }]",
-    };
+  const el = parseType(p);
+  if (!el.ok) return el;
+  skipSeps(p);
+  const close = peek(p);
+  if (!close) return { ok: false, code: "E_PARSE", message: "unterminated '['; close the array with ']'" };
+  if (close.t !== "]") {
+    return { ok: false, code: "E_PARSE", message: `expected ']' to close the array, got "${tokenText(close)}"` };
   }
-  const recInner = inner.slice(1, -1).trim();
-  const fields: RecordField[] = [];
-  if (recInner.length > 0) {
-    for (const partRaw of splitTop(recInner, ",")) {
-      const part = partRaw.trim();
-      const m = part.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*:(.*)$/s);
-      if (!m) {
-        return {
-          ok: false,
-          code: "E_PARSE",
-          message: `invalid array record field: expected "fieldName: type" (got ${part.slice(0, 40)}...)`,
-        };
-      }
-      const res = parseScalarOrEnum(m[2]!);
-      if (!res.ok) return res;
-      fields.push({ name: m[1]!, type: res.type as RecordFieldType });
-    }
-  }
-  return { ok: true, type: { kind: "array", fields } };
+  p.i += 1; // consume ]
+  return { ok: true, type: { kind: "array", element: el.type } };
 }
 
-function parseType(rest: string): TypeResult {
-  const trimmed = rest.trim();
-  if (trimmed.startsWith("[")) {
-    if (!trimmed.endsWith("]")) {
+function parseRecord(p: P): TypeExprResult {
+  p.i += 1; // consume {
+  const fields: TypeField[] = [];
+  skipSeps(p);
+  for (;;) {
+    const tok = peek(p);
+    if (!tok) return { ok: false, code: "E_PARSE", message: "unterminated '{'; close the record with '}'" };
+    if (tok.t === "}") {
+      p.i += 1;
+      break;
+    }
+    if (tok.t !== "ident") {
       return {
         ok: false,
-        code: "E_PARSE",
-        message: "an array field must contain a single record: [{ field: type, … }]",
+        code: "E_SCHEMA",
+        message: `invalid returns schema entry: expected "fieldName: type" (got ${tokenText(tok).slice(0, 40)}...)`,
       };
     }
-    return parseArray(trimmed);
+    const name = tok.value;
+    p.i += 1;
+    let optional = false;
+    if (peek(p)?.t === "?") {
+      p.i += 1;
+      optional = true;
+    }
+    if (peek(p)?.t !== ":") {
+      return {
+        ok: false,
+        code: "E_SCHEMA",
+        message: `invalid returns schema entry: expected "fieldName: type" (got ${name.slice(0, 40)}...)`,
+      };
+    }
+    p.i += 1; // consume :
+    const typeRes = parseType(p);
+    if (!typeRes.ok) return typeRes;
+    fields.push({ name, optional, type: typeRes.type });
+    const after = peek(p);
+    if (!after) return { ok: false, code: "E_PARSE", message: "unterminated '{'; close the record with '}'" };
+    if (after.t === "}") {
+      p.i += 1;
+      break;
+    }
+    if (after.t === "sep") {
+      skipSeps(p);
+      continue;
+    }
+    if (after.t === "[") {
+      return { ok: false, code: "E_PARSE", message: "postfix [] is not supported; write an array as [type], e.g. [string]" };
+    }
+    return { ok: false, code: "E_PARSE", message: `expected ',' or '}' after field "${name}", got "${tokenText(after)}"` };
   }
-  if (trimmed.startsWith("{")) {
-    return {
-      ok: false,
-      code: "E_PARSE",
-      message: "a bare record is not a field type; wrap it in an array: [{ field: type, … }]",
-    };
+  return { ok: true, type: { kind: "record", fields } };
+}
+
+function endOfTokens(p: P): ParseError | null {
+  skipSeps(p);
+  if (p.i < p.toks.length) {
+    return { code: "E_PARSE", message: `unexpected "${tokenText(p.toks[p.i]!)}" after the type` };
   }
-  return parseScalarOrEnum(trimmed);
+  return null;
+}
+
+/** Parse any `type_expr`. `type_ref` nodes are returned unresolved. */
+export function parseTypeExpr(raw: string): TypeExprResult {
+  const lexed = lex(raw);
+  if (!lexed.ok) return lexed;
+  const p: P = { toks: lexed.tokens, i: 0 };
+  const res = parseType(p);
+  if (!res.ok) return res;
+  const trailing = endOfTokens(p);
+  if (trailing) return { ok: false, ...trailing };
+  return res;
+}
+
+function hasTypeRef(t: TypeExpr): boolean {
+  if (t.kind === "type_ref") return true;
+  if (t.kind === "array") return hasTypeRef(t.element);
+  if (t.kind === "record") return t.fields.some((f) => hasTypeRef(f.type));
+  return false;
 }
 
 /**
- * Parse a `returns` schema string. On failure, `code` tells the compiler which
+ * Parse a `returns` schema string. It must be a record at the top level and may
+ * not contain a type reference. On failure, `code` tells the compiler which
  * Jaiph error code to raise and `message` says what to change.
  */
 export function parseReturnsSchema(raw: string): ParseResult {
   if (raw.trim().length === 0) {
     return { ok: false, code: "E_SCHEMA", message: "returns schema cannot be empty" };
   }
-  const inner = stripBraces(raw);
-  if (inner.length === 0) return { ok: true, fields: [] };
-  const fields: SchemaField[] = [];
-  for (const partRaw of splitTop(inner, ",")) {
-    const part = partRaw.trim();
-    const m = part.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*:(.*)$/s);
-    if (!m || m[2]!.trim().length === 0) {
-      return {
-        ok: false,
-        code: "E_SCHEMA",
-        message: `invalid returns schema entry: expected "fieldName: type" (got ${part.slice(0, 40)}...)`,
-      };
-    }
-    const res = parseType(m[2]!);
-    if (!res.ok) return res;
-    fields.push({ name: m[1]!, type: res.type });
+  const parsed = parseTypeExpr(raw);
+  if (!parsed.ok) return parsed;
+  if (parsed.type.kind !== "record") {
+    return { ok: false, code: "E_PARSE", message: "a returns schema must be a record like { field: type, … }" };
   }
-  return { ok: true, fields };
+  if (hasTypeRef(parsed.type)) {
+    return {
+      ok: false,
+      code: "E_PARSE",
+      message: "type names are not allowed inside a returns string; declare the type and write returns Name",
+    };
+  }
+  return { ok: true, fields: parsed.type.fields };
 }
 
 /**
- * Field names of a schema, best-effort and never throwing. Used while building
- * lexical scopes to type `${capture.field}` access; a malformed schema is
- * reported separately by `parseReturnsSchema` through the validator.
+ * Top-level field names of a schema, best-effort and never throwing. Used while
+ * building lexical scopes to type `${capture.field}` access; a malformed schema
+ * is reported separately by `parseReturnsSchema` through the validator.
  */
 export function schemaFieldNames(raw: string): string[] {
-  const inner = stripBraces(raw);
-  if (inner.length === 0) return [];
+  const parsed = parseReturnsSchema(raw);
+  if (parsed.ok) return parsed.fields.map((f) => f.name);
+  const lexed = lex(raw);
+  if (!lexed.ok) return [];
+  const toks = lexed.tokens;
   const names: string[] = [];
-  for (const partRaw of splitTop(inner, ",")) {
-    const m = partRaw.trim().match(/^([A-Za-z_][A-Za-z0-9_]*)\s*:/);
-    if (m) names.push(m[1]!);
+  let depth = 0;
+  for (let i = 0; i < toks.length; i += 1) {
+    const t = toks[i]!;
+    if (t.t === "{" || t.t === "[") {
+      depth += 1;
+    } else if (t.t === "}" || t.t === "]") {
+      depth -= 1;
+    } else if (depth === 1 && t.t === "ident") {
+      const nx = toks[i + 1];
+      if (nx?.t === ":" || (nx?.t === "?" && toks[i + 2]?.t === ":")) names.push(t.value);
+    }
   }
   return names;
 }

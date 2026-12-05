@@ -1,13 +1,27 @@
 import { describe, it } from "node:test";
 import * as assert from "node:assert/strict";
-import { extractJson, validateSchema, describeSchema } from "./schema";
-import { parseReturnsSchema, type SchemaField } from "../../prompt-schema";
+import { extractJson, checkValue, canonicalJson, describeSchema } from "./schema";
+import { parseReturnsSchema, type TypeExpr } from "../../prompt-schema";
 
-/** Parse a schema string to fields (fails the test if the schema is malformed). */
-function fields(raw: string): SchemaField[] {
+/** Parse a schema string to a record type (fails the test if it is malformed). */
+function recordType(raw: string): TypeExpr {
   const parsed = parseReturnsSchema(raw);
   assert.ok(parsed.ok, `schema should parse: ${raw}`);
-  return parsed.fields;
+  return { kind: "record", fields: parsed.fields };
+}
+
+/** The error message of a failing check (fails the test if the check succeeds). */
+function checkErr(obj: unknown, raw: string): string {
+  const r = checkValue(obj, recordType(raw));
+  assert.ok(!r.ok, `expected check to fail for ${raw}`);
+  return r.message;
+}
+
+/** The canonical value of a passing check (fails the test if the check fails). */
+function checkOk(obj: unknown, raw: string): unknown {
+  const r = checkValue(obj, recordType(raw));
+  assert.ok(r.ok, `expected check to pass: ${r.ok ? "" : r.message}`);
+  return r.value;
 }
 
 describe("extractJson", () => {
@@ -31,8 +45,6 @@ describe("extractJson", () => {
   });
 
   it("prefers the answer over a small object in prose on the same line", () => {
-    // A model wrote its explanation and the answer on one line; the prose
-    // contained `{ }`, which parses as an empty object and used to win.
     const raw = 'Checked the punct list `( ) { }` and it is fine. {"verdict":"accepted","tags":"dev-ready"}';
     const result = extractJson(raw);
     assert.ok(result);
@@ -54,7 +66,6 @@ describe("extractJson", () => {
   });
 
   it("returns null for non-JSON text", () => {
-    // Suppress stderr for this test
     const origWrite = process.stderr.write;
     process.stderr.write = (() => true) as typeof process.stderr.write;
     const result = extractJson("not json at all");
@@ -63,66 +74,62 @@ describe("extractJson", () => {
   });
 });
 
-describe("validateSchema — scalars", () => {
-  it("returns null when all fields present and correct type", () => {
-    const obj = { name: "test", count: 42 };
-    assert.equal(validateSchema(obj, fields("{ name: string, count: number }")), null);
+describe("checkValue — scalars (unchanged messages)", () => {
+  it("returns the value when all fields present and correct", () => {
+    assert.deepEqual(checkOk({ name: "test", count: 42 }, "{ name: string, count: number }"), { name: "test", count: 42 });
   });
 
   it("names a missing required field", () => {
-    assert.equal(
-      validateSchema({}, fields("{ role: string }")),
-      "prompt response missing required field: role",
-    );
+    assert.match(checkErr({}, "{ role: string }"), /missing required field "role"/);
   });
 
   it("names field, expected type, and actual type on mismatch", () => {
     assert.equal(
-      validateSchema({ role: 42 }, fields("{ role: string }")),
+      checkErr({ role: 42 }, "{ role: string }"),
       'prompt response field "role" expected string, got number',
     );
   });
 });
 
-describe("validateSchema — enums", () => {
+describe("checkValue — enums (unchanged messages)", () => {
   const schema = '{ status: "approve" | "reject" | "unsure" }';
 
   it("accepts each listed literal", () => {
     for (const v of ["approve", "reject", "unsure"]) {
-      assert.equal(validateSchema({ status: v }, fields(schema)), null);
+      assert.deepEqual(checkOk({ status: v }, schema), { status: v });
     }
   });
 
   it("rejects an unlisted value naming field, value, and literals", () => {
     assert.equal(
-      validateSchema({ status: "aprove" }, fields(schema)),
+      checkErr({ status: "aprove" }, schema),
       'prompt response field "status" must be one of "approve" | "reject" | "unsure", got "aprove"',
     );
   });
 
   it("rejects a non-string value", () => {
     assert.equal(
-      validateSchema({ status: 1 }, fields(schema)),
+      checkErr({ status: 1 }, schema),
       'prompt response field "status" expected one of "approve" | "reject" | "unsure", got number',
     );
   });
 });
 
-describe("validateSchema — arrays of records", () => {
+describe("checkValue — one-level arrays (unchanged messages)", () => {
   const schema = "{ key_changes: [{ path: string, start: number, end: number, note: string }] }";
 
   it("accepts a matching array", () => {
     const obj = { key_changes: [{ path: "a.ts", start: 1, end: 9, note: "x" }] };
-    assert.equal(validateSchema(obj, fields(schema)), null);
+    assert.deepEqual(checkOk(obj, schema), obj);
   });
 
   it("accepts an empty array", () => {
-    assert.equal(validateSchema({ key_changes: [] }, fields(schema)), null);
+    assert.deepEqual(checkOk({ key_changes: [] }, schema), { key_changes: [] });
   });
 
   it("rejects a non-array", () => {
     assert.equal(
-      validateSchema({ key_changes: "oops" }, fields(schema)),
+      checkErr({ key_changes: "oops" }, schema),
       'prompt response field "key_changes" expected an array, got string',
     );
   });
@@ -136,36 +143,105 @@ describe("validateSchema — arrays of records", () => {
       ],
     };
     assert.equal(
-      validateSchema(obj, fields(schema)),
-      'prompt response field "key_changes[2].start" is missing',
+      checkErr(obj, schema),
+      'prompt response is missing required field "key_changes[2].start"',
     );
   });
 
   it("rejects a field of the wrong type, naming the path", () => {
     const obj = { key_changes: [{ path: "a.ts", start: 1, end: 9, note: "x" }, { path: "b.ts", start: "nope", end: 9, note: "y" }] };
     assert.equal(
-      validateSchema(obj, fields(schema)),
+      checkErr(obj, schema),
       'prompt response field "key_changes[1].start" expected number, got string',
     );
   });
 
   it("validates an enum inside an array record", () => {
-    const schemaWithEnum = '{ rows: [{ verdict: "ok" | "bad" }] }';
     assert.equal(
-      validateSchema({ rows: [{ verdict: "maybe" }] }, fields(schemaWithEnum)),
+      checkErr({ rows: [{ verdict: "maybe" }] }, '{ rows: [{ verdict: "ok" | "bad" }] }'),
       'prompt response field "rows[0].verdict" must be one of "ok" | "bad", got "maybe"',
     );
   });
 });
 
+describe("checkValue — nesting, optionals, unknowns, canonical order", () => {
+  it("names a depth-3 path in an error message", () => {
+    const schema = "{ changes: [{ owner: { name: string } }] }";
+    const obj = {
+      changes: [
+        { owner: { name: "a" } },
+        { owner: { name: "b" } },
+        { owner: { name: 7 } },
+      ],
+    };
+    assert.equal(
+      checkErr(obj, schema),
+      'prompt response field "changes[2].owner.name" expected string, got number',
+    );
+  });
+
+  it("treats an optional field as absent when the key is missing", () => {
+    assert.deepEqual(checkOk({ a: "x" }, "{ a: string, note?: string }"), { a: "x" });
+  });
+
+  it("treats an optional field as absent when the value is null", () => {
+    assert.deepEqual(checkOk({ a: "x", note: null }, "{ a: string, note?: string }"), { a: "x" });
+  });
+
+  it("rejects a required field that is absent", () => {
+    assert.match(checkErr({}, "{ a: string }"), /missing required field "a"/);
+  });
+
+  it("rejects a required field that is null", () => {
+    assert.match(checkErr({ a: null }, "{ a: string }"), /missing required field "a"/);
+  });
+
+  it("drops unknown keys from the returned value", () => {
+    const value = checkOk({ a: "x", extra: 1, nested: { keep: 2 } }, "{ a: string }");
+    assert.deepEqual(value, { a: "x" });
+  });
+
+  it("drops unknown keys inside nested records", () => {
+    const value = checkOk({ meta: { owner: "ann", extra: "drop" } }, "{ meta: { owner: string } }");
+    assert.deepEqual(value, { meta: { owner: "ann" } });
+  });
+
+  it("returns keys in declared order regardless of input order", () => {
+    const value = checkOk({ c: 3, a: 1, b: 2 }, "{ a: number, b: number, c: number }");
+    assert.deepEqual(Object.keys(value as object), ["a", "b", "c"]);
+  });
+});
+
+describe("canonicalJson", () => {
+  it("emits compact JSON in declared order for a fixed input", () => {
+    const schema = "{ meta: { owner: string, tags: [string] }, count: number, note?: string }";
+    // Keys out of order, an absent optional, and an unknown key.
+    const obj = { count: 2, meta: { tags: ["x", "y"], owner: "ann", junk: true }, surprise: 9 };
+    assert.equal(
+      canonicalJson(obj, recordType(schema)),
+      '{"meta":{"owner":"ann","tags":["x","y"]},"count":2}',
+    );
+  });
+});
+
 describe("describeSchema", () => {
-  it("describes scalars, enums, and arrays in plain words", () => {
+  it("describes scalars, enums, and arrays of records in plain words", () => {
     const schema = '{ name: string, status: "approve" | "reject", rows: [{ path: string, kind: "add" | "del" }] }';
-    const text = describeSchema(fields(schema));
+    const parsed = parseReturnsSchema(schema);
+    assert.ok(parsed.ok);
+    const text = describeSchema(parsed.fields);
     assert.match(text, /Respond with exactly one line of valid JSON/);
     assert.match(text, /- name: string/);
     assert.match(text, /- status: one of "approve", "reject"/);
     assert.match(text, /- rows: an array of objects, each with \{ path: string, kind: one of "add", "del" \}/);
   });
-});
 
+  it("describes nested records, arrays of scalars, and optional fields", () => {
+    const schema = "{ meta: { owner: string, tags: [string] }, note?: string }";
+    const parsed = parseReturnsSchema(schema);
+    assert.ok(parsed.ok);
+    const text = describeSchema(parsed.fields);
+    assert.match(text, /- meta: an object with \{ owner: string, tags: an array of string \}/);
+    assert.match(text, /- note \(optional\): string/);
+  });
+});
