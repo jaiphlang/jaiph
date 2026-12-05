@@ -227,6 +227,55 @@ export function constRecordType(
   return res.leaf.kind === "record" || res.leaf.kind === "array" ? res.leaf : undefined;
 }
 
+/**
+ * Resolve a `for … in <source>` source to how the loop iterates it. A bare
+ * identifier that is not record-typed is a string line source (today's
+ * behaviour); a record / array binding or a dotted field reference resolves its
+ * static type. An array yields its element type (bound per iteration); a record
+ * source, an optional array, or a non-array field is rejected.
+ */
+export type ForSource =
+  | { kind: "string" }
+  | { kind: "array"; element: TypeExpr }
+  | { kind: "error"; message: string };
+
+export function resolveForSource(
+  source: string,
+  recordTypes: Map<string, TypeExpr>,
+  knownVars: Set<string>,
+): ForSource {
+  const { base, segments } = splitPath(source);
+  const root = recordTypes.get(base);
+  if (!root) {
+    if (segments.length > 0) {
+      return {
+        kind: "error",
+        message: `"${base}" is not a typed prompt capture; dot notation requires a prompt with "returns" schema`,
+      };
+    }
+    if (!knownVars.has(base)) {
+      return { kind: "error", message: `for ... in <name>: "${base}" is not a known variable in this scope` };
+    }
+    return { kind: "string" };
+  }
+  if (segments.length === 0) {
+    if (root.kind === "array") return { kind: "array", element: root.element };
+    return { kind: "error", message: `"${base}" is a record; iterate one of its array fields` };
+  }
+  const res = walkFieldPath(root, segments, base);
+  if (!res.ok) return { kind: "error", message: res.message };
+  if (res.leaf.kind === "array") {
+    if (res.leafOptional) {
+      return { kind: "error", message: `"${res.leafName}" is optional; make it required to iterate it` };
+    }
+    return { kind: "array", element: res.leaf.element };
+  }
+  if (res.leaf.kind === "record") {
+    return { kind: "error", message: `"${res.leafName}" is a record; iterate one of its array fields` };
+  }
+  return { kind: "error", message: `"${res.leafName}" is not an array; iterate an array field` };
+}
+
 /** The record path of a const RHS that is exactly one whole-string interpolation `"${path}"`. */
 const WHOLE_INTERP_RE = /^"\$\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\}"$/;
 export function wholeInterpolationPath(raw: string): string | undefined {

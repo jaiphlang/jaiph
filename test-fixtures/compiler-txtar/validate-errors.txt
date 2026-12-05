@@ -1099,3 +1099,52 @@ type Review = { a: string }
 export def Review() {
   log "x"
 }
+
+=== for over a whole record is rejected
+# @expect error E_VALIDATE "is a record; iterate one of its array fields" @4:3
+--- input.jh
+type Review = { status: string }
+export def main() {
+  const r = prompt "x" returns Review
+  for c in r {
+    log "${c}"
+  }
+}
+
+=== for over an optional array field is rejected
+# @expect error E_VALIDATE "is optional; make it required to iterate it" @5:3
+--- input.jh
+type Change = { path: string }
+type Review = { changes?: [Change] }
+export def main() {
+  const r = prompt "x" returns Review
+  for c in r.changes {
+    log "iterating"
+  }
+}
+
+=== field access on a record element rejects an unknown field
+# @expect error E_VALIDATE "field "nope" is not defined"
+--- input.jh
+type Change = { path: string }
+export def main(changes: [Change]) {
+  for c in changes {
+    log "${c.nope}"
+  }
+}
+
+=== enum element literal check in if rejects an unknown literal
+# @expect error E_VALIDATE "allows "approve" | "reject"; got "maybe""
+--- input.jh
+type Verdicts = ["approve" | "reject"]
+def mk(): Verdicts {
+  return ["approve"]
+}
+export def main() {
+  const vs = mk()
+  for v in vs {
+    if v == "maybe" {
+      log "x"
+    }
+  }
+}

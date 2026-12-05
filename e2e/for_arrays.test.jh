@@ -1,0 +1,8 @@
+#!/usr/bin/env jaiph
+import "for_arrays.jh" as fa
+
+test "for iterates a prompt's array field element by element" {
+  mock prompt "{\"status\":\"approve\",\"changes\":[{\"path\":\"a.ts\",\"note\":\"first\"},{\"path\":\"b.ts\",\"note\":\"second\"}]}"
+  const got = fa.summarize()
+  expect_equal got "approve"
+}

@@ -365,7 +365,13 @@ export type StepDef =
       loc: SourceLoc;
     }
   | {
-      /** `for line in paths { ... }` — iterate lines of a string variable (newline-delimited). */
+      /**
+       * `for x in <source> { ... }`. When `source` is statically an array (`[T]`)
+       * the loop binds each element in order; otherwise it iterates the lines of a
+       * string variable (newline-delimited). `sourceVar` is a bare identifier or a
+       * dotted field reference (`r.a.b`). Array-vs-string is decided by the runtime
+       * from the bound value (the validator rejects non-iterable sources).
+       */
       type: "for_lines";
       iterVar: string;
       sourceVar: string;

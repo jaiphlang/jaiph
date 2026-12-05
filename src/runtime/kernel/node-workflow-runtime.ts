@@ -26,7 +26,7 @@ import {
 } from "./prompt";
 import { CHAIN_KEY_ENV } from "./emit";
 import { buildStepDisplayParamPairs } from "./format-params";
-import { resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
+import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import type { DefMetadata } from "../../types";
 import { interpolateDefMetadata, resolveModuleMetadata } from "../../config";
 import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, bindRecordConst, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, type RecordValue, type TypeWorld } from "./schema";
@@ -1430,20 +1430,55 @@ export class NodeWorkflowRuntime {
         continue;
       }
       if (step.type === "for_lines") {
-        // `for` does not force an async handle (unlike `if` / `match`, which
-        // resolve their subject): an unresolved handle var iterates as one
-        // opaque token line. The token is the handle id, read from the
-        // out-of-band `handles` map when `vars` has not been forced yet.
-        const raw =
-          scope.vars.get(step.sourceVar) ??
-          scope.handles?.get(step.sourceVar) ??
-          scope.env?.[step.sourceVar] ??
-          "";
-        for (const line of linesOfDelimitedString(raw)) {
+        const dotIdx = step.sourceVar.indexOf(".");
+        const base = dotIdx === -1 ? step.sourceVar : step.sourceVar.slice(0, dotIdx);
+        const segments = dotIdx === -1 ? [] : step.sourceVar.slice(dotIdx + 1).split(".");
+        // An array source is a dotted field reference, a record / array binding,
+        // or a typed `Handle<[T]>`. A bare untyped handle is NOT an array source:
+        // it keeps the opaque-token line behaviour, so `for` still never forces one.
+        const handleId = segments.length === 0 ? scope.handles?.get(base) : undefined;
+        const arraySource =
+          segments.length > 0 ||
+          scope.records?.has(base) === true ||
+          (handleId !== undefined &&
+            asyncHandleYieldsRecord(this.graph, this.typeWorld(), scope.filePath, scope.locals, this.handles.refOf(handleId)));
+        // Build each iteration's binder: an array element (record / array → a
+        // record binding for deep access and nested `for`; scalar / enum → its
+        // text) or, for a string source, one newline-delimited line.
+        let binders: Array<(s: Scope) => void>;
+        if (arraySource) {
+          if (scope.handles?.has(base)) {
+            // Force a typed `Handle<[T]>` (`for c in h` / `for c in h.changes`) so
+            // its array can be read; a non-handle record source is bound already.
+            const hr = await this.resolveHandleVar(scope, base);
+            if (hr.status !== 0) return this.mergeStepResult(accOut, accErr, hr);
+          }
+          const value = scope.records ? readRecordValue(scope.records, base, segments) : undefined;
+          const elements = Array.isArray(value) ? value : [];
+          binders = elements.map((element) => (s: Scope): void => {
+            if (element !== null && typeof element === "object") {
+              (s.records ??= new Map()).set(step.iterVar, element);
+              s.vars.delete(step.iterVar);
+            } else {
+              s.records?.delete(step.iterVar);
+              s.vars.set(step.iterVar, canonicalText(element));
+            }
+          });
+        } else {
+          const raw =
+            scope.vars.get(step.sourceVar) ??
+            scope.handles?.get(step.sourceVar) ??
+            scope.env?.[step.sourceVar] ??
+            "";
+          binders = linesOfDelimitedString(raw).map((line) => (s: Scope): void => {
+            s.vars.set(step.iterVar, line);
+          });
+        }
+        for (const bindIter of binders) {
           // Each iteration is its own block scope: the iterator and any nested
           // decl in the body are visible only inside the body, not after the loop.
           const iterScope = blockChildScope(scope);
-          iterScope.vars.set(step.iterVar, line);
+          bindIter(iterScope);
           const bodyResult = await this.executeSteps(iterScope, step.body, io);
           if (bodyResult.status !== 0 || this.stepReturned(bodyResult)) {
             return this.mergeStepResult(accOut, accErr, bodyResult);

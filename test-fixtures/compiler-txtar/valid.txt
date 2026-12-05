@@ -1458,3 +1458,82 @@ export def main() {
   const r = prompt "Review it" returns Review
   log "${r.status}: ${r.summary}"
 }
+
+=== for over a record's array field with element field access
+# @expect ok
+--- input.jh
+type Change = { path: string, note: string }
+type Review = { status: string, changes: [Change] }
+
+export def main() {
+  const r = prompt "Review it" returns Review
+  for c in r.changes {
+    log "${c.path}: ${c.note}"
+  }
+}
+
+=== for over an array-literal const
+# @expect ok
+--- input.jh
+export def main() {
+  const xs = ["a", "b", "c"]
+  for v in xs {
+    log "${v}"
+  }
+}
+
+=== for over a typed array parameter
+# @expect ok
+--- input.jh
+type Change = { path: string, note: string }
+
+export def main(changes: [Change]) {
+  for c in changes {
+    log "${c.path}"
+  }
+}
+
+=== for over a typed def's array result
+# @expect ok
+--- input.jh
+type Change = { path: string, note: string }
+
+def changes(): [Change] {
+  return [{ path: "a", note: "x" }]
+}
+
+export def main() {
+  const cs = changes()
+  for c in cs {
+    log "${c.note}"
+  }
+}
+
+=== for over an array-of-enum element checks an if literal
+# @expect ok
+--- input.jh
+type Verdicts = ["approve" | "reject"]
+
+def mk(): Verdicts {
+  return ["approve", "reject"]
+}
+
+export def main() {
+  const vs = mk()
+  for v in vs {
+    if v == "approve" {
+      log "yes"
+    }
+  }
+}
+
+=== nested for over an array of arrays
+# @expect ok
+--- input.jh
+export def main(rows: [[string]]) {
+  for row in rows {
+    for cell in row {
+      log "${cell}"
+    }
+  }
+}

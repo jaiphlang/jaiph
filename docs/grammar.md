@@ -321,10 +321,10 @@ For subject rules, alternation, arm delimiters, arm bodies, and the expression f
 ### `for`
 
 ```ebnf
-for_lines_stmt = "for" IDENT "in" IDENT "{" { def_step } "}" ;
+for_lines_stmt = "for" IDENT "in" IDENT { "." IDENT } "{" { def_step } "}" ;
 ```
 
-For source-variable rules, line splitting, and iterator scope, see [Language — `for`](language.md#for-iterate-lines-of-a-string).
+The source is a bare identifier or a dotted field reference (`r.a.b`). Indexing is not a grammar form: a `[` after the source (`r.list[0]`) is `E_PARSE` (`indexing is not supported; iterate with for`). For whether the source iterates as an array (`[T]`) or a string, element typing, line splitting, and iterator scope, see [Language — `for`](language.md#for-iterate-lines-of-a-string).
 
 ## Inline scripts
 
@@ -366,7 +366,7 @@ Validator entry points (`src/transpile/validate.ts` for the outer layer; `src/tr
 8. Shell redirection (`>`, `>>`, `|`, `&`) on a call is rejected — trailing operators are `E_PARSE`; operators in unquoted call-argument text are `E_VALIDATE`.
 9. Type crossings produce specific `E_VALIDATE` messages (see [Types](#types)).
 10. Nested calls appear bare in argument position (`foo(bar())`); there is no `run` keyword.
-11. `for iter in source` — `source` must name an in-scope variable.
+11. `for iter in source` — `source` is an in-scope string variable (iterates lines) or a statically-array value (`[T]`; iterates elements). A whole record, an optional array field, a non-array field, or an unknown name is `E_VALIDATE`; `source[index]` is `E_PARSE`.
 
 ## Build artifacts
 

@@ -11,6 +11,7 @@ import type { StepDef } from "../types";
 import {
   checkSubjectLeaf,
   makeImportedKindLookup,
+  resolveForSource,
   resolveScriptDef,
   resolveSubjectLeaf,
   validateChannelRef,
@@ -317,13 +318,12 @@ function validateIfStep(s: StepDef, ctx: ValidatorCtx): void {
 
 function validateForLinesStep(s: StepDef, ctx: ValidatorCtx): void {
   if (s.type !== "for_lines") return;
-  if (!ctx.knownVars.has(s.sourceVar)) {
-    ctx.diag.error(
-      ctx.ast.filePath,
-      s.loc.line,
-      s.loc.col,
-      "E_VALIDATE",
-      `for ... in <name>: "${s.sourceVar}" is not a known variable in this scope`,
-    );
+  // A string source iterates lines (today's behaviour); an array source binds
+  // each element. A record source, an optional array, a non-array field, or an
+  // unknown name is rejected. The element type seeds the body scope in
+  // `validate-def-scope.ts`, which reuses the same `resolveForSource`.
+  const src = resolveForSource(s.sourceVar, ctx.recordTypes, ctx.knownVars);
+  if (src.kind === "error") {
+    ctx.diag.error(ctx.ast.filePath, s.loc.line, s.loc.col, "E_VALIDATE", src.message);
   }
 }

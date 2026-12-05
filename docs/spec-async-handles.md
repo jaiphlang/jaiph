@@ -40,7 +40,7 @@ The runtime scans for `${name}` substrings in the places where a handle's conten
 
 There is no `await` keyword, and there is no way to copy a handle without reading it. To keep work overlapping, read the handle late. Hold it in the original binding, and avoid `${…}`, bare-identifier arguments to a call, and `if` or `match` subjects until you need the value. When a resolving read reaches a handle whose underlying call failed with a non-zero exit, the read itself fails. The error then propagates exactly like a failed synchronous call, and the reading step does not continue with an empty value. As a side effect of the failed resolve, the runtime empties the handle's binding in that scope.
 
-`for_lines` is the one exception. It reads the loop source as a plain variable value and does not force a handle. If the name is still an unresolved handle, the loop reads the handle's opaque token and iterates over the wrong text. Resolve the value first with `const text = "${h}"`, then iterate over `text`.
+`for` over a **string** source is the one exception. It reads the loop source as a plain variable value and does not force a handle. If the name is still an unresolved untyped handle, the loop reads the handle's opaque token and iterates over the wrong text. Resolve the value first with `const text = "${h}"`, then iterate over `text`. A **typed** `Handle<[T]>` source (`async` on a typed def or `returns`-typed script) does not have this caveat: `for` resolves it first and iterates the array — see [Language — `for`](language.md#for-iterate-lines-of-a-string).
 
 ## Implicit join
 

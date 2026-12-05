@@ -19,31 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Typed records 10/11: `for` over arrays #dev-ready
-
-Let `for` iterate array values element by element, with each element statically typed. The full design is `design/2026-12-05-typed-records.md` ("The record value type", rows `for` over an array and Indexing and length). Requires record values with static types (`Scope.records`), array types `[T]`, and record / array literals. If those are not in the tree, stop and report it.
-
-### Current behavior
-
-`for <iter> in <source> { … }` (`for_lines` step, `docs/language.md`) iterates the lines of a string variable. An unresolved async handle as the source is read as its opaque token (documented caveat in `docs/spec-async-handles.md`).
-
-### Required behavior
-
-1. **Array sources.** When the source is statically an array (`[T]`) — a record field (`r.changes`), a const bound to an array literal or a typed result, or a typed parameter — the loop binds each element in order. The source may be a bare identifier or a dotted field reference (deep access allowed).
-2. **Element binding.** The loop variable has the element's static type: a record element is a record binding (field access checked statically inside the body); a scalar or enum element reads as its text, and an enum element keeps its enum type for `if` / `match` literal checks. Array-of-array elements are array bindings that can be iterated by a nested `for`.
-3. **Edges.** An empty array runs zero iterations. `for` over a record (not an array) is `E_VALIDATE` (`"r" is a record; iterate one of its array fields`). `for` over an optional array field is `E_VALIDATE` (`"opt" is optional; make it required to iterate it`). A string source keeps today's line iteration exactly.
-4. **Handles.** If the source is `Handle<[T]>` (async typed def or script), the loop resolves it first and iterates the array. Do not reproduce the string-handle caveat for typed handles.
-5. **Indexing stays out.** `r.list[0]` is `E_PARSE` (`indexing is not supported; iterate with for`).
-6. **Runtime.** Iterate the stored value in `Scope.records`; no JSON parsing. The loop variable is bound in the per-iteration scope the existing `for` uses (`records` for record / array elements, `vars` for scalar text).
-
-### Acceptance
-
-- Validator tests: array field, array literal const, typed param and typed def result as sources; field access on a record element checked (unknown field rejected); enum element literal check in `if`; record source and optional array rejected; indexing rejected with line and column.
-- Runtime tests: order preserved; empty array; nested `for` over `[[string]]`; typed async handle source resolved; string source line iteration unchanged (existing tests green).
-- An e2e test (new `e2e/tests/NNN_for_arrays.sh` with `.jh` / `.test.jh`) iterating `r.changes` from a mocked prompt and logging a field per element.
-- `docs/language.md` (`for` section and the step table row) and `docs/grammar.md` updated. CHANGELOG entry under Unreleased.
-- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
-
 ## Typed records 11/11: document typed records for users and agents #dev-ready
 
 Publish user-facing documentation for typed records once the feature tasks have landed. The design is `design/2026-12-05-typed-records.md`; the reference pages (`docs/language.md`, `docs/grammar.md`) were updated by each feature task. Only document behaviour that is in the tree: check each feature (`type`, `prompt … returns T`, `script … returns T`, deep field access, record literals (including call and prompt fields), `const r: T`, `def …: T`, typed params, mock validation, typed channels, `for` over arrays) with a compiling sample before describing it, and leave out anything not implemented.

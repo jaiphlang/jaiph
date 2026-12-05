@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
 import { loadModuleGraph, type ModuleGraph } from "../../transpiler";
-import type { ScriptDef, Def, DefRef, PromptDef, jaiphModule } from "../../types";
+import type { ScriptDef, Def, DefRef, PromptDef, LocalDecl, jaiphModule } from "../../types";
+import type { TypeExpr } from "../../prompt-schema";
+import { expandType, type TypeWorld } from "../../type-world";
 
 export type RuntimeGraph = ModuleGraph;
 
@@ -110,4 +112,38 @@ export function resolveScriptRef(graph: RuntimeGraph, fromFile: string, ref: str
   if (!importedNode) return null;
   const script = importedNode.ast.scripts.find((s) => s.name === name) ?? null;
   return script ? { filePath: importedNode.filePath, script } : null;
+}
+
+function returnTypeIsRecord(rt: TypeExpr | undefined, filePath: string, world: TypeWorld): boolean {
+  if (rt === undefined) return false;
+  const ex = expandType(rt, filePath, world);
+  return ex.ok && (ex.type.kind === "record" || ex.type.kind === "array");
+}
+
+/**
+ * True when the async call behind a handle's `ref` is declared to return a
+ * record or array (a typed `def … : T` / `script … returns T`). `for` over such
+ * a handle resolves it and iterates the array; an untyped handle keeps its
+ * opaque token. Pure — it inspects the ref's declaration, never forces anything.
+ * A nested def-local declaration wins over a module / imported one, as in dispatch.
+ */
+export function asyncHandleYieldsRecord(
+  graph: RuntimeGraph,
+  world: TypeWorld,
+  fromFile: string,
+  locals: Map<string, LocalDecl> | undefined,
+  ref: string | undefined,
+): boolean {
+  if (ref === undefined) return false;
+  const local = locals?.get(ref);
+  if (local) {
+    if (local.kind === "def") return returnTypeIsRecord(local.def.returnType, fromFile, world);
+    if (local.kind === "script") return local.script.returns !== undefined || local.script.returnsRef !== undefined;
+    return false;
+  }
+  const def = resolveDefRef(graph, fromFile, { value: ref, loc: { line: 1, col: 1 } });
+  if (def) return returnTypeIsRecord(def.def.returnType, def.filePath, world);
+  const sc = resolveScriptRef(graph, fromFile, ref);
+  if (sc) return sc.script.returns !== undefined || sc.script.returnsRef !== undefined;
+  return false;
 }

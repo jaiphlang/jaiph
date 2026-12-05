@@ -139,25 +139,48 @@ function diagnoseIf(c: BlockCtx): never {
   fail(c.filePath, INVALID_IF, c.innerNo, toks[0]!.col);
 }
 
+const FOR_SYNTAX = "invalid for syntax; expected: for <identifier> in <identifier> { ... }";
+
 export function tryParseFor(c: BlockCtx): BlockResult | null {
-  const [forTok, iter, inTok, source, open, ...rest] = c.tokens;
-  const forLoc = { line: c.innerNo, col: forTok!.col };
-  const ok =
-    forTok!.kind === "ident" &&
+  const toks = c.tokens;
+  const forTok = toks[0]!;
+  const iter = toks[1];
+  const inTok = toks[2];
+  const base = toks[3];
+  const forLoc = { line: c.innerNo, col: forTok.col };
+  const headOk =
+    forTok.kind === "ident" &&
     iter?.kind === "ident" &&
     inTok?.kind === "ident" &&
     inTok.text === "in" &&
-    source?.kind === "ident" &&
-    isPunct(open, "{") &&
-    rest.length === 0;
-  if (!ok) {
-    if (forTok!.kind === "ident" && /^\s/.test(afterKeyword(c))) {
-      fail(c.filePath, "invalid for syntax; expected: for <identifier> in <identifier> { ... }", c.innerNo, forLoc.col);
+    base?.kind === "ident";
+  if (!headOk) {
+    if (forTok.kind === "ident" && /^\s/.test(afterKeyword(c))) {
+      fail(c.filePath, FOR_SYNTAX, c.innerNo, forLoc.col);
     }
     return null;
   }
+  // The source is a bare identifier or a dotted field reference (`r.a.b`, any
+  // depth). Segments must be adjacent (no spaces), matching dotted access elsewhere.
+  let source = base.text;
+  let i = 4;
+  while (isPunct(toks[i], ".") && adjacent(toks[i - 1]!, toks[i]!)) {
+    const field = toks[i + 1];
+    if (field?.kind !== "ident" || !adjacent(toks[i]!, field)) {
+      fail(c.filePath, FOR_SYNTAX, c.innerNo, forLoc.col);
+    }
+    source += `.${field.text}`;
+    i += 2;
+  }
+  // Indexing stays out of the language: `for x in r.list[0]` is a parse error.
+  if (isPunct(toks[i], "[")) {
+    fail(c.filePath, "indexing is not supported; iterate with for", c.innerNo, toks[i]!.col);
+  }
+  if (!isPunct(toks[i], "{") || toks[i + 1] !== undefined) {
+    fail(c.filePath, FOR_SYNTAX, c.innerNo, forLoc.col);
+  }
   const { steps: body, next } = c.parse.body(c, c.cursor.next(c.at), c.innerNo, c.opts);
-  return { step: { type: "for_lines", iterVar: iter.text, sourceVar: source.text, body, loc: forLoc }, next };
+  return { step: { type: "for_lines", iterVar: iter.text, sourceVar: source, body, loc: forLoc }, next };
 }
 
 export function tryParseElseError(c: BlockCtx): BlockResult | null {
