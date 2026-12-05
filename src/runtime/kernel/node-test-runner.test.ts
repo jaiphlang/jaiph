@@ -4,10 +4,49 @@ import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runTestFile } from "./node-test-runner";
-import { loadModuleGraph } from "../../transpiler";
+import { loadModuleGraph, buildScriptsFromGraph } from "../../transpiler";
 import type { SourceLoc } from "../../types";
 
 const loc: SourceLoc = { line: 1, col: 1 };
+
+/**
+ * Write `files` into `dir`, parse `entry` as a `*.test.jh` module, and run its
+ * test blocks through the real runner, capturing stdout. Returns the exit code
+ * and the captured output so a test can assert both pass/fail and the message.
+ * This drives mocks through the same path as `jaiph test`, so source lines flow
+ * into typed-mock failure messages.
+ */
+async function runJhTest(
+  dir: string,
+  files: Record<string, string>,
+  entry: string,
+): Promise<{ code: number; out: string }> {
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(join(dir, name), content);
+  }
+  const graph = loadModuleGraph(join(dir, entry), dir);
+  const ast = graph.modules.get(graph.entryFile)!.ast;
+  const outDir = mkdtempSync(join(tmpdir(), "jaiph-jh-build-"));
+  const chunks: string[] = [];
+  const orig = process.stdout.write.bind(process.stdout);
+  process.stdout.write = ((s: string | Uint8Array): boolean => {
+    chunks.push(typeof s === "string" ? s : Buffer.from(s).toString());
+    return true;
+  }) as typeof process.stdout.write;
+  try {
+    const { scriptsDir } = buildScriptsFromGraph(graph, outDir);
+    const code = await runTestFile(graph, dir, scriptsDir, ast.tests ?? []);
+    return { code, out: chunks.join("") };
+  } finally {
+    process.stdout.write = orig;
+    rmSync(outDir, { recursive: true, force: true });
+  }
+}
+
+/** 1-based line of the first source line containing `needle` (for `at line N` assertions). */
+function lineOf(content: string, needle: string): number {
+  return content.split("\n").findIndex((l) => l.includes(needle)) + 1;
+}
 
 test("multiple test blocks with test_run_def share a single graph build", async () => {
   const dir = mkdtempSync(join(tmpdir(), "jaiph-cache-test-"));
@@ -177,6 +216,189 @@ test "no implicit response" {
       0,
       "test should fail because `response` was never captured — there is no implicit alias",
     );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// === typed-records 8/11: mock validation against declared types ===
+
+// A module whose public defs exercise a typed prompt, a typed script, a typed
+// def, and an untyped prompt. Mocks target each and are checked against the real
+// declared shape at consumption.
+const TYPED_MOCK_MODULE = `type Config = { name: string, count: number }
+
+prompt verdict(task) = "Review \${task}" returns "{ status: \\"approve\\" | \\"reject\\", score: number }"
+
+script load = '''
+printf '%s' '{"name":"api","count":2}'
+'''
+returns Config
+
+def summary(task): Config {
+  const r = prompt verdict(task)
+  return { name: r.status, count: r.score }
+}
+
+export def run_verdict(task) {
+  const r = prompt verdict(task)
+  return "\${r.status}:\${r.score}"
+}
+
+export def run_load() {
+  const c = load()
+  return "\${c.name}:\${c.count}"
+}
+
+export def run_summary(task) {
+  const c = summary(task)
+  return "\${c.name}:\${c.count}"
+}
+
+export def untyped(task) {
+  const r = prompt "Say \${task}"
+  return "\${r}"
+}
+`;
+
+/**
+ * Replace `__MOCK_LINE__` in the test source with the 1-based line of the first
+ * `mock ` step, so an `expect_contain` can assert the exact `at line N` wording.
+ * The substitution is on the assertion line only, which never shifts the mock
+ * line, so computing it from the pre-substituted source is correct.
+ */
+function withMockLine(content: string): string {
+  const line = lineOf(content, "  mock ");
+  return content.replace(/__MOCK_LINE__/g, String(line));
+}
+
+test("typed prompt mock: a valid response passes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jaiph-mock-typed-ok-"));
+  try {
+    const t = `import "m.jh" as m
+test "valid" {
+  mock prompt "{\\"status\\":\\"approve\\",\\"score\\":5}"
+  const got = m.run_verdict("x")
+  expect_equal got "approve:5"
+}
+`;
+    const { code } = await runJhTest(dir, { "m.jh": TYPED_MOCK_MODULE, "m.test.jh": t }, "m.test.jh");
+    assert.equal(code, 0, "a valid typed prompt mock passes");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("typed prompt mock: a missing required field fails with the field path and mock line", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jaiph-mock-typed-miss-"));
+  try {
+    const t = withMockLine(`import "m.jh" as m
+test "missing field" {
+  mock prompt "{\\"status\\":\\"approve\\"}"
+  const got = m.run_verdict("x") allow_failure
+  expect_equal got "mock prompt at line __MOCK_LINE__: prompt response is missing required field \\"score\\""
+}
+`);
+    const { code } = await runJhTest(dir, { "m.jh": TYPED_MOCK_MODULE, "m.test.jh": t }, "m.test.jh");
+    assert.equal(code, 0, "failure names the field path and the exact mock line");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("typed prompt mock: a pattern-arm response is validated", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jaiph-mock-typed-arm-"));
+  try {
+    const t = withMockLine(`import "m.jh" as m
+test "arm" {
+  mock prompt {
+    _ => "{\\"status\\":\\"approve\\"}"
+  }
+  const got = m.run_verdict("x") allow_failure
+  expect_equal got "mock prompt at line __MOCK_LINE__: prompt response is missing required field \\"score\\""
+}
+`);
+    const { code } = await runJhTest(dir, { "m.jh": TYPED_MOCK_MODULE, "m.test.jh": t }, "m.test.jh");
+    assert.equal(code, 0, "an arm response is checked against the prompt's returns type, with the block's line");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("untyped prompt mock is unchanged (no validation)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jaiph-mock-untyped-"));
+  try {
+    const t = `import "m.jh" as m
+test "untyped" {
+  mock prompt "not json at all"
+  const got = m.untyped("hi")
+  expect_equal got "not json at all"
+}
+`;
+    const { code } = await runJhTest(dir, { "m.jh": TYPED_MOCK_MODULE, "m.test.jh": t }, "m.test.jh");
+    assert.equal(code, 0, "an untyped prompt mock passes any string through");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("typed script mock: a wrong shape fails with the target and mock line, a right shape passes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jaiph-mock-script-"));
+  try {
+    const bad = withMockLine(`import "m.jh" as m
+test "bad script mock" {
+  mock script m.load() {
+    printf '%s' '{"name":"api"}'
+  }
+  const got = m.run_load() allow_failure
+  expect_equal got "mock script \\"load\\" returns Config at line __MOCK_LINE__: missing required field \\"count\\""
+}
+`);
+    const badRun = await runJhTest(dir, { "m.jh": TYPED_MOCK_MODULE, "m.test.jh": bad }, "m.test.jh");
+    assert.equal(badRun.code, 0, "script-mock failure names the target and the exact mock line");
+
+    const good = `import "m.jh" as m
+test "good script mock" {
+  mock script m.load() {
+    printf '%s' '{"name":"api","count":7}'
+  }
+  const got = m.run_load()
+  expect_equal got "api:7"
+}
+`;
+    const goodRun = await runJhTest(dir, { "m.jh": TYPED_MOCK_MODULE, "m.test.jh": good }, "m.test.jh");
+    assert.equal(goodRun.code, 0, "a matching script-mock shape passes");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("typed def mock: a wrong shape fails with the target and mock line, a right shape passes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jaiph-mock-def-"));
+  try {
+    const bad = withMockLine(`import "m.jh" as m
+test "bad def mock" {
+  mock def m.summary(task) {
+    return { name: "x" }
+  }
+  const got = m.run_summary("t") allow_failure
+  expect_equal got "mock def \\"summary\\" at line __MOCK_LINE__: missing required field \\"count\\""
+}
+`);
+    const badRun = await runJhTest(dir, { "m.jh": TYPED_MOCK_MODULE, "m.test.jh": bad }, "m.test.jh");
+    assert.equal(badRun.code, 0, "def-mock failure names the target and the exact mock line");
+
+    const good = `import "m.jh" as m
+test "good def mock" {
+  mock def m.summary(task) {
+    return { name: "x", count: 3 }
+  }
+  const got = m.run_summary("t")
+  expect_equal got "x:3"
+}
+`;
+    const goodRun = await runJhTest(dir, { "m.jh": TYPED_MOCK_MODULE, "m.test.jh": good }, "m.test.jh");
+    assert.equal(goodRun.code, 0, "a matching def-mock shape passes");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

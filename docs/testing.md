@@ -13,9 +13,7 @@ This guide shows how to write a `*.test.jh` file with mocked prompts and stubbed
 
 `jaiph test` runs on the host in-process. It does not run the credential pre-flight, and it does not run hooks.
 
-Mock every `prompt` step, and stub imported defs or scripts when you need to. If you leave a prompt unmocked, or a queued list of `mock prompt "…"` responses runs out, the runtime falls through to a real, live `prompt` call against the configured agent backend, the same way `jaiph run` would. One difference is that `jaiph test` turns off prompt retries by default by setting `JAIPH_PROMPT_RETRY=0`, so a prompt that falls through and errors fails right away instead of retrying on the production schedule. Set `JAIPH_PROMPT_RETRY` yourself when you want to test the retry behavior.
-
-A pattern-based `mock prompt { … }` block does not fall through. An unmatched prompt fails the test unless a `_` default arm catches it.
+Mock every `prompt` step, and stub imported defs or scripts when you need to. If you leave a prompt unmocked, or a queued list of `mock prompt "…"` responses runs out, the runtime falls through to a real, live `prompt` call against the configured agent backend, the same way `jaiph run` would. One difference is that `jaiph test` turns off prompt retries by default by setting `JAIPH_PROMPT_RETRY=0`, so a prompt that falls through and errors fails right away instead of retrying on the production schedule. Set `JAIPH_PROMPT_RETRY` yourself when you want to test the retry behavior. A pattern-based `mock prompt { … }` block does not fall through: an unmatched prompt fails the test unless a `_` default arm catches it.
 
 ## Prerequisites
 
@@ -97,12 +95,13 @@ mock def w.greet(name) {
 
 An empty `()` ignores any arguments passed at the call site.
 
+A mock cannot drift from the real shape. When the mocked target declares a [type](language.md#type-declarations), the value the mock produces is checked against that type the moment it is consumed. The check uses the same checker a live reply, script, or return would use. A typed target is a `prompt … returns T`, a `script … returns T`, or a `def name(…): T`. A prompt mock is checked through the same JSON extraction a live reply uses. A typed script mock follows the [strict script rule](language.md#script), so its trimmed stdout must be exactly one JSON value. A typed def mock has the value its body returns checked against the return type. A mismatch fails that test with the live message plus the mock's source line, for example `mock prompt at line 7: prompt response is missing required field "score"`. An untyped target is unchanged, and any string passes through.
+
 ## 4. Run the def and capture output
 
 ```jh
 const response = w.main()
-const response = w.main("my input")            # with one argument
-const response = w.main("first", "second")     # comma-separated arguments
+const response = w.main("first", "second")     # 0+ comma-separated arguments
 const response = w.main() allow_failure        # accept non-zero exit
 ```
 

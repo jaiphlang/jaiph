@@ -5,16 +5,21 @@ import { consumeNextMockResponse, dispatchMockArms } from "./mock";
 describe("consumeNextMockResponse", () => {
   it("returns responses in order, then null when exhausted", () => {
     const json = JSON.stringify(["first", "second", "third"]);
-    assert.equal(consumeNextMockResponse(json), "first");
-    assert.equal(consumeNextMockResponse(json), "second");
-    assert.equal(consumeNextMockResponse(json), "third");
+    assert.deepEqual(consumeNextMockResponse(json), { response: "first" });
+    assert.deepEqual(consumeNextMockResponse(json), { response: "second" });
+    assert.deepEqual(consumeNextMockResponse(json), { response: "third" });
     assert.equal(consumeNextMockResponse(json), null);
   });
 
   it("re-seeds when JSON changes", () => {
     consumeNextMockResponse(JSON.stringify(["a"]));
     const result = consumeNextMockResponse(JSON.stringify(["b", "c"]));
-    assert.equal(result, "b");
+    assert.deepEqual(result, { response: "b" });
+  });
+
+  it("carries the source line from the line-tagged form", () => {
+    const json = JSON.stringify([{ response: "r", line: 7 }]);
+    assert.deepEqual(consumeNextMockResponse(json), { response: "r", line: 7 });
   });
 
   it("returns null on invalid JSON", () => {

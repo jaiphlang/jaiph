@@ -90,13 +90,16 @@ export default [
     // `returnRecord` propagation in the `return` handler, `recordForWholeInterp` /
     // `widenUntypedReturn`, and the record-carrying merge/async-join paths; the
     // compile-time return/definite-return checks live in validate-def-scope.ts,
-    // not here. Further splitting into step-executor siblings is the biggest
-    // queued decomposition — deferred as explicit follow-up. Maxima pinned to the
-    // measured values; lower them on split.
+    // not here. Typed-mock validation (typed-records 8/11) added the move from
+    // 1913 to 1916: the prompt step's `lastMockLine` capture + returns-check
+    // prefix and the two mock-dispatch call sites; the checkers and dispatch
+    // wrappers live in runtime-mock.ts, not here. Further splitting into
+    // step-executor siblings is the biggest queued decomposition — deferred as
+    // explicit follow-up. Maxima pinned to the measured values; lower them on split.
     files: ["src/runtime/kernel/node-workflow-runtime.ts"],
     rules: {
       "import/max-dependencies": ["error", { max: 28, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 1913, skipBlankLines: true, skipComments: true }],
+      "max-lines": ["error", { max: 1916, skipBlankLines: true, skipComments: true }],
     },
   },
   {

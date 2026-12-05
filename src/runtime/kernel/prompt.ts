@@ -127,7 +127,7 @@ export async function executePrompt(
    * ignore it — the leader forwards OS signals to their process group.
    */
   signal?: AbortSignal,
-): Promise<{ final: string; status: number }> {
+): Promise<{ final: string; status: number; mockLine?: number }> {
   writePromptTranscriptHeader(stdout, config, promptText, promptSource);
 
   // Test mode: check mocks first
@@ -143,7 +143,7 @@ export async function executePrompt(
       }
       const result = dispatchMockArms(promptText, arms);
       if (result.status === 0) {
-        return emitFinalAnswer(result.response, config, stdout);
+        return { ...emitFinalAnswer(result.response, config, stdout), mockLine: result.line };
       }
       return { final: "", status: result.status };
     }
@@ -151,7 +151,7 @@ export async function executePrompt(
     if (responsesJson) {
       const mockResult = consumeNextMockResponse(responsesJson);
       if (mockResult !== null) {
-        return emitFinalAnswer(mockResult, config, stdout);
+        return { ...emitFinalAnswer(mockResult.response, config, stdout), mockLine: mockResult.line };
       }
     }
     // No mock set or no match: fall through to real backend
