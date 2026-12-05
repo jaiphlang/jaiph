@@ -193,13 +193,13 @@
       "message": "returns schema cannot be empty"
     }
   ],
-  "validate-errors.txt > returns schema rejects a non-record array shape": [
+  "validate-errors.txt > returns schema rejects a type reference": [
     {
       "file": "input.jh",
       "line": 2,
       "col": 3,
       "code": "E_PARSE",
-      "message": "an array field must contain a single record: [{ field: type, … }]"
+      "message": "type names are not allowed inside a returns string; declare the type and write returns Name"
     }
   ],
   "validate-errors.txt > returns schema rejects an unquoted type-union": [

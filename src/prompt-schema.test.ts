@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import * as assert from "node:assert/strict";
-import { parseReturnsSchema, schemaFieldNames } from "./prompt-schema";
+import { parseReturnsSchema, parseTypeExpr, schemaFieldNames } from "./prompt-schema";
 
 function ok(raw: string) {
   const r = parseReturnsSchema(raw);
@@ -17,9 +17,9 @@ function err(raw: string): { code: "E_PARSE" | "E_SCHEMA"; message: string } {
 describe("parseReturnsSchema — flat schemas (unchanged behavior)", () => {
   it("parses scalar fields", () => {
     assert.deepEqual(ok("{ name: string, count: number, active: boolean }"), [
-      { name: "name", type: { kind: "scalar", type: "string" } },
-      { name: "count", type: { kind: "scalar", type: "number" } },
-      { name: "active", type: { kind: "scalar", type: "boolean" } },
+      { name: "name", optional: false, type: { kind: "scalar", type: "string" } },
+      { name: "count", optional: false, type: { kind: "scalar", type: "number" } },
+      { name: "active", optional: false, type: { kind: "scalar", type: "boolean" } },
     ]);
   });
 
@@ -30,9 +30,9 @@ describe("parseReturnsSchema — flat schemas (unchanged behavior)", () => {
 
   it("accepts case-insensitive scalar types", () => {
     assert.deepEqual(ok("{ a: String, b: NUMBER, c: Boolean }"), [
-      { name: "a", type: { kind: "scalar", type: "string" } },
-      { name: "b", type: { kind: "scalar", type: "number" } },
-      { name: "c", type: { kind: "scalar", type: "boolean" } },
+      { name: "a", optional: false, type: { kind: "scalar", type: "string" } },
+      { name: "b", optional: false, type: { kind: "scalar", type: "number" } },
+      { name: "c", optional: false, type: { kind: "scalar", type: "boolean" } },
     ]);
   });
 
@@ -50,18 +50,24 @@ describe("parseReturnsSchema — flat schemas (unchanged behavior)", () => {
 describe("parseReturnsSchema — string enums", () => {
   it("parses a union of string literals", () => {
     assert.deepEqual(ok('{ status: "approve" | "reject" | "unsure" }'), [
-      { name: "status", type: { kind: "enum", values: ["approve", "reject", "unsure"] } },
+      { name: "status", optional: false, type: { kind: "enum", values: ["approve", "reject", "unsure"] } },
     ]);
   });
 
   it("parses a single-literal enum", () => {
     assert.deepEqual(ok('{ status: "approve" }'), [
-      { name: "status", type: { kind: "enum", values: ["approve"] } },
+      { name: "status", optional: false, type: { kind: "enum", values: ["approve"] } },
     ]);
   });
 
   it("rejects a trailing pipe as E_PARSE", () => {
     const r = err('{ status: "a" | }');
+    assert.equal(r.code, "E_PARSE");
+    assert.match(r.message, /empty option/);
+  });
+
+  it("rejects an empty enum option as E_PARSE", () => {
+    const r = err('{ status: "a" | | "b" }');
     assert.equal(r.code, "E_PARSE");
     assert.match(r.message, /empty option/);
   });
@@ -73,59 +79,167 @@ describe("parseReturnsSchema — string enums", () => {
   });
 });
 
-describe("parseReturnsSchema — arrays of records", () => {
-  it("parses an array of records with scalar + enum fields", () => {
+describe("parseReturnsSchema — nesting, arrays, optionals", () => {
+  it("parses a nested record", () => {
+    assert.deepEqual(ok("{ meta: { owner: string, tags: number } }"), [
+      {
+        name: "meta",
+        optional: false,
+        type: {
+          kind: "record",
+          fields: [
+            { name: "owner", optional: false, type: { kind: "scalar", type: "string" } },
+            { name: "tags", optional: false, type: { kind: "scalar", type: "number" } },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("parses an array of scalars", () => {
+    assert.deepEqual(ok("{ tags: [string] }"), [
+      { name: "tags", optional: false, type: { kind: "array", element: { kind: "scalar", type: "string" } } },
+    ]);
+  });
+
+  it("parses an array of arrays", () => {
+    assert.deepEqual(ok("{ grid: [[number]] }"), [
+      {
+        name: "grid",
+        optional: false,
+        type: { kind: "array", element: { kind: "array", element: { kind: "scalar", type: "number" } } },
+      },
+    ]);
+  });
+
+  it("parses an array of records with nested records", () => {
     assert.deepEqual(
-      ok('{ key_changes: [{ path: string, start: number, kind: "add" | "del" }] }'),
+      ok('{ changes: [{ path: string, owner: { name: string }, kind: "add" | "del" }] }'),
       [
         {
-          name: "key_changes",
+          name: "changes",
+          optional: false,
           type: {
             kind: "array",
-            fields: [
-              { name: "path", type: { kind: "scalar", type: "string" } },
-              { name: "start", type: { kind: "scalar", type: "number" } },
-              { name: "kind", type: { kind: "enum", values: ["add", "del"] } },
-            ],
+            element: {
+              kind: "record",
+              fields: [
+                { name: "path", optional: false, type: { kind: "scalar", type: "string" } },
+                {
+                  name: "owner",
+                  optional: false,
+                  type: { kind: "record", fields: [{ name: "name", optional: false, type: { kind: "scalar", type: "string" } }] },
+                },
+                { name: "kind", optional: false, type: { kind: "enum", values: ["add", "del"] } },
+              ],
+            },
           },
         },
       ],
     );
   });
 
-  it("keeps a sibling field after an array field (comma inside array not split)", () => {
-    const f = ok("{ rows: [{ a: string, b: number }], ok: boolean }");
-    assert.equal(f.length, 2);
-    assert.equal(f[1]!.name, "ok");
+  it("parses optional fields", () => {
+    assert.deepEqual(ok("{ note?: string, meta?: { a: number } }"), [
+      { name: "note", optional: true, type: { kind: "scalar", type: "string" } },
+      { name: "meta", optional: true, type: { kind: "record", fields: [{ name: "a", optional: false, type: { kind: "scalar", type: "number" } }] } },
+    ]);
+  });
+
+  it("accepts a trailing separator", () => {
+    assert.deepEqual(ok("{ a: string, b: number, }"), [
+      { name: "a", optional: false, type: { kind: "scalar", type: "string" } },
+      { name: "b", optional: false, type: { kind: "scalar", type: "number" } },
+    ]);
+  });
+
+  it("accepts newline separators and a trailing newline", () => {
+    assert.deepEqual(ok("{\n  a: string\n  b: number\n}"), [
+      { name: "a", optional: false, type: { kind: "scalar", type: "string" } },
+      { name: "b", optional: false, type: { kind: "scalar", type: "number" } },
+    ]);
+  });
+});
+
+describe("parseReturnsSchema — rejected forms", () => {
+  it("rejects an empty enum option (trailing pipe) as E_PARSE", () => {
+    assert.equal(err('{ status: "a" | }').code, "E_PARSE");
   });
 
   it("rejects postfix [] as E_PARSE", () => {
     const r = err("{ items: string[] }");
     assert.equal(r.code, "E_PARSE");
+    assert.match(r.message, /postfix \[\]/);
   });
 
-  it("rejects a nested array [[…]] as E_PARSE", () => {
-    const r = err("{ xs: [[{ a: string }]] }");
+  it("rejects an unterminated record bracket as E_PARSE", () => {
+    const r = err("{ a: string");
     assert.equal(r.code, "E_PARSE");
-    assert.match(r.message, /nested arrays/);
+    assert.match(r.message, /unterminated '\{'/);
   });
 
-  it("rejects a record inside a record as E_PARSE", () => {
-    const r = err("{ xs: [{ a: { b: string } }] }");
+  it("rejects an unterminated array bracket as E_PARSE", () => {
+    const r = err("{ xs: [string }");
     assert.equal(r.code, "E_PARSE");
-    assert.match(r.message, /record inside a record/);
   });
 
-  it("rejects an array not wrapping a single record as E_PARSE", () => {
-    assert.equal(err("{ xs: [string] }").code, "E_PARSE");
+  it("rejects an array with no element type as E_PARSE", () => {
+    const r = err("{ xs: [] }");
+    assert.equal(r.code, "E_PARSE");
+    assert.match(r.message, /needs an element type/);
+  });
+
+  it("rejects a type reference inside a returns string as E_PARSE", () => {
+    const r = err("{ r: Review }");
+    assert.equal(r.code, "E_PARSE");
+    assert.match(r.message, /type names are not allowed inside a returns string/);
+  });
+
+  it("rejects an aliased type reference inside a returns string as E_PARSE", () => {
+    const r = err("{ r: lib.Review }");
+    assert.equal(r.code, "E_PARSE");
+    assert.match(r.message, /type names are not allowed inside a returns string/);
+  });
+
+  it("rejects a non-record top level as E_PARSE", () => {
+    const r = err("string");
+    assert.equal(r.code, "E_PARSE");
+    assert.match(r.message, /must be a record/);
+  });
+});
+
+describe("parseTypeExpr — type references are returned unresolved", () => {
+  it("parses a bare TYPE_NAME reference", () => {
+    const r = parseTypeExpr("Review");
+    assert.ok(r.ok);
+    assert.deepEqual(r.type, { kind: "type_ref", name: "Review" });
+  });
+
+  it("parses an aliased type reference", () => {
+    const r = parseTypeExpr("lib.Review");
+    assert.ok(r.ok);
+    assert.deepEqual(r.type, { kind: "type_ref", name: "Review", alias: "lib" });
+  });
+
+  it("parses a top-level array of scalars", () => {
+    const r = parseTypeExpr("[string]");
+    assert.ok(r.ok);
+    assert.deepEqual(r.type, { kind: "array", element: { kind: "scalar", type: "string" } });
+  });
+
+  it("rejects a lowercase type name after an alias as E_PARSE", () => {
+    const r = parseTypeExpr("lib.review");
+    assert.ok(!r.ok);
+    assert.equal(r.code, "E_PARSE");
+    assert.match(r.message, /uppercase/);
   });
 });
 
 describe("schemaFieldNames", () => {
-  it("lists top-level names including enum and array fields", () => {
+  it("lists top-level names including enum, array, nested-record, and optional fields", () => {
     assert.deepEqual(
-      schemaFieldNames('{ status: "a" | "b", key_changes: [{ path: string, note: string }], n: number }'),
-      ["status", "key_changes", "n"],
+      schemaFieldNames('{ status: "a" | "b", changes: [{ path: string }], meta: { x: number }, note?: string }'),
+      ["status", "changes", "meta", "note"],
     );
   });
 

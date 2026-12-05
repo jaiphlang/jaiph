@@ -260,11 +260,11 @@ export def main() {
   const result = prompt "classify" returns ""
 }
 
-=== returns schema rejects a non-record array shape
-# @expect error E_PARSE "an array field must contain a single record: [{ field: type," @2:3
+=== returns schema rejects a type reference
+# @expect error E_PARSE "type names are not allowed inside a returns string" @2:3
 --- input.jh
 export def main() {
-  const result = prompt "classify" returns "{ items: [string] }"
+  const result = prompt "classify" returns "{ review: Review }"
 }
 
 === returns schema rejects an unquoted type-union

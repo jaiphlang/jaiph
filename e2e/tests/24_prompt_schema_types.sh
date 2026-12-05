@@ -44,16 +44,16 @@ out="$(jaiph run "${TEST_DIR}/bad_enum.jh" 2>&1)" && {
 e2e::assert_contains "${out}" "E_PARSE" "malformed enum rejected at compile time"
 e2e::assert_contains "${out}" "empty option" "malformed enum names what to change"
 
-cat > "${TEST_DIR}/bad_array.jh" <<'EOF'
+cat > "${TEST_DIR}/bad_type_ref.jh" <<'EOF'
 export def main() {
-  const r = prompt "x" returns "{ xs: [[{ a: string }]] }"
-  return "${r.xs}"
+  const r = prompt "x" returns "{ review: Review }"
+  return "${r.review}"
 }
 EOF
 
-out="$(jaiph run "${TEST_DIR}/bad_array.jh" 2>&1)" && {
-  e2e::fail "bad_array.jh should fail to compile"
+out="$(jaiph run "${TEST_DIR}/bad_type_ref.jh" 2>&1)" && {
+  e2e::fail "bad_type_ref.jh should fail to compile"
 }
 # nondeterministic error formatting — substring check acceptable
-e2e::assert_contains "${out}" "E_PARSE" "nested array rejected at compile time"
-e2e::assert_contains "${out}" "nested arrays" "nested array names what to change"
+e2e::assert_contains "${out}" "E_PARSE" "type reference rejected at compile time"
+e2e::assert_contains "${out}" "type names are not allowed inside a returns string" "type reference names what to change"

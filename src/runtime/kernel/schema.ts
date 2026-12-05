@@ -1,11 +1,20 @@
-// Schema validation for typed prompts (returns '{ field: type }').
+// Runtime checker for typed prompts (returns '{ field: type }').
 //
-// The schema grammar and its parser live in the shared leaf `src/prompt-schema.ts`
-// (also used by the compiler). This file owns the two runtime-only concerns:
-// extracting a JSON object from the agent's raw text, and validating / describing
-// that object against the parsed schema.
+// The type grammar and its parser live in the shared leaf `src/prompt-schema.ts`
+// (also used by the compiler). This file owns the runtime-only concerns:
+// extracting a JSON object from the agent's raw text (`extractJson`), checking
+// and canonicalising it against a type (`checkValue` / `canonicalJson`), and
+// describing the shape to the agent (`describeSchema`).
 
-import type { FieldType, RecordFieldType, SchemaField } from "../../prompt-schema";
+import type { TypeExpr, TypeField } from "../../prompt-schema";
+
+/** A checked, canonical value: a scalar, an array, or a record. */
+export type RecordValue =
+  | string
+  | number
+  | boolean
+  | RecordValue[]
+  | { [key: string]: RecordValue };
 
 /**
  * Index just past the `}` that closes the `{` at `from`, ignoring braces inside
@@ -102,79 +111,147 @@ function typeName(v: unknown): string {
   return typeof v;
 }
 
-function checkScalar(path: string, v: unknown, type: "string" | "number" | "boolean"): string | null {
-  if (typeof v === type) return null;
-  return `prompt response field "${path}" expected ${type}, got ${typeName(v)}`;
-}
+type CheckResult = { ok: true; value: RecordValue } | { ok: false; message: string };
 
-function checkEnum(path: string, v: unknown, values: string[]): string | null {
-  const allowed = values.map((x) => `"${x}"`).join(" | ");
-  if (typeof v !== "string") {
-    return `prompt response field "${path}" expected one of ${allowed}, got ${typeName(v)}`;
+/**
+ * Check `v` against `type` at JSON path `path` ("" at the root), producing a
+ * canonical `RecordValue` on success or one message naming the offending path,
+ * the value, and (for enums) the allowed literals. Records and arrays recurse to
+ * any depth; the path extends with `.field` and `[i]` (`changes[2].owner.name`).
+ */
+function checkAt(path: string, v: unknown, type: TypeExpr): CheckResult {
+  if (type.kind === "scalar") {
+    if (typeof v === type.type) return { ok: true, value: v as RecordValue };
+    return { ok: false, message: `prompt response field "${path}" expected ${type.type}, got ${typeName(v)}` };
   }
-  if (!values.includes(v)) {
-    return `prompt response field "${path}" must be one of ${allowed}, got "${v}"`;
-  }
-  return null;
-}
-
-function checkScalarOrEnum(path: string, v: unknown, type: RecordFieldType): string | null {
-  return type.kind === "enum" ? checkEnum(path, v, type.values) : checkScalar(path, v, type.type);
-}
-
-function checkField(path: string, v: unknown, type: FieldType): string | null {
-  if (type.kind !== "array") return checkScalarOrEnum(path, v, type);
-  if (!Array.isArray(v)) {
-    return `prompt response field "${path}" expected an array, got ${typeName(v)}`;
-  }
-  for (let i = 0; i < v.length; i += 1) {
-    const el = v[i];
-    if (el === null || typeof el !== "object" || Array.isArray(el)) {
-      return `prompt response field "${path}[${i}]" expected an object, got ${typeName(el)}`;
+  if (type.kind === "enum") {
+    const allowed = type.values.map((x) => `"${x}"`).join(" | ");
+    if (typeof v !== "string") {
+      return { ok: false, message: `prompt response field "${path}" expected one of ${allowed}, got ${typeName(v)}` };
     }
-    const rec = el as Record<string, unknown>;
-    for (const rf of type.fields) {
-      const rp = `${path}[${i}].${rf.name}`;
-      if (!(rf.name in rec)) return `prompt response field "${rp}" is missing`;
-      const err = checkScalarOrEnum(rp, rec[rf.name], rf.type);
-      if (err) return err;
+    if (!type.values.includes(v)) {
+      return { ok: false, message: `prompt response field "${path}" must be one of ${allowed}, got "${v}"` };
     }
+    return { ok: true, value: v };
   }
-  return null;
+  if (type.kind === "array") {
+    if (!Array.isArray(v)) {
+      return { ok: false, message: `prompt response field "${path}" expected an array, got ${typeName(v)}` };
+    }
+    const out: RecordValue[] = [];
+    for (let i = 0; i < v.length; i += 1) {
+      const el = checkAt(`${path}[${i}]`, v[i], type.element);
+      if (!el.ok) return el;
+      out.push(el.value);
+    }
+    return { ok: true, value: out };
+  }
+  if (type.kind === "record") {
+    if (v === null || typeof v !== "object" || Array.isArray(v)) {
+      const what = path ? `field "${path}"` : "root";
+      return { ok: false, message: `prompt response ${what} expected an object, got ${typeName(v)}` };
+    }
+    const rec = v as Record<string, unknown>;
+    const out: { [key: string]: RecordValue } = {};
+    for (const f of type.fields) {
+      const fp = path ? `${path}.${f.name}` : f.name;
+      // A key that is absent or `null` means absent; an absent required field is an error.
+      if (!(f.name in rec) || rec[f.name] === null) {
+        if (f.optional) continue;
+        return { ok: false, message: `prompt response is missing required field "${fp}"` };
+      }
+      const fv = checkAt(fp, rec[f.name], f.type);
+      if (!fv.ok) return fv;
+      out[f.name] = fv.value;
+    }
+    // Unknown keys are dropped (not copied into `out`).
+    return { ok: true, value: out };
+  }
+  // type_ref: `returns` strings never contain one (rejected at parse); defensive.
+  return { ok: false, message: `prompt response field "${path}" has an unresolved type reference` };
 }
 
 /**
- * Validate a parsed JSON object against the schema. Returns `null` on success
- * or a message naming the offending field / path, the value, and (for enums)
- * the allowed literals. A non-null result is a deterministic post-processing
- * failure and is not retried.
+ * Check a parsed JSON value against a type. On success the returned value is
+ * canonical: keys in declared order, absent optionals omitted, unknown keys
+ * dropped. A failure is a deterministic post-processing error and is not retried.
  */
-export function validateSchema(obj: Record<string, unknown>, fields: SchemaField[]): string | null {
-  for (const f of fields) {
-    if (!(f.name in obj)) return `prompt response missing required field: ${f.name}`;
-    const err = checkField(f.name, obj[f.name], f.type);
-    if (err) return err;
-  }
-  return null;
+export function checkValue(value: unknown, type: TypeExpr): CheckResult {
+  return checkAt("", value, type);
 }
 
-function describeType(type: FieldType): string {
+/** Canonicalise a value that already matches `type` (keys ordered, optionals/unknowns dropped). */
+function canonicalize(value: unknown, type: TypeExpr): RecordValue {
+  if (type.kind === "record") {
+    const rec = (value ?? {}) as Record<string, unknown>;
+    const out: { [key: string]: RecordValue } = {};
+    for (const f of type.fields) {
+      if (!(f.name in rec) || rec[f.name] === null || rec[f.name] === undefined) continue;
+      out[f.name] = canonicalize(rec[f.name], f.type);
+    }
+    return out;
+  }
+  if (type.kind === "array") {
+    const arr = Array.isArray(value) ? value : [];
+    return arr.map((el) => canonicalize(el, type.element));
+  }
+  return value as RecordValue;
+}
+
+/** Compact JSON in canonical order: no whitespace, keys as the type declares them. */
+export function canonicalJson(value: unknown, type: TypeExpr): string {
+  return JSON.stringify(canonicalize(value, type));
+}
+
+/**
+ * Bind a checked record into scope vars. The capture name holds the record's
+ * canonical JSON; each legacy `${capture}_${field}` export holds the field's
+ * text — a scalar / enum as its text, a record or array as canonical JSON, and
+ * an absent optional as "". The per-field exports are kept for compatibility.
+ */
+export function bindTypedCapture(
+  vars: Map<string, string>,
+  captureName: string,
+  record: { [key: string]: RecordValue },
+  fields: TypeField[],
+): void {
+  vars.set(captureName, canonicalJson(record, { kind: "record", fields }));
+  for (const field of fields) {
+    const key = `${captureName}_${field.name}`;
+    if (!Object.prototype.hasOwnProperty.call(record, field.name)) {
+      vars.set(key, "");
+    } else if (field.type.kind === "record" || field.type.kind === "array") {
+      vars.set(key, canonicalJson(record[field.name], field.type));
+    } else {
+      vars.set(key, String(record[field.name]));
+    }
+  }
+}
+
+function describeFields(fields: TypeField[]): string {
+  return fields.map((f) => `${f.name}${f.optional ? " (optional)" : ""}: ${describeType(f.type)}`).join(", ");
+}
+
+function describeType(type: TypeExpr): string {
   if (type.kind === "scalar") return type.type;
   if (type.kind === "enum") return `one of ${type.values.map((v) => `"${v}"`).join(", ")}`;
-  const inner = type.fields
-    .map((rf) => `${rf.name}: ${rf.type.kind === "enum" ? `one of ${rf.type.values.map((v) => `"${v}"`).join(", ")}` : rf.type.type}`)
-    .join(", ");
-  return `an array of objects, each with { ${inner} }`;
+  if (type.kind === "record") return `an object with { ${describeFields(type.fields)} }`;
+  if (type.kind === "array") {
+    return type.element.kind === "record"
+      ? `an array of objects, each with { ${describeFields(type.element.fields)} }`
+      : `an array of ${describeType(type.element)}`;
+  }
+  return type.alias ? `${type.alias}.${type.name}` : type.name;
 }
 
 /**
  * The instruction appended to the prompt body telling the agent what JSON to
- * return. Enums and arrays are described in plain words so agents produce them
- * reliably.
+ * return. Nested records, arrays, enums, and optional fields are described in
+ * plain words, one line per top-level field, so agents produce them reliably.
  */
-export function describeSchema(fields: SchemaField[]): string {
+export function describeSchema(fields: TypeField[]): string {
   const head = "\n\nRespond with exactly one line of valid JSON (no markdown, no explanation)";
   if (fields.length === 0) return `${head}: {}`;
-  const lines = fields.map((f) => `- ${f.name}: ${describeType(f.type)}`);
+  const lines = fields.map((f) => `- ${f.name}${f.optional ? " (optional)" : ""}: ${describeType(f.type)}`);
   return `${head} with these fields:\n${lines.join("\n")}`;
 }

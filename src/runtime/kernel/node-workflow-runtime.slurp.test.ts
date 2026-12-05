@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import v8 from "node:v8";
+import vm from "node:vm";
 import { buildRuntimeGraph } from "./graph";
 import { NodeWorkflowRuntime } from "./node-workflow-runtime";
 import { buildScriptsFromGraph, loadModuleGraph } from "../../transpiler";
@@ -15,6 +17,13 @@ import { buildScriptsFromGraph, loadModuleGraph } from "../../transpiler";
  */
 
 const MIB = 1024 * 1024;
+
+// The runtime doesn't start with `--expose-gc`, so enable GC at runtime. Forcing
+// a collection before/after the run makes the measured delta reflect *retained*
+// JS-heap bytes, not V8's sticky, page-chunked `rss` growth (which varies tens of
+// MiB run-to-run and leaks cross-suite noise when all tests share one process).
+v8.setFlagsFromString("--expose-gc");
+const forceGc = vm.runInNewContext("gc") as () => void;
 
 function makeRuntime(root: string, jhBody: string): NodeWorkflowRuntime {
   const jh = join(root, "flow.jh");
@@ -34,17 +43,25 @@ function makeRuntime(root: string, jhBody: string): NodeWorkflowRuntime {
   return new NodeWorkflowRuntime(graph, { env, cwd: root, suppressLiveEvents: true });
 }
 
-/** Run a workflow while polling RSS, returning the peak growth over the run. */
-async function runWithRssWatch(
+/**
+ * Run a workflow while polling the JS heap, returning the peak live-heap growth
+ * over the run. Measuring `heapUsed` (not `rss`) is what "stays off the JS heap"
+ * literally means: streamed bytes travel through off-heap pipe buffers and never
+ * register, while a `const` capture binds an on-heap string that does. A forced
+ * GC before the run pins a clean baseline so the delta is retained bytes, not
+ * noise.
+ */
+async function runWithHeapWatch(
   runtime: NodeWorkflowRuntime,
   defName: string,
   args: string[],
 ): Promise<{ status: number; peakDeltaBytes: number }> {
-  const before = process.memoryUsage().rss;
+  forceGc();
+  const before = process.memoryUsage().heapUsed;
   let peak = before;
   const timer = setInterval(() => {
-    const rss = process.memoryUsage().rss;
-    if (rss > peak) peak = rss;
+    const heap = process.memoryUsage().heapUsed;
+    if (heap > peak) peak = heap;
   }, 3);
   timer.unref();
   try {
@@ -56,8 +73,8 @@ async function runWithRssWatch(
 }
 
 // Warm up JIT + heap baseline through the streaming/spawn/build paths once, so
-// the RSS deltas measured below reflect payload handling, not one-time process
-// growth (the first workflow in a fresh process grows RSS ~tens of MiB).
+// the heap deltas measured below reflect payload handling, not one-time process
+// growth (the first workflow in a fresh process allocates once).
 before(async () => {
   const root = mkdtempSync(join(tmpdir(), "jaiph-slurp-warm-"));
   try {
@@ -82,7 +99,7 @@ before(async () => {
 });
 
 // A 64 MiB producer emitted as a *statement* is discarded, so its bytes must
-// stay on disk — peak extra RSS must not track the 64 MiB. Fails on the old
+// stay on disk — peak extra JS heap must not track the 64 MiB. Fails on the old
 // `output += chunk` accumulation.
 test("statement call does not slurp: 64 MiB discarded stays off the JS heap", async () => {
   const root = mkdtempSync(join(tmpdir(), "jaiph-slurp-stmt-"));
@@ -99,11 +116,11 @@ test("statement call does not slurp: 64 MiB discarded stays off the JS heap", as
         "",
       ].join("\n"),
     );
-    const { status, peakDeltaBytes } = await runWithRssWatch(runtime, "main", []);
+    const { status, peakDeltaBytes } = await runWithHeapWatch(runtime, "main", []);
     assert.equal(status, 0, "the statement ran to completion");
     assert.ok(
       peakDeltaBytes < 40 * MIB,
-      `discarded 64 MiB must not track into RSS (peak +${(peakDeltaBytes / MIB).toFixed(1)} MiB)`,
+      `discarded 64 MiB must not track into the JS heap (peak +${(peakDeltaBytes / MIB).toFixed(1)} MiB)`,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -167,7 +184,7 @@ test("const slurp is a real string of the producer's full byte length", async ()
 });
 
 // `stdin big() -> sink()` streams the producer's output handle into the child:
-// the sink sees all N bytes, but peak extra RSS must not track them.
+// the sink sees all N bytes, but peak extra JS heap must not track them.
 test("stdin producer does not slurp: 64 MiB streams to the sink off the JS heap", async () => {
   const root = mkdtempSync(join(tmpdir(), "jaiph-slurp-stdin-"));
   try {
@@ -186,12 +203,12 @@ test("stdin producer does not slurp: 64 MiB streams to the sink off the JS heap"
       ].join("\n"),
     );
     const outPath = join(root, "count.txt");
-    const { status, peakDeltaBytes } = await runWithRssWatch(runtime, "main", [outPath]);
+    const { status, peakDeltaBytes } = await runWithHeapWatch(runtime, "main", [outPath]);
     assert.equal(status, 0);
     assert.equal(readFileSync(outPath, "utf8"), String(n), "sink received all N bytes via stdin");
     assert.ok(
       peakDeltaBytes < 40 * MIB,
-      `streamed 64 MiB must not track into RSS (peak +${(peakDeltaBytes / MIB).toFixed(1)} MiB)`,
+      `streamed 64 MiB must not track into the JS heap (peak +${(peakDeltaBytes / MIB).toFixed(1)} MiB)`,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -200,7 +217,7 @@ test("stdin producer does not slurp: 64 MiB streams to the sink off the JS heap"
 
 // A 3-stage pipeline streams 64 MiB producer -> pass-through -> sink. Each
 // stage tees stdout to its `.out` and into the next stdin (chunks, not a JS
-// string). The sink counts exactly N bytes; peak extra RSS must not track N.
+// string). The sink counts exactly N bytes; peak extra JS heap must not track N.
 test("stdin big() -> pass() -> sink(): 64 MiB streams through an intermediate stage off the JS heap", async () => {
   const root = mkdtempSync(join(tmpdir(), "jaiph-slurp-pipe3-"));
   try {
@@ -220,7 +237,7 @@ test("stdin big() -> pass() -> sink(): 64 MiB streams through an intermediate st
       ].join("\n"),
     );
     const outPath = join(root, "count.txt");
-    const { status, peakDeltaBytes } = await runWithRssWatch(runtime, "main", [outPath]);
+    const { status, peakDeltaBytes } = await runWithHeapWatch(runtime, "main", [outPath]);
     assert.equal(status, 0);
     assert.equal(readFileSync(outPath, "utf8"), String(n), "sink counted all N bytes through the pipeline");
     const passOut = readdirSync(runtime.getRunDir()).find((f) => f.endsWith(".out") && f.includes("pass"));
@@ -258,7 +275,7 @@ test("def return is an output handle: stdin wrap() -> sink() streams without slu
       ].join("\n"),
     );
     const outPath = join(root, "count.txt");
-    const { status, peakDeltaBytes } = await runWithRssWatch(runtime, "main", [outPath]);
+    const { status, peakDeltaBytes } = await runWithHeapWatch(runtime, "main", [outPath]);
     assert.equal(status, 0);
     assert.equal(readFileSync(outPath, "utf8"), String(n), "sink received the def handle's N bytes via stdin");
     assert.ok(
@@ -271,7 +288,7 @@ test("def return is an output handle: stdin wrap() -> sink() streams without slu
 });
 
 // The opposite pin: `const y = wrap()` is a force site, so the same def handle
-// IS slurped — RSS grows with the 64 MiB. (Allowed to be expensive.)
+// IS slurped — the JS heap grows with the 64 MiB. (Allowed to be expensive.)
 test("const y = wrap() forces the def handle: the bytes are slurped into a string", async () => {
   const root = mkdtempSync(join(tmpdir(), "jaiph-slurp-defconst-"));
   try {
@@ -296,7 +313,7 @@ test("const y = wrap() forces the def handle: the bytes are slurped into a strin
         "",
       ].join("\n"),
     );
-    const { status, peakDeltaBytes } = await runWithRssWatch(runtime, "main", []);
+    const { status, peakDeltaBytes } = await runWithHeapWatch(runtime, "main", []);
     assert.equal(status, 0);
     // `const y = wrap()` slurped the handle to a string; `wc -c` over that
     // string's bytes reports n. big() emits exactly n bytes (no newline), so

@@ -19,3 +19,10 @@ export def changes(task) {
   const r = prompt "List changes for \"${task}\"" returns "{ key_changes: [{ path: string, start: number, note: string }] }"
   return "${r.key_changes}"
 }
+
+# A nested record with an array-of-scalars field, plus an optional field.
+# `${r.meta}` widens to canonical JSON (keys in declared order).
+export def meta(task) {
+  const r = prompt "Describe \"${task}\"" returns "{ meta: { owner: string, tags: [string] }, note?: string }"
+  return "${r.meta}"
+}

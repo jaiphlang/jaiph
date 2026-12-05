@@ -1277,3 +1277,48 @@ Source: jaiph-factory sandboxing design, 2026-12-02. The factory copies each fin
 
 - Tests: delete a finished run, then `GET /runs/{id}` is `404` and its directory is gone; delete a running run is `409` and nothing changes; a symlink inside the run dir pointing outside is removed as a link, and its target is untouched; ownership is enforced under OIDC; the idempotency key is free after delete.
 - `npm test` and `bash e2e/test_all.sh` pass. CHANGELOG entry under Unreleased.
+
+## Typed records 1/9: one type grammar and one runtime checker with nesting, arrays and optional fields
+
+Completed: 2026-12-05
+
+Generalise the `returns` schema grammar into the type grammar that every later typed-records task builds on. The full design is `design/2026-12-05-typed-records.md` (sections "Type declarations", "Leaving the program", "One type grammar, one validator"). This task changes no syntax outside the `returns "…"` string.
+
+### Current behavior
+
+- `src/prompt-schema.ts` parses `{ field: type, … }` where a field type is a scalar (`string` / `number` / `boolean`), a string enum, or an array of records one level deep (`[{ a: string }]`). A record inside a record, `[[…]]`, an array of scalars, and optional fields are rejected.
+- `src/runtime/kernel/schema.ts` `validateSchema` checks a parsed object against those fields and returns one error string. Unknown keys are accepted. `describeSchema` describes the shape to the agent.
+- `node-workflow-runtime.ts` stores the agent's raw JSON source (`extracted.source`) in the capture variable.
+
+### Required behavior
+
+1. `src/prompt-schema.ts` exports a recursive type AST and a parser for this grammar (it stays a layer-0 leaf: no imports, no I/O):
+
+   ```
+   type_expr = scalar | enum | record | array | type_ref
+   scalar    = "string" | "number" | "boolean"
+   enum      = STRING { "|" STRING }
+   record    = "{" [ field { sep field } [ sep ] ] "}"      sep = "," | newline
+   field     = IDENT [ "?" ] ":" type_expr
+   array     = "[" type_expr "]"
+   type_ref  = TYPE_NAME | IDENT "." TYPE_NAME             TYPE_NAME starts uppercase
+   ```
+
+   The parser returns `type_ref` nodes unresolved; resolution is the caller's job. A `returns "…"` string must be a record at the top level and must not contain a `type_ref` (`E_PARSE`, `type names are not allowed inside a returns string; declare the type and write returns Name`). Keep the existing error codes and messages for inputs that were already rejected for the same reason; new rejections are `E_PARSE` with a message that says what to change.
+2. `src/runtime/kernel/schema.ts` exports one checker: `checkValue(value: unknown, type): { ok: true; value: RecordValue } | { ok: false; message: string }`.
+   - Nesting to any depth. Error messages use the existing path format extended to depth (`changes[2].owner.name`).
+   - Optional field: key absent or `null` means absent. A required field that is absent or `null` is an error.
+   - Unknown keys are dropped from the returned value (not an error).
+   - The returned value is canonical: keys in declared order, absent optionals omitted.
+3. `canonicalJson(value, type): string` produces compact JSON in canonical order. Use it wherever a typed prompt capture is stored as text (the capture variable and the `${capture}_${field}` exports).
+4. `describeSchema` describes nested records, arrays of any element type, and optional fields in plain words, one line per top-level field, nested parts inline.
+5. Existing `validateSchema` callers move to `checkValue`. Remove `validateSchema` if nothing else uses it.
+
+### Acceptance
+
+- `src/prompt-schema.test.ts`: nested record, array of scalars, array of arrays, array of records with nested records, optional fields, trailing separators, newline separators, and every rejected form (empty enum, trailing `|`, unterminated brackets, `type_ref` inside a returns string) with code and message.
+- `src/runtime/kernel/schema.test.ts`: depth-3 path in an error message, `null` vs absent for optional and required fields, unknown keys dropped, canonical key order, and `canonicalJson` byte output for a fixed input.
+- Existing tests for flat schemas, enums and one-level arrays pass unchanged (messages included), apart from the stored capture text, which is now canonical JSON. Update those expectations deliberately.
+- An e2e case (extend `e2e/tests/24_prompt_schema_types.sh` and `e2e/prompt_schema_types.jh`) where a mocked prompt with `returns "{ meta: { owner: string, tags: [string] }, note?: string }"` binds, and `${r.meta}` prints canonical JSON.
+- `docs/language.md` `prompt` table (Typed `returns` row) describes the new grammar. CHANGELOG entry under Unreleased.
+- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
