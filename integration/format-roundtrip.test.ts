@@ -56,3 +56,29 @@ test("jaiph format round-trips every Jaiph source in the repo without changing t
   assert.ok(checked > 300, `expected most sources to parse, only ${checked} did`);
   assert.deepEqual(failures, [], `formatter round-trip failures:\n${failures.join("\n")}`);
 });
+
+test("jaiph format: short record types stay one line, long ones break per field — idempotently", () => {
+  // Short record: fits within the width rule, stays on one line.
+  const short = 'type Small = { a: string, b?: number }\n\nexport def main() {\n  log "x"\n}\n';
+  const sf = format(short, "x.jh");
+  assert.equal(sf.text, short, "short record type should already be canonical (one line)");
+  assert.equal(format(sf.text, "x.jh").text, sf.text, "short record type format is idempotent");
+
+  // Long record: exceeds the width rule, breaks to one field per line with
+  // trailing commas; a nested named type reference is preserved.
+  const long = [
+    'type Change = { path: string }',
+    'type Big = { status: "approve" | "reject" | "unsure", summary: string, author: string, reviewed_at: string, changes: [Change] }',
+    'export def main() {',
+    '  const r = prompt "x" returns Big',
+    '  log "${r.status}"',
+    '}',
+    '',
+  ].join("\n");
+  const lf = format(long, "x.jh");
+  assert.match(lf.text, /type Big = \{\n {2}status: "approve" \| "reject" \| "unsure",\n/, "long record breaks per field");
+  assert.match(lf.text, /\n {2}changes: \[Change\],\n\}/, "nested type ref preserved with trailing comma");
+  assert.match(lf.text, /returns Big\b/, "returns TypeName stays unquoted");
+  assert.equal(format(lf.text, "x.jh").text, lf.text, "long record type format is idempotent");
+  assert.equal(shape(format(lf.text, "x.jh").ast), shape(lf.ast), "format does not change the program");
+});

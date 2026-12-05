@@ -95,6 +95,7 @@ export function parsePromptDefBlock(
     comments: pendingComments,
     raw: body.raw,
     ...(body.returns !== undefined ? { returns: body.returns } : {}),
+    ...(body.returnsRef !== undefined ? { returnsRef: body.returnsRef } : {}),
     ...(useKeys ? { use: useKeys } : {}),
     loc: { line: lineNo, col: 1 },
   };

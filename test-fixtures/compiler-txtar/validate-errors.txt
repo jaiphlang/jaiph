@@ -1066,3 +1066,36 @@ script myscript = 'true'
 export def main() {
   log "ok"
 }
+
+=== unknown type in returns reference
+# @expect error E_VALIDATE "unknown type" @2:3
+--- input.jh
+export def main() {
+  const r = prompt "x" returns Nope
+  log "${r}"
+}
+
+=== self-recursive type (cycle length 1)
+# @expect error E_VALIDATE "recursive type" @1:1
+--- input.jh
+type A = { a: A }
+export def main() {
+  log "x"
+}
+
+=== mutually recursive types (cycle length 2)
+# @expect error E_VALIDATE "recursive type" @1:1
+--- input.jh
+type A = { b: B }
+type B = { a: A }
+export def main() {
+  log "x"
+}
+
+=== type name clashes with a def in the unified namespace
+# @expect error E_PARSE "duplicate name" @2:1
+--- input.jh
+type Review = { a: string }
+export def Review() {
+  log "x"
+}

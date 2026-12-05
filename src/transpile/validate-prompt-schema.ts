@@ -20,13 +20,17 @@ export function validatePromptReturnsSchema(
   }
 }
 
-/** Validate that a prompt's optional returns schema is well-formed and bound to a capture. */
+/**
+ * Validate that a prompt's optional returns (a `"{ … }"` schema or a `<TypeName>`
+ * reference) is bound to a capture; a string schema is also checked for shape.
+ * The `returnsRef` name resolution happens in `validate-expr` / `validate-types`.
+ */
 export function validatePromptStepReturns(
-  prompt: { returns?: string; loc: { line: number; col: number } },
+  prompt: { returns?: string; returnsRef?: { name: string }; loc: { line: number; col: number } },
   captureName: string | undefined,
   filePath: string,
 ): void {
-  if (prompt.returns !== undefined) {
+  if (prompt.returns !== undefined || prompt.returnsRef !== undefined) {
     if (!captureName) {
       throw jaiphError(
         filePath,
@@ -36,6 +40,8 @@ export function validatePromptStepReturns(
         'prompt with "returns" schema must capture to a variable (e.g. const result = prompt "..." returns "{ ... }")',
       );
     }
+  }
+  if (prompt.returns !== undefined) {
     validatePromptReturnsSchema(prompt.returns, filePath, prompt.loc.line, prompt.loc.col);
   }
 }

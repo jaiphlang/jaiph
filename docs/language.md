@@ -84,6 +84,33 @@ export def main() {
 }
 ```
 
+## Type declarations
+
+A `type` declaration names a reusable record (or any [type expression](grammar.md#prompt): scalar, string enum, nested record, array, or a reference to another type). It lets a `returns` schema be written once and referenced by name.
+
+```jaiph
+type Change = { path: string, note?: string }
+type Review = {
+  status: "approve" | "reject" | "unsure",
+  changes: [Change],
+}
+
+export def main(diff) {
+  const r = prompt "Review this diff: ${diff}" returns Review
+  log "${r.status}"
+}
+```
+
+| Aspect | Rule |
+|---|---|
+| Syntax | `[export] type TypeName = <type_expr>` at top level. The `type_expr` grammar (scalars, string enums, nested records, arrays `[T]`, optional `name?: T` fields) is the same one a `returns "{ … }"` string uses; a `type_expr` may also reference another type by name. |
+| `type` keyword | **Contextual**, not reserved: it begins a declaration only at top level when followed by `TypeName =`. `const type = …`, a def named `type`, and a parameter named `type` keep working. A `type` inside a def body is `E_PARSE` (`type declarations are top-level only`). |
+| Names | `TypeName` must start with an uppercase letter (`E_PARSE` otherwise). Type names join the per-module [unified namespace](grammar.md#validation-rules), so `type Review` and `def Review` clash (`E_PARSE`). |
+| Multi-line | A record may span lines; fields are separated by `,` or a newline, with an optional trailing separator. |
+| Resolution | Every type reference must resolve to a local `type` or to `alias.Name` of an imported module's **exported** type. An unknown name is `E_VALIDATE` (listing the types in scope); a non-exported import is `E_VALIDATE` (`"Review" is not exported from module "lib"`). |
+| Recursion | A type that refers to itself, directly or through other types, is `E_VALIDATE` (`recursive type "A": A -> B -> A`). |
+| Export / import | `export type` makes a type reachable as `alias.Name` from importing modules, the same rule as `export def`. |
+
 ## Def body — step types
 
 There are nine `StepDef` variants. A body line that is not one of these statements is `E_PARSE` (`not a statement; put the command in a script`).
@@ -264,7 +291,8 @@ Sends text to the configured agent backend. The body can take one of these forms
 |---|---|
 | Capture | `const name = prompt …`. `name = prompt …` is `E_PARSE`. |
 | Typed `returns` | A record schema `{ field: type, … }`; fields are separated by `,` or a newline, and a trailing separator is allowed. A field type is `string` / `number` / `boolean`, a **string enum** — a union of quoted literals (`status: "approve" \| "reject" \| "unsure"`), a **nested record** (`meta: { owner: string }`), or an **array** `[type]` whose element is any type: a scalar, an enum, a record, or another array (`tags: [string]`, `grid: [[number]]`, `key_changes: [{ path: string, start: number, note: string }]`). Records and arrays nest to any depth. A field written `name?: type` is **optional**: a key that is absent or `null` counts as absent. The agent's value must match or the step fails deterministically (not a transport retry): an enum value must be exactly one of the literals, an array must be a JSON array of matching elements (an empty array is allowed), and a required field that is absent or `null` fails. Unknown keys are dropped. The checked value is stored as canonical JSON — compact, keys in declared order, absent optional fields omitted — so `${result}` prints the same bytes on every run. A malformed schema — an empty union, a trailing `\|`, an unterminated or empty bracket, postfix `[]`, or a type name (type names are not allowed inside a `returns` string) — is a compile-time error (`E_PARSE`). |
-| Capture required when `returns` | `prompt … returns "…"` without `const` is `E_PARSE`. |
+| Named-type `returns` | Instead of a quoted schema, `returns` accepts an unquoted reference to a [named type](#type-declarations): `returns Review` or `returns lib.Review`. The resolved type is used for the schema instruction and validation exactly like a string schema, and must be a record. Compile-time `${r.field}` checks work on both forms. |
+| Capture required when `returns` | `prompt … returns "…"` or `returns TypeName` without `const` is `E_PARSE`. |
 | Dot notation | Bare `result.field` (in `return`, `if` / `match` subjects, and call arguments) and `${result.field}` **inside strings** require that the base is a typed-prompt capture and the field appears in the schema. Unquoted `${result.field}` in call-argument position is `E_VALIDATE`. A scalar or enum field reads as its text (and compares in `if` / `match`); a record or array field reads as its canonical JSON. |
 | Transport retry | Transport failures retry on a backoff schedule; deterministic post-processing failures do not. See [Configuration — Prompt retry on transport failure](configuration.md#prompt-retry-on-transport-failure). |
 

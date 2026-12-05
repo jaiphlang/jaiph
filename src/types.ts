@@ -1,6 +1,31 @@
+import type { TypeExpr } from "./prompt-schema";
+
 export interface SourceLoc {
   line: number;
   col: number;
+}
+
+/**
+ * A reference to a named type: a local `type Review` (`{ name: "Review" }`) or
+ * an imported `alias.Review` (`{ name: "Review", alias: "lib" }`). Stored on a
+ * prompt's `returnsRef` when `returns` names a type instead of a quoted schema.
+ */
+export interface TypeRef {
+  name: string;
+  alias?: string;
+}
+
+/**
+ * Top-level `[export] type Name = <type_expr>` declaration. `type` is the shared
+ * type grammar (`src/prompt-schema.ts`); a `type_ref` inside it is resolved by
+ * the validator against local and imported-exported types. Type declarations are
+ * not graph nodes and emit no scripts.
+ */
+export interface TypeDeclDef {
+  name: string;
+  type: TypeExpr;
+  loc: SourceLoc;
+  comments?: string[];
 }
 
 export interface ImportDef {
@@ -117,7 +142,7 @@ export type Expr =
   | { kind: "literal"; raw: string }
   | { kind: "call"; callee: DefRef; args?: Arg[]; async?: boolean }
   | { kind: "inline_script"; lang?: string; body: string; args?: Arg[] }
-  | { kind: "prompt"; raw: string; loc: SourceLoc; returns?: string; name?: string; args?: Arg[] }
+  | { kind: "prompt"; raw: string; loc: SourceLoc; returns?: string; returnsRef?: TypeRef; name?: string; args?: Arg[] }
   | { kind: "match"; match: MatchExprDef }
   | { kind: "shell"; command: string; loc: SourceLoc }
   | { kind: "bare_ref"; ref: DefRef };
@@ -184,6 +209,8 @@ export interface PromptDef {
   raw: string;
   /** Optional flat returns schema (same rules as a step-level `returns`). */
   returns?: string;
+  /** Optional `returns <TypeName>` reference (mutually exclusive with `returns`). */
+  returnsRef?: TypeRef;
   /**
    * Host env keys this prompt's agent subprocess requests (`use GITHUB_TOKEN`).
    * A key reaches the agent only when the operator also granted it with
@@ -313,6 +340,7 @@ export interface EnvDeclDef {
 export type TopLevelEmitOrder =
   | { kind: "script"; index: number }
   | { kind: "prompt"; index: number }
+  | { kind: "type"; index: number }
   | { kind: "def"; index: number }
   | { kind: "env"; index: number }
   | { kind: "test"; index: number };
@@ -329,6 +357,8 @@ export interface jaiphModule {
   scripts: ScriptDef[];
   /** Module-level named prompts (`prompt name(params) = "…"`). */
   prompts?: PromptDef[];
+  /** Module-level type declarations (`type Name = <type_expr>`). */
+  types?: TypeDeclDef[];
   defs: Def[];
   /** Top-level variable declarations (`const name = value`). */
   envDecls?: EnvDeclDef[];

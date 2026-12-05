@@ -68,6 +68,12 @@ export function topLevelKeyword(toks: Token[], raw: string): string | undefined 
   const at = first.text === "export" && second && !adjacent(first, second) ? 1 : 0;
   const kw = toks[at];
   const next = toks[at + 1];
+  // `type` is a contextual keyword, not reserved: a top-level declaration only
+  // when spelled `[export] type NAME = …`. `const type = …`, `def type()`, and a
+  // def parameter named `type` keep working.
+  if (kw?.kind === "ident" && kw.text === "type" && next?.kind === "ident" && !adjacent(kw, next) && isPunct(toks[at + 2], "=")) {
+    return "type";
+  }
   if (kw?.kind !== "ident" || !EXPORTABLE.includes(kw.text) || !next || adjacent(kw, next)) return undefined;
   return kw.text;
 }

@@ -111,6 +111,7 @@ TEST_SCRIPTS=(
   "e2e/tests/156_chain_key_off_leader_env.sh"
   "e2e/tests/157_typed_call_args.sh"
   "e2e/tests/158_mcp_param_descriptions.sh"
+  "e2e/tests/159_type_decl_returns.sh"
   "e2e/tests/210_standalone_binary.sh"
 )
 

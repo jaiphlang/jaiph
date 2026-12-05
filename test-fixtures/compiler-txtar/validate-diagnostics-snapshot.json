@@ -811,6 +811,49 @@
       "message": "script \"myscript\" cannot be called as a def"
     }
   ],
+  "validate-errors.txt > unknown type in returns reference": [
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "unknown type \"Nope\"; types in scope: (none)"
+    }
+  ],
+  "validate-errors.txt > self-recursive type (cycle length 1)": [
+    {
+      "file": "input.jh",
+      "line": 1,
+      "col": 1,
+      "code": "E_VALIDATE",
+      "message": "recursive type \"A\": A -> A"
+    }
+  ],
+  "validate-errors.txt > mutually recursive types (cycle length 2)": [
+    {
+      "file": "input.jh",
+      "line": 1,
+      "col": 1,
+      "code": "E_VALIDATE",
+      "message": "recursive type \"A\": A -> B -> A"
+    },
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 1,
+      "code": "E_VALIDATE",
+      "message": "recursive type \"B\": B -> A -> B"
+    }
+  ],
+  "validate-errors.txt > type name clashes with a def in the unified namespace": [
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 1,
+      "code": "E_PARSE",
+      "message": "duplicate name \"Review\" — channels, defs, and scripts share a single namespace (already declared as type)"
+    }
+  ],
   "validate-errors-multi-module.txt > duplicate import alias": [
     {
       "file": "main.jh",
@@ -981,5 +1024,15 @@
       "message": "\"private_script\" is not exported from module \"lib\""
     }
   ],
-  "validate-errors-multi-module.txt > const run on imported workflow rejected": []
+  "validate-errors-multi-module.txt > const run on imported workflow rejected": [],
+  "validate-errors-multi-module.txt > returns imported exported type resolves across modules": [],
+  "validate-errors-multi-module.txt > returns a non-exported imported type is rejected": [
+    {
+      "file": "main.jh",
+      "line": 3,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "\"Secret\" is not exported from module \"lib\""
+    }
+  ]
 }

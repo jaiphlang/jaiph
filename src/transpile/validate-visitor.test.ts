@@ -228,6 +228,7 @@ test("AC4: unknown step type is rejected with the documented 'no validator' diag
     localDefs: new Set(),
     importsByAlias: new Map(),
     importedAstCache: new Map(),
+    typeWorld: { types: new Map(), imports: new Map(), exported: new Map() },
   };
 
   const syntheticStep = {

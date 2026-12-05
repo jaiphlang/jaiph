@@ -55,6 +55,17 @@ export function tryParseWait(c: BlockCtx): BlockResult | null {
   fail(c.filePath, '"wait" has been removed from the language', c.innerNo, c.tokens[0]?.col ?? 1);
 }
 
+/**
+ * `type Name = …` inside a def body: type declarations are top-level only.
+ * Returns null for any other leading `type` (e.g. a call to a def named `type`).
+ */
+export function tryParseTypeDecl(c: BlockCtx): BlockResult | null {
+  const [kw, name, eq] = c.tokens;
+  if (kw?.kind !== "ident" || kw.text !== "type") return null;
+  if (name?.kind !== "ident" || adjacent(kw, name) || !isPunct(eq, "=")) return null;
+  fail(c.filePath, "type declarations are top-level only", c.innerNo, kw.col);
+}
+
 export function tryParseEnsureRemoved(c: BlockCtx): BlockResult | null {
   if (!isKeywordForm(c, "ensure")) return null;
   fail(

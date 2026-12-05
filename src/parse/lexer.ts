@@ -65,7 +65,10 @@ export interface LexOptions {
 }
 
 /** Longest first, so `=>` wins over `=` and `${` over `$`. */
-const PUNCTS = ["=>", "->", "==", "!=", "=~", "!~", "${", "(", ")", "{", "}", ",", "=", ".", "|", ";", "$"];
+// `[` `]` `:` `?` carry no meaning in a def body, but a top-level `type`
+// declaration (`type R = { a?: [string] }`) is lexed losslessly, so they are
+// real punctuation tokens rather than an "unexpected character" lex error.
+const PUNCTS = ["=>", "->", "==", "!=", "=~", "!~", "${", "(", ")", "{", "}", "[", "]", ",", "=", ".", "|", ";", ":", "?", "$"];
 
 const IDENT_START = /[A-Za-z_]/;
 const IDENT_CHAR = /[A-Za-z0-9_]/;

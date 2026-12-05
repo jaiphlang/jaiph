@@ -6,6 +6,7 @@ import {
   validateRef,
 } from "./validate-ref-resolution";
 import { validatePromptReturnsSchema } from "./validate-prompt-schema";
+import { validateReturnsRef } from "./validate-types";
 import { validateManagedWorkflowShell } from "./validate-substitution";
 import {
   stripDoubleQuotes,
@@ -216,6 +217,9 @@ function validatePromptExpr(
   if (expr.returns !== undefined) {
     validatePromptReturnsSchema(expr.returns, ctx.ast.filePath, stepLoc.line, stepLoc.col);
   }
+  if (expr.returnsRef !== undefined) {
+    validateReturnsRef(ctx.diag, ctx.ast.filePath, expr.returnsRef, stepLoc, ctx.typeWorld);
+  }
   const pcInner = stripDoubleQuotes(expr.raw);
   validateInlineStringCaptures(pcInner, stepLoc, ctx);
   validateDotFieldRefs(pcInner, stepLoc, ctx);
@@ -269,7 +273,7 @@ export function validateNamedPromptReturnsCapture(
 ): void {
   if (expr.name === undefined || captureName) return;
   const def = resolvePromptDef(expr.name, ctx.ast, ctx.refCtx);
-  if (def?.returns === undefined) return;
+  if (def?.returns === undefined && def?.returnsRef === undefined) return;
   ctx.diag.error(
     ctx.ast.filePath,
     expr.loc.line,

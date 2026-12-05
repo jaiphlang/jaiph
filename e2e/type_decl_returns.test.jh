@@ -1,0 +1,14 @@
+#!/usr/bin/env jaiph
+import "type_decl_returns.jh" as t
+
+test "returns Review binds an enum field compared in if" {
+  mock prompt "{\"status\":\"approve\",\"summary\":\"ok\",\"meta\":{\"owner\":\"ann\",\"priority\":1}}"
+  const got = t.review("x")
+  expect_equal got "approved: ok"
+}
+
+test "a nested-record field prints as canonical JSON" {
+  mock prompt "{\"status\":\"reject\",\"summary\":\"no\",\"meta\":{\"priority\":2,\"owner\":\"bob\"}}"
+  const got = t.meta("x")
+  expect_equal got "{\"owner\":\"bob\",\"priority\":2}"
+}

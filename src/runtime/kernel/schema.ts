@@ -6,7 +6,36 @@
 // and canonicalising it against a type (`checkValue` / `canonicalJson`), and
 // describing the shape to the agent (`describeSchema`).
 
-import type { TypeExpr, TypeField } from "../../prompt-schema";
+import { parseReturnsSchema, type TypeExpr, type TypeField, type SchemaField } from "../../prompt-schema";
+import type { TypeRef } from "../../types";
+import { buildTypeWorld, expandErrorMessage, resolveReturnsRef, type TypeWorld } from "../../type-world";
+
+export { buildTypeWorld, type TypeWorld };
+
+/**
+ * Resolve a prompt's `returns` to the schema fields the backend output is
+ * checked against: parse a `"{ … }"` schema string, or expand a `returns
+ * <TypeName>` reference against `modulePath`'s types in `world`. The compiler
+ * already validated both, so a failure here is defensive.
+ */
+export function resolveReturnsSchema(
+  returns: string | undefined,
+  returnsRef: TypeRef | undefined,
+  modulePath: string,
+  world: TypeWorld,
+): { ok: true; fields?: SchemaField[] } | { ok: false; error: string } {
+  if (returns !== undefined) {
+    const parsed = parseReturnsSchema(returns);
+    return parsed.ok ? { ok: true, fields: parsed.fields } : { ok: false, error: parsed.message };
+  }
+  if (returnsRef !== undefined) {
+    const res = resolveReturnsRef(returnsRef, modulePath, world);
+    if (!res.ok) return { ok: false, error: expandErrorMessage(res.error, returnsRef.name) };
+    if (res.type.kind !== "record") return { ok: false, error: `returns type "${returnsRef.name}" is not a record` };
+    return { ok: true, fields: res.type.fields };
+  }
+  return { ok: true, fields: undefined };
+}
 
 /** A checked, canonical value: a scalar, an array, or a record. */
 export type RecordValue =

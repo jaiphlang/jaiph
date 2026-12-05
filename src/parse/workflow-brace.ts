@@ -24,6 +24,7 @@ import {
   tryParseLocalDef,
   tryParseLocalScript,
   tryParseRunKeywordRemoved,
+  tryParseTypeDecl,
   tryParseWait,
 } from "./stmt-decl";
 import type { BlockCtx, BlockHandler as Handler, BlockParseOpts, BlockResult, BodyParsers, BraceBodyResult } from "./block-ctx";
@@ -151,6 +152,7 @@ export const STATEMENT: Record<string, BlockHandler> = Object.assign(Object.crea
   fail: tryParseFail,
   wait: tryParseWait,
   ensure: tryParseEnsureRemoved,
+  type: tryParseTypeDecl,
   run: tryParseRunKeywordRemoved,
   async: tryParseAsync,
   stdin: tryParseStdin,

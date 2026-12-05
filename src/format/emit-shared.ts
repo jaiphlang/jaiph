@@ -1,5 +1,5 @@
 import type { NodeTrivia, Trivia } from "../parser";
-import type { Arg } from "../types";
+import type { Arg, TypeRef } from "../types";
 
 // Small formatter helpers shared by the module/declaration emitter (`emit.ts`)
 // and the step/expression emitter (`emit-steps.ts`). Kept in a dependency-free
@@ -54,15 +54,22 @@ export function decodeTripleQuotedInner(raw: string): string {
   return raw.slice(1, -1).replace(/\\"/g, '"');
 }
 
+/** Render a `returns <TypeName>` / `returns <alias>.<TypeName>` reference. */
+export function typeRefText(ref: TypeRef): string {
+  return ref.alias !== undefined ? `${ref.alias}.${ref.name}` : ref.name;
+}
+
 /**
- * Render a `prompt … returns "<schema>"` clause. The AST stores the schema with
- * its inner quotes decoded (the parser undoes `\"` → `"`); re-escape them so a
- * string enum (`status: "a" | "b"`) round-trips through the double-quoted schema
- * string. Returns `""` when there is no schema.
+ * Render a prompt's `returns` clause: an unquoted `returns <TypeName>` when the
+ * prompt names a type, or `returns "<schema>"` for a string schema. The AST
+ * stores the schema with its inner quotes decoded (the parser undoes `\"` →
+ * `"`); re-escape them so a string enum (`status: "a" | "b"`) round-trips.
+ * Returns `""` when there is no `returns`.
  */
-export function returnsClause(returns: string | undefined, prefix = " "): string {
-  if (!returns) return "";
-  return `${prefix}returns "${returns.replace(/"/g, '\\"')}"`;
+export function returnsClause(spec: { returns?: string; returnsRef?: TypeRef }, prefix = " "): string {
+  if (spec.returnsRef !== undefined) return `${prefix}returns ${typeRefText(spec.returnsRef)}`;
+  if (!spec.returns) return "";
+  return `${prefix}returns "${spec.returns.replace(/"/g, '\\"')}"`;
 }
 
 export function emitRef(
