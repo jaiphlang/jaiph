@@ -1,8 +1,19 @@
 #!/usr/bin/env jaiph
-# Fixture: dot notation for typed prompt field access.
+# Fixture: dot notation for typed prompt field access — deep (nested) fields and
+# an enum `if` comparison checked against the declared literals.
+type Result = { category: string, confidence: number, meta: { owner: string }, status: "ok" | "bad" }
+
 export def classify() {
-  const result = prompt "Classify this" returns "{ category: string, confidence: number }"
+  const result = prompt "Classify this" returns Result
   log "category=${result.category}"
-  log "confidence=${result.confidence}"
+  log "owner=${result.meta.owner}"
+  if result.status == "ok" {
+    log "status is ok"
+  }
   return "${result.category}"
+}
+
+export def owner_of() {
+  const result = prompt "Classify this" returns Result
+  return "${result.meta.owner}"
 }

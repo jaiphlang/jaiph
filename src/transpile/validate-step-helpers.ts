@@ -1,6 +1,8 @@
 import type { Diagnostics } from "../diagnostics";
-import { isJaiphInterpolationRef, MODULE_FIELDS } from "../parser";
+import { isJaiphInterpolationRef } from "../parser";
 import { schemaFieldNames } from "../prompt-schema";
+import { validateDottedRef, validateFieldAccess } from "./validate-field-path";
+export { checkSubjectLeaf, resolveSubjectLeaf, validateDottedRef, wholeInterpolationPath } from "./validate-field-path";
 import type { Arg, jaiphModule, TypeRef } from "../types";
 import {
   lookupKind,
@@ -92,33 +94,14 @@ export function validateDotFieldRefs(
   ctx: ValidatorCtx,
 ): void {
   for (const ref of extractDotFieldRefs(content)) {
-    validateDotFieldRef(ref.varName, ref.fieldName, loc, ctx);
+    validateFieldAccess(ref.varName, ref.segments, loc, ctx, "string");
   }
-}
-
-/**
- * Validate a dot-notation `if` / `match` subject like `r.verdict`. Emits the
- * same `E_VALIDATE` diagnostics as `${var.field}` interpolation when the base
- * is not a typed prompt capture or the field is not in its `returns` schema.
- * Non-dot subjects (single identifier) are accepted without further checks
- * to preserve prior behavior.
- */
-export function validateDotSubject(
-  subject: string,
-  loc: { line: number; col: number },
-  ctx: ValidatorCtx,
-): void {
-  const dotIdx = subject.indexOf(".");
-  if (dotIdx === -1) return;
-  const varName = subject.slice(0, dotIdx);
-  const fieldName = subject.slice(dotIdx + 1);
-  validateDotFieldRef(varName, fieldName, loc, ctx);
 }
 
 /**
  * Reject a bare `if` / `match` subject that names a `const` declared later in
  * the same def (use-before-declaration). Dotted subjects (`var.field`) are
- * handled by {@link validateDotSubject}; non-`const` names are left untouched to
+ * handled by the subject resolver; non-`const` names are left untouched to
  * preserve prior behavior.
  */
 export function validateSubjectForwardConst(
@@ -134,49 +117,6 @@ export function validateSubjectForwardConst(
       loc.col,
       "E_VALIDATE",
       `unknown identifier "${subject}"; declare it with \`const\`, use a capture, or add a def parameter`,
-    );
-  }
-}
-
-export function validateDotFieldRef(
-  varName: string,
-  fieldName: string,
-  loc: { line: number; col: number },
-  ctx: ValidatorCtx,
-): void {
-  // `module` is a builtin record (not a prompt capture): the compiler knows its
-  // five fields, so a bad field name fails here rather than silently resolving
-  // to "" at runtime. Same check in every module, including imported ones.
-  if (varName === "module") {
-    if (!MODULE_FIELDS.includes(fieldName)) {
-      ctx.diag.error(
-        ctx.ast.filePath,
-        loc.line,
-        loc.col,
-        "E_VALIDATE",
-        `module has no field "${fieldName}"; valid fields: ${MODULE_FIELDS.join(", ")}`,
-      );
-    }
-    return;
-  }
-  const fields = ctx.promptSchemas.get(varName);
-  if (!fields) {
-    ctx.diag.error(
-      ctx.ast.filePath,
-      loc.line,
-      loc.col,
-      "E_VALIDATE",
-      `\${${varName}.${fieldName}}: "${varName}" is not a typed prompt capture; dot notation requires a prompt with "returns" schema`,
-    );
-    return;
-  }
-  if (!fields.includes(fieldName)) {
-    ctx.diag.error(
-      ctx.ast.filePath,
-      loc.line,
-      loc.col,
-      "E_VALIDATE",
-      `\${${varName}.${fieldName}}: field "${fieldName}" is not defined in the returns schema for "${varName}"; available fields: ${fields.join(", ")}`,
     );
   }
 }
@@ -249,10 +189,10 @@ export function validateArgVarRefs(
       validateDotFieldRefs(a.raw, loc, ctx);
       continue;
     }
-    const dotIdx = a.name.indexOf(".");
-    if (dotIdx >= 0) {
-      // Bare IDENT.IDENT — typed-prompt field access; runtime expands via ${base.field}.
-      validateDotFieldRef(a.name.slice(0, dotIdx), a.name.slice(dotIdx + 1), loc, ctx);
+    if (a.name.includes(".")) {
+      // Bare IDENT.… — deep record field access passed as an argument (value
+      // context: passing an optional record/array field is rejected).
+      validateDottedRef(a.name, loc, ctx, "value");
       continue;
     }
     if (recoverBindings?.has(a.name)) continue;

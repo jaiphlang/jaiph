@@ -1348,3 +1348,34 @@ Add named, reusable, exportable type declarations and let prompts reference them
 - An e2e test (new `e2e/tests/NNN_type_decl_returns.sh` with `.jh` / `.test.jh`) where a mocked prompt `returns Review` with a nested field binds and a field prints.
 - `docs/grammar.md` (production + validation catalog rows; mind the 380-body-line cap enforced by `integration/docs-grammar-language-split.test.ts`) and `docs/language.md` (new "Type declarations" section; `returns` accepts a type reference) are updated. CHANGELOG entry under Unreleased.
 - `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
+
+## Typed records 3/11: record values with static types, deep field access and enum-literal checks
+
+Completed: 2026-12-05
+
+Make a typed prompt capture a real, statically typed record value instead of JSON text with a field list. The full design is `design/2026-12-05-typed-records.md` ("The record value type", "Runtime representation"). Applies to every typed capture: `prompt … returns "{…}"`, `returns TypeName` if type declarations exist, and the builtin `module` record.
+
+### Current behavior
+
+- The validator tracks "typed prompt captures" in `src/transpile/validate-step-ctx.ts` / `validate-def-scope.ts`: a set of names plus their flat schema fields. Only `IDENT.IDENT` field access parses (`src/parse/workflow-return-dotted.ts` and friends).
+- At runtime the capture is a JSON string in `scope.vars`. `resolveSubjectValue` and `${var.field}` interpolation in `src/runtime/kernel/node-workflow-runtime.ts` `JSON.parse` it on every read.
+- `const r2 = r` desugars to `"${r}"`, so `r2` is a plain string.
+
+### Required behavior
+
+1. **Static types in the validator.** Replace the typed-capture bookkeeping with one map from binding name to static type (`string` or a resolved type from `src/prompt-schema.ts`). Every existing typed-capture rule reads from it.
+2. **Deep field access.** `r.a.b.c` parses and is checked segment by segment wherever `IDENT.IDENT` is accepted today: `${…}` in strings, bare in `return`, call arguments, `if` and `match` subjects, match arm bodies. An unknown segment is `E_VALIDATE` naming the type's fields at that level. Access through an array (`r.list.x`) is `E_VALIDATE` (`"list" is an array; index access is not supported`).
+3. **Reading fields.** A scalar or enum field reads as text (`number` as JSON number text, `boolean` as `true` / `false`). A record or array field is a record value of that type and widens to canonical JSON in string contexts. An absent optional field reads `""`. Reaching through, binding, or passing an **optional** record / array field is `E_VALIDATE` (`"opt" is optional; read it as text or make it required`).
+4. **Enum literal checks.** In `if s == "x"` / `!=` where `s` is an enum-typed field, the literal must be one of the enum's values. In `match` on an enum field, every string arm must be one of them. Violations are `E_VALIDATE` listing the allowed literals. Regex comparisons and regex arms are not checked.
+5. **Whole-record subjects.** `if r == "…"`, `if r =~ /…/`, and `match r { … }` where `r` is a record or array are `E_VALIDATE` (`compare a field of "r", not the whole record`).
+6. **`const r2 = r`** keeps the record type when `r` is a record (also `const f = r.meta` for a required record field). String sources keep today's behaviour.
+7. **Runtime.** `Scope` gains `records: Map<string, RecordValue>`. A name lives in exactly one of `vars`, `handles`, `records`. Typed captures bind there (the `${capture}_${field}` string exports stay, derived at bind time). Field reads walk the stored value; no `JSON.parse` on read. `${r}` and every place a string is expected (script args, `stdin`, `send` payload, untyped `return`, string params) use `canonicalJson` from `src/runtime/kernel/schema.ts` (add a minimal one if it does not exist yet: compact JSON, keys in declared order).
+
+### Acceptance
+
+- Validator tests for items 2–6, each with the exact message: unknown segment at depth 1 and 3, through-array access, optional record field reach-through, bad enum literal in `if` and in `match`, regex on enum field allowed, whole-record `if` / `match`, `const r2 = r` keeps field access legal.
+- Runtime tests (`src/runtime/kernel/node-workflow-runtime.*.test.ts`): deep field read, `${r}` canonical bytes, record passed as a script argument arrives as canonical JSON, `const r2 = r` then `r2.a.b`, and a test that fails if field reads re-parse JSON (for example: a spy on `JSON.parse`, or a record whose stored source text differs from its canonical form).
+- `module.dir` and friends behave exactly as before (existing tests green).
+- `e2e/dot_notation.jh` / `.test.jh` extended with a nested field and an enum `if`.
+- `docs/language.md` Value types table gains a `record` row; the `if` / `match` subject rows and the Dot-notation row describe deep access and enum checks. CHANGELOG entry under Unreleased.
+- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.

@@ -2,7 +2,13 @@
 import "dot_notation.jh" as dn
 
 test "dot notation resolves typed prompt field" {
-  mock prompt "{\"category\":\"bugfix\",\"confidence\":42}"
+  mock prompt "{\"category\":\"bugfix\",\"confidence\":42,\"meta\":{\"owner\":\"ada\"},\"status\":\"ok\"}"
   const got = dn.classify()
   expect_equal got "bugfix"
+}
+
+test "dot notation resolves a nested record field" {
+  mock prompt "{\"category\":\"bugfix\",\"confidence\":42,\"meta\":{\"owner\":\"ada\"},\"status\":\"ok\"}"
+  const owner = dn.owner_of()
+  expect_equal owner "ada"
 }

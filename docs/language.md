@@ -13,7 +13,7 @@ Jaiph is a small language for orchestrating scripts and agent calls. The steps g
 
 You write a Jaiph program as one or more modules. Each `.jh` module holds top-level definitions: defs, scripts, channels, constants, imports, and an optional `config` block. The rest of this page describes what you can write inside those definitions.
 
-A value in a def is a `string`, a `script`, or an **output handle**. A `string` is ordinary text that you can interpolate, pass as an argument, and return. A `script` is an executable body that you invoke with a bare call. An **output handle** is what a call returns: its bytes stay on disk (or in a pipe) until a **force site** slurps them into a string; `stdin` and an unused result do not slurp. The Value types table below lists what you can do with each and which uses the validator rejects.
+A value in a def is a `string`, a `script`, an **output handle**, or a **record**. A `string` is ordinary text that you can interpolate, pass as an argument, and return. A `script` is an executable body that you invoke with a bare call. An **output handle** is what a call returns: its bytes stay on disk (or in a pipe) until a **force site** slurps them into a string; `stdin` and an unused result do not slurp. A **record** is a typed, structured value, such as a typed-prompt capture or a copy of one. You read it field by field, and it widens to canonical JSON wherever a string is expected. The Value types table below lists what you can do with each and which uses the validator rejects.
 
 The def runtime (`src/runtime/kernel/node-workflow-runtime.ts`) executes these definitions. It dispatches on `StepDef.type` and evaluates every value through one private `evaluateExpr` over `Expr.kind` (seven expression kinds). See [Architecture](architecture.md#core-components).
 
@@ -26,6 +26,7 @@ For the formal grammar (EBNF, lexical rules, and the validation catalog) see [Gr
 | `string` | Text. Literals, params, slurped handles. | `${…}` interpolation, call arguments, `const`, `prompt` body, `send` payload, `return`. |
 | `script` | The declaration. | Invocable with a bare call `name(args)`. |
 | output handle | The result of a script / def / prompt call, and of a `recover` / `catch` binding. Its bytes live on disk (or in a pipe) until a force site slurps them. | `stdin h -> script()` and a `prompt h` / `prompt ${h}` body stream it; a force site slurps it to a `string`. |
+| `record` | A typed-prompt capture (`returns T`), a `const r2 = r` copy, or a required record / array field of one. Held as the parsed, canonical value; reads never re-parse JSON. | Deep field access `r.a.b.c` and enum-field comparison in `if` / `match` ([Dot notation](#prompt-agent-interaction)); widens to **canonical JSON** wherever a `string` is expected (`${r}`, a call argument, `send`, `return`). |
 
 A call **always runs at the call site** — this is lazy *slurp*, not lazy execution. The result is an output handle, not a string; the bytes are read into memory only at a force site. A huge slurp may exhaust memory — that is you asking for the bytes.
 
@@ -275,7 +276,7 @@ Validation rules:
 | Mutual exclusion | A single call step accepts `catch` or `recover` but not both. |
 | Inline-script position | `catch` / `recover` only on standalone call steps. Forbidden on inline scripts in `log` / `logerr` / `logwarn` / `return` / `const` RHS. |
 
-## `prompt` — agent interaction
+## `prompt` — agent interaction {#prompt-agent-interaction}
 
 Sends text to the configured agent backend. The body can take one of these forms:
 
@@ -293,7 +294,7 @@ Sends text to the configured agent backend. The body can take one of these forms
 | Typed `returns` | A record schema `{ field: type, … }`; fields are separated by `,` or a newline, and a trailing separator is allowed. A field type is `string` / `number` / `boolean`, a **string enum** — a union of quoted literals (`status: "approve" \| "reject" \| "unsure"`), a **nested record** (`meta: { owner: string }`), or an **array** `[type]` whose element is any type: a scalar, an enum, a record, or another array (`tags: [string]`, `grid: [[number]]`, `key_changes: [{ path: string, start: number, note: string }]`). Records and arrays nest to any depth. A field written `name?: type` is **optional**: a key that is absent or `null` counts as absent. The agent's value must match or the step fails deterministically (not a transport retry): an enum value must be exactly one of the literals, an array must be a JSON array of matching elements (an empty array is allowed), and a required field that is absent or `null` fails. Unknown keys are dropped. The checked value is stored as canonical JSON — compact, keys in declared order, absent optional fields omitted — so `${result}` prints the same bytes on every run. A malformed schema — an empty union, a trailing `\|`, an unterminated or empty bracket, postfix `[]`, or a type name (type names are not allowed inside a `returns` string) — is a compile-time error (`E_PARSE`). |
 | Named-type `returns` | Instead of a quoted schema, `returns` accepts an unquoted reference to a [named type](#type-declarations): `returns Review` or `returns lib.Review`. The resolved type is used for the schema instruction and validation exactly like a string schema, and must be a record. Compile-time `${r.field}` checks work on both forms. |
 | Capture required when `returns` | `prompt … returns "…"` or `returns TypeName` without `const` is `E_PARSE`. |
-| Dot notation | Bare `result.field` (in `return`, `if` / `match` subjects, and call arguments) and `${result.field}` **inside strings** require that the base is a typed-prompt capture and the field appears in the schema. Unquoted `${result.field}` in call-argument position is `E_VALIDATE`. A scalar or enum field reads as its text (and compares in `if` / `match`); a record or array field reads as its canonical JSON. |
+| Dot notation | Deep field access `result.a.b.c` (any depth), checked segment by segment wherever `IDENT.IDENT` is accepted: `${…}` inside strings, bare in `return`, call arguments, and `if` / `match` subjects. The base must be a record binding (a typed-prompt capture, a `const r2 = r` copy, or a required record / array field of one). An unknown segment, access through an array (`r.list.x`), or reaching through / binding / passing an **optional** record / array field is `E_VALIDATE`. Unquoted `${result.field}` in call-argument position is `E_VALIDATE`. A scalar or enum field reads as its text (`number` as JSON number text, `boolean` as `true` / `false`); an absent optional field reads `""`; a record or array field reads as **canonical JSON** in a string context. `const r2 = r` and `const f = r.meta` (a required record field) keep the record type, so later field access stays legal. In `if s == "x"` / `!=` and in `match s { … }` where `s` is an **enum-typed field**, every string literal must be one of the enum's values (`E_VALIDATE` lists them); regex comparisons and regex arms are not checked. Comparing the whole record or array (`if r == …`, `match r { … }`) is `E_VALIDATE` — compare a field. |
 | Transport retry | Transport failures retry on a backoff schedule; deterministic post-processing failures do not. See [Configuration — Prompt retry on transport failure](configuration.md#prompt-retry-on-transport-failure). |
 
 The schema is a double-quoted string, so enum literals inside it are written with escaped quotes:
@@ -493,7 +494,7 @@ if status == "ok" {
 
 | Aspect | Rule |
 |---|---|
-| Subject | Bare identifier or `IDENT.IDENT` (typed-prompt field access). |
+| Subject | Bare identifier or deep record field access `r.a.b.c`. Comparing an enum-typed field against a literal checks the literal, and comparing a whole record / array is `E_VALIDATE` — see [Dot notation](#prompt-agent-interaction). |
 | Operators | `==`, `!=` with double-quoted strings; `=~`, `!~` with `/regex/`. Mixing kinds is `E_PARSE`. |
 | `else` / `else if` | Optional. `} else {` and each `} else if <cond> {` must be on a single line (the closing `}` of the previous arm and the keyword share the line). An `else if` chain of any depth is sugar that desugars to nested `if`/`else`; each `else if` uses the same condition grammar as `if`. An empty `else if` body, an `else if` without a condition, or an `else if` split onto its own line is `E_PARSE`. |
 | Value production | `if` is a statement. For value branching use `match`. |
@@ -513,7 +514,7 @@ match cmd {
 
 | Aspect | Rule |
 |---|---|
-| Subject | Bare identifier or `IDENT.IDENT`. `$var` / `${var}` is `E_PARSE`. |
+| Subject | Bare identifier or deep record field access `r.a.b.c`. `$var` / `${var}` is `E_PARSE`. On an enum-typed field every string arm must be one of the enum's values; matching a whole record / array is `E_VALIDATE` — see [Dot notation](#prompt-agent-interaction). |
 | Patterns | String literal (exact equality), `/regex/`, or `_` (wildcard — exactly one required). |
 | Alternation | `"a" \| "b" \| /^c/ => body` — pipe-separated string literals and/or regexes share one arm, which matches if **any** alternand matches (OR). String and regex alternands may be mixed. Arm order still decides ties (first matching arm wins). `_` cannot participate (`_ \| "x"` / `"x" \| _` are `E_PARSE`); a trailing `\|` before `=>` is `E_PARSE`. |
 | Arm delimiter | Two forms, with different delimiters. In the multiline block form (`match x { … }` spread over its own lines) arms are one per line, or `;` to place several on one line, and commas are `E_PARSE`. In the compact one-line form (`const x = match s { "a" => "b", _ => "c" }`) arms are comma-separated, and `;` or a newline is `E_PARSE`. Only a comma outside a call's parentheses separates arms, so a comma inside a call's arguments (`f(x, y)`) stays in one arm. An unbalanced `(` is `E_PARSE` at the arm body's column. |

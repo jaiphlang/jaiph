@@ -28,8 +28,8 @@ import { CHAIN_KEY_ENV } from "./emit";
 import { buildStepDisplayParamPairs } from "./format-params";
 import { resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import type { DefMetadata } from "../../types";
-import { interpolateDefMetadata, resolveModuleMetadata, jsonFieldText } from "../../config";
-import { extractJson, checkValue, bindTypedCapture, describeSchema, resolveReturnsSchema, buildTypeWorld, type RecordValue, type TypeWorld } from "./schema";
+import { interpolateDefMetadata, resolveModuleMetadata } from "../../config";
+import { extractJson, checkValue, bindTypedCapture, bindRecordConst, describeSchema, resolveReturnsSchema, buildTypeWorld, readRecordText, recordPathResolver, type RecordValue, type TypeWorld } from "./schema";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import {
   decodeCallArgLiteral,
@@ -115,6 +115,13 @@ type Scope = {
    * scope, so a child's force never mutates the parent's binding.
    */
   handles?: Map<string, string>;
+  /**
+   * Record-typed bindings (typed prompt captures, `const r2 = r`) held out of
+   * band from `vars`. The parsed, canonical value is walked on every field read,
+   * so `${r}` / `${r.a.b}` never re-parse JSON; a name is bound in exactly one of
+   * `vars` / `handles` / `records`. Cloned wherever `vars` is copied to a child.
+   */
+  records?: Map<string, RecordValue>;
   env: NodeJS.ProcessEnv;
   /** Declared parameter names for the active workflow or rule. */
   declaredParamNames?: string[];
@@ -151,6 +158,7 @@ function blockChildScope(scope: Scope): Scope {
     ...scope,
     vars: new Map(scope.vars),
     handles: cloneHandles(scope),
+    records: scope.records ? new Map(scope.records) : undefined,
     locals: scope.locals ? new Map(scope.locals) : undefined,
   };
 }
@@ -286,10 +294,9 @@ export class NodeWorkflowRuntime {
   }
 
   /**
-   * Resolve an `if` / `match` subject to its value. Accepts plain identifiers
-   * (`status`) and `IDENT.IDENT` dot subjects (`r.verdict`) — the latter
-   * parses JSON from the base variable and extracts the field, mirroring
-   * `${var.field}` interpolation semantics.
+   * Resolve an `if` / `match` subject to its value: a plain identifier, deep
+   * record field access (`r.a.b.c`, walked from `scope.records`, no `JSON.parse`),
+   * or the builtin `module` record.
    */
   private async resolveSubjectValue(
     scope: Scope,
@@ -312,18 +319,14 @@ export class NodeWorkflowRuntime {
       const hr = await this.resolveHandleVar(scope, base);
       if (hr.status !== 0) return { ok: false, result: hr };
     }
-    const baseVal = scope.vars.get(base) ?? scope.env?.[base] ?? "";
-    if (dotIdx === -1) return { ok: true, value: baseVal };
-    const field = subject.slice(dotIdx + 1);
-    try {
-      const obj = JSON.parse(baseVal);
-      if (obj != null && typeof obj === "object" && field in obj) {
-        return { ok: true, value: jsonFieldText((obj as Record<string, unknown>)[field]) };
-      }
-    } catch {
-      // fall through to empty
+    const segments = dotIdx === -1 ? [] : subject.slice(dotIdx + 1).split(".");
+    if (scope.records) {
+      const recText = readRecordText(scope.records, base, segments);
+      if (recText !== undefined) return { ok: true, value: recText };
     }
-    return { ok: true, value: "" };
+    // A dotted subject on a non-record base is compiler-rejected; "" is defensive.
+    const baseVal = scope.vars.get(base) ?? scope.env?.[base] ?? "";
+    return { ok: true, value: segments.length === 0 ? baseVal : "" };
   }
 
   /**
@@ -796,7 +799,7 @@ export class NodeWorkflowRuntime {
     // data: it is appended as-is and never scanned for `${…}`, so output that
     // happens to contain `${secret}` cannot read Jaiph variables or the env.
     const fill = (text: string): string =>
-      interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope));
+      interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records));
     const captures = scanInlineCaptures(input).filter((c) => c.ref !== null);
     if (captures.length === 0) {
       return { ok: true, value: fill(input) };
@@ -1120,8 +1123,11 @@ export class NodeWorkflowRuntime {
       if (step.type === "const") {
         const v = step.value;
         if (v.kind === "literal") {
-          const exprIr = await this.interpolateWithCaptures(literalText(v.raw), scope);
+          const decoded = literalText(v.raw);
+          if (bindRecordConst(scope.records, scope.vars, step.name, decoded)) continue;
+          const exprIr = await this.interpolateWithCaptures(decoded, scope);
           if (!exprIr.ok) return this.mergeStepResult(accOut, accErr, exprIr.result);
+          scope.records?.delete(step.name);
           scope.vars.set(step.name, exprIr.value);
           continue;
         }
@@ -1483,7 +1489,7 @@ export class NodeWorkflowRuntime {
         const ref = `\${${arg.name}}`;
         const handleErr = await this.resolveHandlesInInput(scope, ref);
         if (handleErr) return handleErr;
-        resolved.push(interpolate(ref, scope.vars, scope.env, undefined, this.moduleFieldFor(scope)));
+        resolved.push(interpolate(ref, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records)));
         continue;
       }
       // A literal that is a whole nested managed call: run it and capture.
@@ -1501,7 +1507,7 @@ export class NodeWorkflowRuntime {
       const text = decodeCallArgLiteral(arg.raw);
       const handleErr = await this.resolveHandlesInInput(scope, text);
       if (handleErr) return handleErr;
-      resolved.push(interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope)));
+      resolved.push(interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records)));
     }
     return resolved;
   }
@@ -1830,8 +1836,12 @@ export class NodeWorkflowRuntime {
    * the binding.
    */
   private copyCaptureAcross(from: Scope, to: Scope, captureName: string): void {
-    const value = from.vars.get(captureName);
-    if (value !== undefined) to.vars.set(captureName, value);
+    const record = from.records?.get(captureName);
+    if (record !== undefined) (to.records ??= new Map()).set(captureName, record);
+    else {
+      const value = from.vars.get(captureName);
+      if (value !== undefined) to.vars.set(captureName, value);
+    }
     const prefix = `${captureName}_`;
     for (const [k, v] of from.vars) {
       if (k.startsWith(prefix)) to.vars.set(k, v);
@@ -2061,10 +2071,11 @@ export class NodeWorkflowRuntime {
           output: lastOutput,
         };
       }
-      // The capture binds the record's canonical JSON, not the agent's raw text,
-      // so downstream reads (`${r}`, `${r.field}`) are stable byte-for-byte.
+      // The capture binds the parsed, canonical record (walked on each read), not
+      // the agent's raw text, so `${r}` / `${r.field}` are stable byte-for-byte.
       if (captureName) {
-        bindTypedCapture(scope.vars, captureName, checked.value as { [key: string]: RecordValue }, schemaFields);
+        const rec = checked.value as { [key: string]: RecordValue };
+        bindTypedCapture((scope.records ??= new Map()), scope.vars, captureName, rec, schemaFields);
       }
     } else if (captureName) {
       scope.vars.set(captureName, lastFinal);

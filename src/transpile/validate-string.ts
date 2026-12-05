@@ -10,6 +10,8 @@
  */
 
 import { jaiphError } from "../errors";
+import type { TypeExpr } from "../prompt-schema";
+import { topFieldNames } from "./validate-field-path";
 // `validateJaiphStringContent` / `extractInlineCaptures` now live in the parse
 // layer (they need `parseCallRef`); imported through the parse public entry and
 // re-exported so compile-time callers keep importing them from this module.
@@ -19,10 +21,11 @@ export type { InlineCapture } from "../parser";
 
 export interface DotFieldRef {
   varName: string;
-  fieldName: string;
+  segments: string[];
 }
 
-const DOT_FIELD_RE = /\$\{([a-zA-Z_][a-zA-Z0-9_]*)\.([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
+// A braced reference with at least one dot: `${r.a}`, `${r.a.b.c}`.
+const DOT_FIELD_RE = /\$\{([a-zA-Z_][a-zA-Z0-9_]*)((?:\.[a-zA-Z_][a-zA-Z0-9_]*)+)\}/g;
 
 const SIMPLE_BRACED_IDENT = /\$\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
 
@@ -38,8 +41,8 @@ export function validateSimpleInterpolationIdentifiers(
   context: string,
   knownVars: Set<string>,
   scopeLabel: "def",
-  /** Typed prompt captures: map capture name → returns schema field names (for `${base}` / `${base_field}`). */
-  promptFieldSchemas?: Map<string, string[]>,
+  /** Record-typed bindings (name → resolved type): enables the legacy `${base_field}` export form. */
+  recordTypes?: Map<string, TypeExpr>,
   /** Extra variable names from `call() catch` bindings. */
   recoverBindings?: Set<string>,
   /** Script names in the current module — `${scriptName}` is rejected because scripts cannot be interpolated. */
@@ -55,13 +58,13 @@ export function validateSimpleInterpolationIdentifiers(
     if (knownVars.has(name)) {
       continue;
     }
-    if (promptFieldSchemas) {
+    if (recordTypes) {
       let okUnderscore = false;
-      for (const [captureName, fields] of promptFieldSchemas) {
+      for (const [captureName, type] of recordTypes) {
         const prefix = `${captureName}_`;
         if (name.startsWith(prefix)) {
           const fieldName = name.slice(prefix.length);
-          if (fieldName && fields.includes(fieldName)) {
+          if (fieldName && topFieldNames(type).includes(fieldName)) {
             okUnderscore = true;
             break;
           }
@@ -90,13 +93,13 @@ export function validateSimpleInterpolationIdentifiers(
   }
 }
 
-/** Extract ${var.field} dot-notation references from string content (unquoted). */
+/** Extract ${var.a.b.c} dot-notation references from string content (unquoted). */
 export function extractDotFieldRefs(content: string): DotFieldRef[] {
   const refs: DotFieldRef[] = [];
   const re = new RegExp(DOT_FIELD_RE.source, "g");
   let m: RegExpExecArray | null;
   while ((m = re.exec(content)) !== null) {
-    refs.push({ varName: m[1], fieldName: m[2] });
+    refs.push({ varName: m[1], segments: m[2].split(".").slice(1) });
   }
   return refs;
 }

@@ -1,6 +1,8 @@
 import type { Def, Expr } from "../types";
+import type { TypeExpr } from "../prompt-schema";
 import { validatePromptDefBody } from "./validate-prompt-def";
-import { returnsFieldNames } from "./validate-types";
+import { returnsType } from "./validate-types";
+import { constRecordType, wholeInterpolationPath } from "./validate-field-path";
 import {
   DEF_SCOPE,
   localDeclName,
@@ -26,19 +28,19 @@ import {
  * Per-module immutable context handed to {@link validateDef}. `baseCtx` is a
  * {@link ValidatorCtx} minus the fields that vary per step / per lexical scope.
  * `moduleScripts` is the module-level script set — a nested decl may shadow one,
- * a `const` / capture may not. `resolvePromptReturnFields` resolves a
- * module-level named prompt's `returns` field names (nested prompts resolve from
+ * a `const` / capture may not. `resolvePromptReturnType` resolves a
+ * module-level named prompt's `returns` record type (nested prompts resolve from
  * the scope first).
  */
 export type BaseDefCtx = Omit<
   ValidatorCtx,
-  "scope" | "knownVars" | "promptSchemas" | "promptCaptures" | "forwardConsts" | "recoverBindings"
+  "scope" | "knownVars" | "recordTypes" | "forwardConsts" | "recoverBindings"
 >;
 
 export interface DefScopeModuleCtx {
   baseCtx: BaseDefCtx;
   moduleScripts: Set<string>;
-  resolvePromptReturnFields: (ref: string) => string[] | undefined;
+  resolvePromptReturnType: (ref: string) => TypeExpr | undefined;
 }
 
 /**
@@ -53,10 +55,8 @@ interface LexScope {
   vars: Set<string>;
   /** Nested `script` / `def` / `prompt` decls declared so far in this scope. */
   locals: Map<string, LocalSym>;
-  /** Typed prompt captures (name → returns fields) declared so far in this scope. */
-  promptSchemas: Map<string, string[]>;
-  /** Prompt-result captures (typed or untyped) declared so far in this scope. */
-  promptCaptures: Set<string>;
+  /** Record-typed bindings (name → resolved record/array type) declared so far in this scope. */
+  recordTypes: Map<string, TypeExpr>;
   /** Rebind-conflict bindings introduced in this scope (params, consts, captures, decls, iterators). */
   bindings: Map<string, { kind: string; line: number }>;
   /** `const`s declared later in this scope, not yet reached (forward-reference set). */
@@ -68,8 +68,7 @@ function childScope(parent: LexScope): LexScope {
     parent,
     vars: new Set(),
     locals: new Map(),
-    promptSchemas: new Map(),
-    promptCaptures: new Set(),
+    recordTypes: new Map(),
     bindings: new Map(),
     pending: new Set(),
   };
@@ -80,14 +79,6 @@ function flatVars(scope: LexScope): Set<string> {
   const out = new Set<string>();
   for (let c: LexScope | undefined = scope; c; c = c.parent) {
     for (const v of c.vars) out.add(v);
-  }
-  return out;
-}
-
-function flatPromptCaptures(scope: LexScope): Set<string> {
-  const out = new Set<string>();
-  for (let c: LexScope | undefined = scope; c; c = c.parent) {
-    for (const v of c.promptCaptures) out.add(v);
   }
   return out;
 }
@@ -109,10 +100,10 @@ function flatLocals(scope: LexScope): Map<string, LocalSym> {
   return out;
 }
 
-function flatPromptSchemas(scope: LexScope): Map<string, string[]> {
-  const out = new Map<string, string[]>();
+function flatRecordTypes(scope: LexScope): Map<string, TypeExpr> {
+  const out = new Map<string, TypeExpr>();
   for (let c: LexScope | undefined = scope; c; c = c.parent) {
-    for (const [k, v] of c.promptSchemas) if (!out.has(k)) out.set(k, v);
+    for (const [k, v] of c.recordTypes) if (!out.has(k)) out.set(k, v);
   }
   return out;
 }
@@ -135,7 +126,7 @@ export function validateDef(
   inheritedKnownVars: Set<string>,
   inheritedLocals: Map<string, LocalSym>,
 ): void {
-  const { baseCtx, moduleScripts, resolvePromptReturnFields } = mod;
+  const { baseCtx, moduleScripts, resolvePromptReturnType } = mod;
   const diag = baseCtx.diag;
   const filePath = baseCtx.ast.filePath;
   const typeWorld = baseCtx.typeWorld;
@@ -180,8 +171,7 @@ export function validateDef(
       ...baseCtx,
       scope: DEF_SCOPE,
       knownVars: flatVars(scope),
-      promptSchemas: flatPromptSchemas(scope),
-      promptCaptures: flatPromptCaptures(scope),
+      recordTypes: flatRecordTypes(scope),
       forwardConsts: flatPending(scope),
       refCtx,
       localScripts: refCtx.localScripts,
@@ -190,20 +180,21 @@ export function validateDef(
     };
   };
 
-  // The `returns` field names of a prompt expr, for `${capture.field}` checks: a
-  // nested named prompt resolves from the visible scope first (so a `returns`
-  // prompt declared inside a branch is typed only there), then the module-level
-  // resolver; an inline prompt carries its own `returns` / `returnsRef`.
-  const promptFieldNames = (
+  // The resolved record type of a prompt expr, for deep field access / enum
+  // checks: a nested named prompt resolves from the visible scope first (so a
+  // `returns` prompt declared inside a branch is typed only there), then the
+  // module-level resolver; an inline prompt carries its own `returns` /
+  // `returnsRef`. A prompt without `returns` is untyped (`undefined`).
+  const promptRecordType = (
     expr: Extract<Expr, { kind: "prompt" }>,
     scope: LexScope,
-  ): string[] | undefined => {
+  ): TypeExpr | undefined => {
     if (expr.name !== undefined) {
       const local = flatLocals(scope).get(expr.name);
-      if (local?.kind === "prompt") return returnsFieldNames(local.prompt, filePath, typeWorld);
-      return resolvePromptReturnFields(expr.name);
+      if (local?.kind === "prompt") return returnsType(local.prompt, filePath, typeWorld);
+      return resolvePromptReturnType(expr.name);
     }
-    return returnsFieldNames(expr, filePath, typeWorld);
+    return returnsType(expr, filePath, typeWorld);
   };
 
   const descend = (
@@ -224,9 +215,13 @@ export function validateDef(
         scope.vars.add(s.name);
         scope.pending.delete(s.name);
         if (s.value.kind === "prompt") {
-          scope.promptCaptures.add(s.name);
-          const fields = promptFieldNames(s.value, scope);
-          if (fields !== undefined) scope.promptSchemas.set(s.name, fields);
+          const recType = promptRecordType(s.value, scope);
+          if (recType !== undefined) scope.recordTypes.set(s.name, recType);
+        } else if (s.value.kind === "literal") {
+          // `const r2 = r` / `const f = r.meta`: a whole-string interpolation of
+          // a record path carries the record / array type to the new binding.
+          const recType = constRecordType(flatRecordTypes(scope), wholeInterpolationPath(s.value.raw));
+          if (recType !== undefined) scope.recordTypes.set(s.name, recType);
         }
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
         continue;
@@ -262,9 +257,8 @@ export function validateDef(
           checkBinding(scope, s.captureName, "capture", captureLoc, false);
           scope.vars.add(s.captureName);
           if (s.body.kind === "prompt") {
-            scope.promptCaptures.add(s.captureName);
-            const fields = promptFieldNames(s.body, scope);
-            if (fields !== undefined) scope.promptSchemas.set(s.captureName, fields);
+            const recType = promptRecordType(s.body, scope);
+            if (recType !== undefined) scope.recordTypes.set(s.captureName, recType);
           }
         }
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
@@ -317,8 +311,7 @@ export function validateDef(
   const root: LexScope = {
     vars: new Set<string>([...inheritedKnownVars, ...envNames, ...def.params]),
     locals: new Map(inheritedLocals),
-    promptSchemas: new Map(),
-    promptCaptures: new Set(),
+    recordTypes: new Map(),
     bindings: new Map(def.params.map((p) => [p, { kind: "parameter", line: def.loc.line }])),
     pending: new Set(),
   };

@@ -1,6 +1,6 @@
 import type { Diagnostics } from "../diagnostics";
 import type { jaiphModule, TypeRef } from "../types";
-import { schemaFieldNames } from "../prompt-schema";
+import { parseReturnsSchema, schemaFieldNames, type TypeExpr } from "../prompt-schema";
 import {
   buildTypeWorld,
   checkTypeDecl,
@@ -70,6 +70,28 @@ export function returnsFieldNames(
   if (spec.returnsRef !== undefined) {
     const res = resolveReturnsRef(spec.returnsRef, modulePath, world);
     return res.ok && res.type.kind === "record" ? res.type.fields.map((f) => f.name) : [];
+  }
+  return undefined;
+}
+
+/**
+ * The fully-resolved record `TypeExpr` of a prompt's `returns`, for deep field
+ * access and enum-literal checks: the parsed `returns "{ … }"` schema, or the
+ * expanded `returns <TypeName>` (type references inlined). `undefined` when the
+ * spec has no `returns` or (defensively) does not resolve to a record.
+ */
+export function returnsType(
+  spec: { returns?: string; returnsRef?: TypeRef },
+  modulePath: string,
+  world: TypeWorld,
+): TypeExpr | undefined {
+  if (spec.returns !== undefined) {
+    const parsed = parseReturnsSchema(spec.returns);
+    return parsed.ok ? { kind: "record", fields: parsed.fields } : undefined;
+  }
+  if (spec.returnsRef !== undefined) {
+    const res = resolveReturnsRef(spec.returnsRef, modulePath, world);
+    return res.ok && res.type.kind === "record" ? res.type : undefined;
   }
   return undefined;
 }

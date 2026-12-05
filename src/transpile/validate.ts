@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { Diagnostics } from "../diagnostics";
 import type { jaiphModule } from "../types";
+import type { TypeExpr } from "../prompt-schema";
 import type { ModuleGraph } from "./module-graph";
 import {
   resolveRouteTargetParams,
@@ -15,7 +16,7 @@ import { validateTestBlocks } from "./validate-tests";
 import {
   validatePromptDefs,
   buildWorld,
-  returnsFieldNames,
+  returnsType,
   validateTypeDecls,
 } from "./validate-prompt-def";
 
@@ -169,13 +170,13 @@ export function validateModuleInto(
     typeWorld,
   };
 
-  // `r.field` field names for a module-level or imported named prompt: resolved
-  // from its `returns "{ … }"` schema or its `returns <TypeName>` reference in
-  // the prompt's own module scope.
-  const resolvePromptReturnFields = (ref: string): string[] | undefined => {
+  // The resolved record type of a module-level or imported named prompt, for
+  // deep `r.a.b` access and enum checks: resolved from its `returns "{ … }"`
+  // schema or its `returns <TypeName>` reference in the prompt's own module scope.
+  const resolvePromptReturnType = (ref: string): TypeExpr | undefined => {
     const def = resolvePromptDef(ref, ast, refCtx);
     if (!def) return undefined;
-    return returnsFieldNames(def, def.modulePath, typeWorld);
+    return returnsType(def, def.modulePath, typeWorld);
   };
 
   validateTypeDecls(diag, ast, typeWorld);
@@ -210,7 +211,7 @@ export function validateModuleInto(
   const modCtx: DefScopeModuleCtx = {
     baseCtx,
     moduleScripts: localScripts,
-    resolvePromptReturnFields,
+    resolvePromptReturnType,
   };
 
   for (const workflow of ast.defs) {

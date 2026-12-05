@@ -148,16 +148,16 @@ export function isBareIdentifier(token: string): boolean {
 }
 
 /**
- * Bare `IDENT.IDENT` (typed-prompt field access sugar).
+ * Bare `IDENT.IDENT.…` deep record field access sugar (any depth).
  * Same shape as return / if / match subjects — not a module-qualified call ref.
  */
 export function isBareDottedIdentifier(token: string): boolean {
-  return /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(token);
+  return /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/.test(token);
 }
 
-/** True when a token is a bare Jaiph interpolation ref: `${name}` or `${name.field}`. */
+/** True when a token is a bare Jaiph interpolation ref: `${name}` or `${name.a.b.c}`. */
 export function isJaiphInterpolationRef(token: string): boolean {
-  return /^\$\{[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?\}$/.test(token);
+  return /^\$\{[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\}$/.test(token);
 }
 
 /**
