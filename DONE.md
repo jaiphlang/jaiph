@@ -1445,3 +1445,28 @@ Let programs build records directly: `const r = { status: "approve", changes: []
 - `integration/format-roundtrip.test.ts` covers short and long literals.
 - `docs/language.md` (`const`, `return`, Value types, a "Record literals" section) and `docs/grammar.md` (productions and validation catalog; mind the 380-body-line cap in `integration/docs-grammar-language-split.test.ts`) updated. CHANGELOG entry under Unreleased.
 - `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
+
+## Typed records 6/11: def return types `def name(params): T`
+
+Completed: 2026-12-05
+
+Let a def declare the record type it returns, checked at compile time, so callers get typed values. The full design is `design/2026-12-05-typed-records.md` ("`def name(params): T`"). Requires record values with static types in the validator and `Scope.records` at runtime, typed results from `prompt … returns T` and `script … returns T`, and record literals with the shared assignability module. If those are not in the tree, stop and report it.
+
+### Required behavior
+
+1. **Syntax.** `def name(params): type_expr {` (also with `export`, and for nested defs). The `def_decl` production in `docs/grammar.md` gains `[ ":" type_expr ]` between `)` and `{`. `Def` in `src/types.ts` gains `returnType?`.
+2. **Return checks.** In a def with a return type, every `return` — including a `return` inside `catch` / `recover` bodies that returns from the def — must be assignable to that type (design doc "Assignability"; call the shared assignability module added with record literals, for example `src/transpile/type-assign.ts`). A record literal in a `return` is checked against `T` contextually. A string-typed return is `E_VALIDATE` (`def "x" returns Review, got string; text becomes a record only through a prompt or script that declares returns Review`). A record of a different shape is `E_VALIDATE` naming the first differing field. A bare `return` with no value is `E_VALIDATE`.
+3. **Definite return.** A step list definitely returns if it contains a top-level `return` or `fail`, or an `if` with an `else` where every branch definitely returns. A typed def that can finish without returning is `E_VALIDATE` (`def "x" declares : Review but can finish without returning one`) at the def's line.
+4. **Callers.** `const r = typed()` and `alias.typed()` bind a record of type `T` (validator static type and `Scope.records`). `async typed()` is `Handle<T>`; resolving it (every existing force site) yields the record. Passing `typed()`'s result into string positions widens to canonical JSON.
+5. **Runtime.** `StepResult` gains `returnRecord`. A typed def sets it, `executeSteps` / call sites propagate it like `returnValue`, and `recover` / `catch` return propagation carries it. An entry def's typed return is written to the return file as canonical JSON.
+6. **Untyped defs** are unchanged.
+7. **Formatter** emits `def name(a, b): Review {`.
+
+### Acceptance
+
+- Parser tests for the header form (with and without params, `export`, nested, imported-type reference) and malformed forms (`def f():`, `def f() Review {`) with line and column.
+- Validator tests: string return (with the hint), wrong-shape return, return inside `catch`, missing return on one `if` branch, `fail` as a terminating step, cross-module typed call with field access.
+- Runtime tests: record propagates through `return`, through `async` + resolve, through `catch` return, and to the entry return file as canonical JSON.
+- An e2e test (new `e2e/tests/NNN_typed_def_return.sh`) chaining prompt `returns` → typed def → caller field access → script argument.
+- Round-trip formatter test. `docs/language.md` (def section and `return` rules) and `docs/grammar.md` updated. CHANGELOG entry under Unreleased.
+- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.

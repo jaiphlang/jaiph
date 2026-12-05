@@ -1,9 +1,9 @@
-import type { Def, Expr } from "../types";
+import type { Def, StepDef, Expr } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import { expandType, expandErrorMessage } from "../type-world";
 import { checkLiteralAgainst, inferExprType, inferLiteralType, toTypeExpr, type LiteralTypeCtx } from "./validate-literal";
 import { validatePromptDefBody } from "./validate-prompt-def";
-import { returnsType, validateScriptReturns } from "./validate-types";
+import { defReturnRecordType, returnsType, validateScriptReturns } from "./validate-types";
 import { constRecordType, wholeInterpolationPath } from "./validate-field-path";
 import {
   DEF_SCOPE,
@@ -44,6 +44,7 @@ export interface DefScopeModuleCtx {
   moduleScripts: Set<string>;
   resolvePromptReturnType: (ref: string) => TypeExpr | undefined;
   resolveScriptReturnType: (ref: string) => TypeExpr | undefined;
+  resolveDefReturnType: (ref: string) => TypeExpr | undefined;
 }
 
 /**
@@ -129,10 +130,27 @@ export function validateDef(
   inheritedKnownVars: Set<string>,
   inheritedLocals: Map<string, LocalSym>,
 ): void {
-  const { baseCtx, moduleScripts, resolvePromptReturnType, resolveScriptReturnType } = mod;
+  const { baseCtx, moduleScripts, resolvePromptReturnType, resolveScriptReturnType, resolveDefReturnType } = mod;
   const diag = baseCtx.diag;
   const filePath = baseCtx.ast.filePath;
   const typeWorld = baseCtx.typeWorld;
+
+  // The def's declared return type, expanded (`def name(): T`). An unresolvable
+  // type ref is reported here and leaves `returnTarget` undefined, which disables
+  // the per-return and definite-return checks so one error is not two.
+  let returnTarget: TypeExpr | undefined;
+  let returnTypeName = "";
+  if (def.returnType !== undefined) {
+    returnTypeName = annotationName(def.returnType);
+    const expanded = expandType(def.returnType, filePath, typeWorld);
+    if (!expanded.ok) {
+      diag.capture(() =>
+        diag.error(filePath, def.loc.line, def.loc.col, "E_VALIDATE", expandErrorMessage(expanded.error, returnTypeName)),
+      );
+    } else {
+      returnTarget = expanded.type;
+    }
+  }
 
   // Non-throwing rebind report: record the diagnostic but keep validating, so a
   // rebind never suppresses the rest of the def and the collector sees the full
@@ -201,15 +219,26 @@ export function validateDef(
   };
 
   // The resolved record type of a `const c = load()` / `async load()` call to a
-  // typed script: a nested script resolves from the visible scope (so a
-  // `returns` script declared inside a branch types `c.field` only there), then
-  // the module-level / imported resolver. A def / prompt local shadowing the
-  // name, or an untyped script, is `undefined` (its result stays a string).
+  // typed script or typed def: a nested script / def resolves from the visible
+  // scope (so a `returns` script or `: T` def declared inside a branch types
+  // `c.field` only there), then the module-level / imported resolvers. A prompt
+  // local shadowing the name, or an untyped script / def, is `undefined` (its
+  // result stays a string).
   const callRecordType = (ref: string, scope: LexScope): TypeExpr | undefined => {
     const local = flatLocals(scope).get(ref);
-    if (local) return local.kind === "script" ? returnsType(local.script, filePath, typeWorld) : undefined;
-    return resolveScriptReturnType(ref);
+    if (local) {
+      if (local.kind === "script") return returnsType(local.script, filePath, typeWorld);
+      if (local.kind === "def") return defReturnRecordType(local.def.returnType, filePath, typeWorld);
+      return undefined;
+    }
+    return resolveScriptReturnType(ref) ?? resolveDefReturnType(ref);
   };
+
+  const litCtxFor = (scope: LexScope): LiteralTypeCtx => ({
+    recordTypes: flatRecordTypes(scope),
+    resolveCallType: (ref) => callRecordType(ref, scope),
+    resolvePromptType: (e) => promptRecordType(e, scope),
+  });
 
   const descend = (
     steps: Def["steps"],
@@ -228,11 +257,7 @@ export function validateDef(
         // A `const` is visible in its own RHS (self-reference behavior unchanged).
         scope.vars.add(s.name);
         scope.pending.delete(s.name);
-        const litCtx = (): LiteralTypeCtx => ({
-          recordTypes: flatRecordTypes(scope),
-          resolveCallType: (ref) => callRecordType(ref, scope),
-          resolvePromptType: (e) => promptRecordType(e, scope),
-        });
+        const litCtx = (): LiteralTypeCtx => litCtxFor(scope);
         if (s.annotation !== undefined) {
           // `const r: T = value` — assignability check; the binding gets type T.
           // Wrapped so an `E_VALIDATE` here is collected, not a fatal bailout.
@@ -357,6 +382,12 @@ export function validateDef(
 
       // return / send / say
       diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
+      // A typed def checks every `return` — including one inside a `catch` /
+      // `recover` body, reached here through the recursive descent — against the
+      // declared return type.
+      if (s.type === "return" && returnTarget !== undefined) {
+        diag.capture(() => checkTypedReturn(diag, filePath, def.name, returnTypeName, s, returnTarget!, litCtxFor(scope)));
+      }
     }
   };
 
@@ -369,6 +400,66 @@ export function validateDef(
     pending: new Set(),
   };
   descend(def.steps, root, undefined);
+
+  // Definite return: a typed def whose body can finish without returning is
+  // `E_VALIDATE` at the def's line.
+  if (returnTarget !== undefined && !definitelyReturns(def.steps)) {
+    diag.capture(() =>
+      diag.error(
+        filePath,
+        def.loc.line,
+        def.loc.col,
+        "E_VALIDATE",
+        `def "${def.name}" declares : ${returnTypeName} but can finish without returning one`,
+      ),
+    );
+  }
+}
+
+/**
+ * Check one typed-def `return` against the declared type `target`. A plain-string
+ * return for a record type gets the "text becomes a record only through a prompt
+ * or script" hint; a wrong-shape record names the first differing field (through
+ * the shared assignability message).
+ */
+function checkTypedReturn(
+  diag: import("../diagnostics").Diagnostics,
+  filePath: string,
+  defName: string,
+  typeName: string,
+  s: Extract<StepDef, { type: "return" }>,
+  target: TypeExpr,
+  litCtx: LiteralTypeCtx,
+): void {
+  const res = checkLiteralAgainst(s.value, target, litCtx);
+  if (res.ok) return;
+  const topInfer = inferExprType(s.value, litCtx);
+  const isString =
+    topInfer.ok &&
+    ((topInfer.type.kind === "scalar" && topInfer.type.type === "string") || topInfer.type.kind === "string_lit");
+  const message =
+    isString && target.kind === "record"
+      ? `def "${defName}" returns ${typeName}, got string; text becomes a record only through a prompt or script that declares returns ${typeName}`
+      : `def "${defName}" returns ${typeName}: ${res.message}`;
+  const loc = s.value.kind === "record_lit" || s.value.kind === "array_lit" ? s.value.loc : s.loc;
+  diag.error(filePath, loc.line, loc.col, "E_VALIDATE", message);
+}
+
+/**
+ * Does a step list definitely return (or `fail`) on every path? True when it
+ * contains a top-level `return` or a `fail`, or an `if` with an `else` where both
+ * branches definitely return (an `else if` chain nests as the `else` branch's own
+ * `if`). Loops and `catch` / `recover` bodies are not counted — they may not run.
+ */
+function definitelyReturns(steps: StepDef[]): boolean {
+  for (const s of steps) {
+    if (s.type === "return") return true;
+    if (s.type === "say" && s.level === "fail") return true;
+    if (s.type === "if" && s.elseBody !== undefined && definitelyReturns(s.body) && definitelyReturns(s.elseBody)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Display name of an annotation type (`Review`, `lib.Review`, or its shape). */

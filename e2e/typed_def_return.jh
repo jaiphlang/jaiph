@@ -1,0 +1,28 @@
+#!/usr/bin/env jaiph
+# Fixture: a prompt `returns T` feeds a typed def `def review(diff): Review`.
+# The def returns the captured record; a caller reads a field off the returned
+# record and passes another field as a script argument (the field widens to the
+# script's argv as text). Exercises prompt returns → typed def → caller field
+# access → script argument in one chain.
+
+type Review = {
+  status: "approve" | "reject",
+  note: string,
+}
+
+prompt review_diff(diff) = "Review this diff: ${diff}" returns Review
+
+script announce = 'printf "announce:%s" "$1"'
+
+# A typed def: its captured prompt record flows out through `return`.
+def review(diff): Review {
+  const r = prompt review_diff(diff)
+  return r
+}
+
+# Caller: field access on the typed def's result, then a field as a script arg.
+export def main(diff) {
+  const r = review(diff)
+  const said = announce(r.note)
+  return "${r.status}|${said}"
+}

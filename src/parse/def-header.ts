@@ -1,4 +1,6 @@
 import type { StepDef } from "../types";
+import type { TypeExpr } from "../prompt-schema";
+import { parseTypeExpr } from "../prompt-schema";
 import type { Token } from "./lexer";
 import { fail, parseParamList } from "./core";
 import { declHead, isPunct, keyOf } from "./body-cursor";
@@ -13,11 +15,45 @@ export interface DefHeader {
   name: string;
   params: string[];
   exported: boolean;
+  /** Declared return type (`def name(params): T { … }`), absent when untyped. */
+  returnType?: TypeExpr;
 }
 
 /**
- * Parse a `[export] def name(params) {` header from line `raw` and its tokens
- * (`BodyCursor.lineTokensOf`). The parameter list runs to the first `)`.
+ * Split the text after `)` into an optional `: type_expr` return annotation and
+ * the remaining text that must open the body (`{ …`). Returns `null` when there
+ * is no `:` return annotation (the caller then checks the body brace as before).
+ * The body `{` is the first `{` at bracket depth 0 that follows some type
+ * content, so an inline record return type (`{ a: string }`) is matched whole and
+ * its own `{` is never mistaken for the body opener.
+ */
+function splitReturnAnnotation(after: string): { typeText: string; bodyRest: string } | null {
+  const colonIdx = after.indexOf(":");
+  if (colonIdx === -1 || after.slice(0, colonIdx).trim() !== "") return null;
+  let depth = 0;
+  let seenContent = false;
+  for (let i = colonIdx + 1; i < after.length; i += 1) {
+    const ch = after[i]!;
+    if (ch === "{" && depth === 0 && seenContent) {
+      return { typeText: after.slice(colonIdx + 1, i), bodyRest: after.slice(i) };
+    }
+    if (ch === "{" || ch === "[") {
+      depth += 1;
+      seenContent = true;
+    } else if (ch === "}" || ch === "]") {
+      depth -= 1;
+    } else if (!/\s/.test(ch)) {
+      seenContent = true;
+    }
+  }
+  return { typeText: after.slice(colonIdx + 1), bodyRest: "" };
+}
+
+/**
+ * Parse a `[export] def name(params)[: T] {` header from line `raw` and its
+ * tokens (`BodyCursor.lineTokensOf`). The parameter list runs to the first `)`;
+ * an optional `: type_expr` return annotation (typed-records 6/11) sits between
+ * `)` and `{`.
  */
 export function parseDefHeader(filePath: string, raw: string, lineNo: number, toks: Token[]): DefHeader {
   const head = declHead(toks, "def");
@@ -34,10 +70,45 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
     );
   }
 
-  const brace = close === -1 ? null : /^\s*\{/.exec(after);
+  // Optional `: type_expr` return annotation between `)` and `{`.
+  let returnType: TypeExpr | undefined;
+  let braceText = after;
+  if (close !== -1) {
+    const ann = splitReturnAnnotation(after);
+    if (ann) {
+      const colonCol = close + 1 + after.indexOf(":") + 1;
+      const typeText = ann.typeText.trim();
+      if (typeText === "") {
+        fail(filePath, `def return type is empty: write the type after ':' (def ${name}(): Review { … })`, lineNo, colonCol);
+      }
+      const parsed = parseTypeExpr(typeText);
+      if (!parsed.ok) {
+        fail(filePath, parsed.message, lineNo, colonCol + 1);
+      }
+      if (!/^\s*\{/.test(ann.bodyRest)) {
+        fail(filePath, `def declarations require braces: def ${name}(): ${typeText} { … }`, lineNo, colonCol);
+      }
+      returnType = parsed.type;
+      braceText = ann.bodyRest;
+    }
+  }
+
+  const brace = close === -1 ? null : /^\s*\{/.exec(braceText);
   if (!head || !brace) {
     const loose = keyOf(head?.name);
     if (loose !== undefined) {
+      // After `)` with non-brace, non-annotation text (`def f() Review {`): a
+      // return type needs a leading colon.
+      const trailing = braceText.trim();
+      if (trailing !== "" && !trailing.startsWith("{")) {
+        const trailCol = close + 1 + (braceText.length - braceText.trimStart().length) + 1;
+        fail(
+          filePath,
+          `def return type needs a colon: def ${loose}(): ${trailing.replace(/\s*\{.*$/, "").trim()} { … }`,
+          lineNo,
+          trailCol,
+        );
+      }
       fail(
         filePath,
         `def declarations require parentheses: def ${loose}() { … } or def ${loose}(params) { … }`,
@@ -47,7 +118,7 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
     fail(filePath, "invalid def declaration", lineNo);
   }
 
-  if (after.slice(brace[0].length).trim() !== "") {
+  if (braceText.slice(brace[0].length).trim() !== "") {
     fail(filePath, "expected newline after '{'", lineNo);
   }
 
@@ -55,6 +126,7 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
     name: head.name.text,
     params: parseParamList(filePath, raw.slice(open!.col, close), lineNo, open!.col + 1),
     exported: head.at === 1,
+    ...(returnType !== undefined ? { returnType } : {}),
   };
 }
 

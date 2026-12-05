@@ -5,6 +5,7 @@ import {
   buildTypeWorld,
   checkTypeDecl,
   expandErrorMessage,
+  expandType,
   resolveReturnsRef,
   type TypeWorld,
 } from "../type-world";
@@ -98,6 +99,23 @@ export function returnsFieldNames(
     return res.ok && res.type.kind === "record" ? res.type.fields.map((f) => f.name) : [];
   }
   return undefined;
+}
+
+/**
+ * The record / array `TypeExpr` a typed def returns, for a caller's deep
+ * `r.a.b` access on `const c = typed()` (typed-records 6/11). Expands any
+ * `type_ref` against `modulePath`'s type world. `undefined` for an untyped def,
+ * an unresolvable type, or a scalar / enum return (which has no fields to walk).
+ */
+export function defReturnRecordType(
+  returnType: TypeExpr | undefined,
+  modulePath: string,
+  world: TypeWorld,
+): TypeExpr | undefined {
+  if (returnType === undefined) return undefined;
+  const ex = expandType(returnType, modulePath, world);
+  if (!ex.ok) return undefined;
+  return ex.type.kind === "record" || ex.type.kind === "array" ? ex.type : undefined;
 }
 
 /**

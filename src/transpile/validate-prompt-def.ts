@@ -6,7 +6,7 @@ import { validateReturnsRef } from "./validate-types";
 
 // Re-export the named-type validation helpers so `validate.ts` reaches them
 // through this already-imported module (keeps its import fan-out under the cap).
-export { buildWorld, returnsFieldNames, returnsType, validateScriptReturns, validateTypeDecls } from "./validate-types";
+export { buildWorld, defReturnRecordType, returnsFieldNames, returnsType, validateScriptReturns, validateTypeDecls } from "./validate-types";
 import {
   validatePromptString,
   validateSimpleInterpolationIdentifiers,

@@ -58,7 +58,7 @@ Crossings: interpolating, an `if` subject, or a call argument on a handle **is**
 | `config { … }` | Module-level configuration block (`agent.*`, `run.*`, and `module.*`). See [Configuration](configuration.md). |
 | `script name [use KEY …] = … [returns T]` | Executable definition. Invoked with a bare call `name(args)`. The optional `use` clause requests host env keys for this script's subprocess; each key must be granted with `--env KEY[=VALUE]` (see [Subprocess environment](#subprocess-environment)). An optional [`returns T`](#script) declares the record type its stdout parses into. |
 | `prompt name([params]) [use KEY …] = …` | Named, parameterised [prompt](#named-prompts). Invoked with `prompt name(args)`, never a bare call `name(args)`. The optional `use` clause requests host env keys for this prompt's agent subprocess (same `--env` grant as a script). |
-| `def name([params]) { … }` | Interpreted callable. Invoked with a bare call `name(args)`. `export def main` is the `jaiph run` entry; it is optional in library modules. |
+| `def name([params]) [: T] { … }` | Interpreted callable. Invoked with a bare call `name(args)`. An optional [`: T` return type](#def-return-types) declares the record type the def returns. `export def main` is the `jaiph run` entry; it is optional in library modules. |
 
 Visibility: same-file, all names. Across `import`, only names in `mod.exports` (`E_VALIDATE: "<name>" is not exported from module "<alias>"`). Zero exports means nothing is public.
 
@@ -120,7 +120,7 @@ There are nine `StepDef` variants. A body line that is not one of these statemen
 |---|---|---|
 | `exec` | call / `prompt` / standalone `match` | Side-effecting managed call statement. The discriminator (call / inline_script / prompt / match) lives in `body.kind`. Carries optional `catch` or `recover`. |
 | `const` | `const NAME = <expr>` | Bind a value expression to a name. |
-| `return` | `return <expr>` | Set the managed return value. |
+| `return` | `return <expr>` | Set the managed return value. In a [typed def](#def-return-types) the value is checked assignable to the declared return type. |
 | `send` | `send <expr> -> channel` | Enqueue a payload on a channel for the current def context. |
 | `say` | `log` / `logerr` / `logwarn` / `fail` | `level: "log"` / `"logerr"` / `"logwarn"` / `"fail"`. `level: "fail"` aborts with the message. |
 | `if` | `if <subject> <op> <operand> { … } [ else if … { … } ]* [ else { … } ]` | Conditional block. |
@@ -229,6 +229,17 @@ A `script` (named or `import script`) may declare the record type its stdout mus
 When the script exits 0, its **trimmed stdout must be exactly one JSON value matching `T`** — strict, with no fenced-block or prose extraction (that stays specific to prompts, because agents wrap JSON in prose and scripts should not). Invalid JSON or a shape mismatch fails the step with a message naming the declaration and the JSON path (`script "load" returns Config: …`); the failure is deterministic and not retried, so `catch` / `recover` handle it like any failed step. A non-zero exit fails exactly as an untyped script, without parsing.
 
 A call to a typed script yields a [record](#value-types) of type `T`: `const c = load()` binds `c` as a record, `c.field` access is checked at compile time, and the record widens to canonical JSON wherever a string is expected. `async load()` is a handle that resolves to the record. Because the result is a record and not a byte stream, a typed script cannot be a `stdin` producer or a non-final [pipeline](#run-execute-a-def-or-script) stage (`E_VALIDATE`); as the final stage (`stdin x -> load()`) it is allowed and yields the record.
+
+### `def` return types
+{: #def-return-types}
+
+A `def` may declare the record type it returns with `: type_expr` between `)` and `{` — `def review(diff): Review {` (also with `export` and on nested defs), over any [type](#type-declarations). A caller of a typed def gets a record of type `T` and reads its fields with full checking. A caller of an untyped def gets a plain string.
+
+- **Every `return` is checked.** In a typed def, every `return` — including one inside a `catch` / `recover` body that returns from the def — must be assignable to `T`. A record literal in a `return` is checked field by field against `T`. A plain-string return is `E_VALIDATE` (`def "review" returns Review, got string; text becomes a record only through a prompt or script that declares returns Review`): a string never becomes a record, so the record must come from a typed `prompt` / `script` capture or a [record literal](#record-literals). A record of a different shape is `E_VALIDATE` naming the first differing field.
+- **Definite return.** A typed def must definitely return: its body contains a top-level `return` or `fail`, or an `if` with an `else` where every branch definitely returns. A def that can finish without returning is `E_VALIDATE` (`def "review" declares : Review but can finish without returning one`).
+- **Typed callers.** `const r = review(diff)` and `alias.review(diff)` bind a record of type `T`, so `r.field` access is checked. `async review(diff)` is a `Handle<T>` that resolves to the record. The record widens to canonical JSON wherever a string is expected; an entry def's typed return is written to the return file as canonical JSON.
+
+An untyped def is unchanged: its result is a string / output handle, and `return r` of a record binding widens to canonical JSON for the caller.
 
 ### `async` — concurrent execution with handles
 {: #run-async-concurrent-execution-with-handles}

@@ -84,15 +84,19 @@ export default [
     // to 1834; the typed-script tee/check (runTypedScript) and schema glue live
     // in script-process.ts / schema.ts, not here. Record-literal construction
     // (typed-records 5/11) was extracted to build-literal.ts (one cohesive
-    // import, fan-out 27 -> 28); the remaining growth to 1871 is the inline
-    // record/array branches in the const / send / resolveArgs handlers. Further
-    // splitting into step-executor siblings is the biggest queued decomposition
-    // — deferred as explicit follow-up. Maxima pinned to the measured values;
-    // lower them on split.
+    // import, fan-out 27 -> 28); the growth to 1871 is the inline
+    // record/array branches in the const / send / resolveArgs handlers. Typed-def
+    // return types (typed-records 6/11) added the move from 1871 to 1910: the
+    // `returnRecord` propagation in the `return` handler, `recordForWholeInterp` /
+    // `widenUntypedReturn`, and the record-carrying merge/async-join paths; the
+    // compile-time return/definite-return checks live in validate-def-scope.ts,
+    // not here. Further splitting into step-executor siblings is the biggest
+    // queued decomposition — deferred as explicit follow-up. Maxima pinned to the
+    // measured values; lower them on split.
     files: ["src/runtime/kernel/node-workflow-runtime.ts"],
     rules: {
       "import/max-dependencies": ["error", { max: 28, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 1871, skipBlankLines: true, skipComments: true }],
+      "max-lines": ["error", { max: 1910, skipBlankLines: true, skipComments: true }],
     },
   },
   {

@@ -5,6 +5,7 @@ import { validateDottedRef, validateFieldAccess } from "./validate-field-path";
 import { classifyLiteralField } from "../literal-field";
 export { checkSubjectLeaf, resolveSubjectLeaf, validateDottedRef, wholeInterpolationPath } from "./validate-field-path";
 import type { Arg, Expr, jaiphModule, TypeRef } from "../types";
+import type { TypeExpr } from "../prompt-schema";
 import {
   lookupKind,
   validateRef,
@@ -389,6 +390,31 @@ export function resolveScriptDef(
     const si = mod?.scriptImports?.find((x) => x.alias === name);
     if (si) return { returns: si.returns, returnsRef: si.returnsRef, modulePath };
     return undefined;
+  };
+  if (parts.length === 1) return pick(ast, parts[0]!, ast.filePath);
+  if (parts.length === 2) {
+    const importedFile = refCtx.importsByAlias.get(parts[0]!);
+    if (!importedFile) return undefined;
+    return pick(refCtx.importedAstCache.get(importedFile), parts[1]!, importedFile);
+  }
+  return undefined;
+}
+
+/**
+ * Resolve a module-level or imported def ref to its declared return type and
+ * owning module (typed-records 6/11), for a caller's `const c = typed()` record
+ * binding. Nested (def-local) defs are resolved by the caller from lexical
+ * scope. `undefined` when the ref is not a module/imported def.
+ */
+export function resolveDefReturnSpec(
+  ref: string,
+  ast: jaiphModule,
+  refCtx: RefResolutionContext,
+): { returnType?: TypeExpr; modulePath: string } | undefined {
+  const parts = ref.split(".");
+  const pick = (mod: jaiphModule | undefined, name: string, modulePath: string) => {
+    const d = mod?.defs.find((x) => x.name === name);
+    return d ? { returnType: d.returnType, modulePath } : undefined;
   };
   if (parts.length === 1) return pick(ast, parts[0]!, ast.filePath);
   if (parts.length === 2) {

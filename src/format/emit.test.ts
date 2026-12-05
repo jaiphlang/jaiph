@@ -44,6 +44,39 @@ describe("emitModule", () => {
     assert.equal(roundTrip(source), source);
   });
 
+  it("formats a def return type (named, imported, and nested)", () => {
+    const source = [
+      'type Review = { status: "approve" | "reject", note: string }',
+      "",
+      "def skipped(path): Review {",
+      '  return { status: "reject", note: "${path}" }',
+      "}",
+      "",
+      "export def main(diff): lib.Review {",
+      "  def inner(): Review {",
+      "    return r",
+      "  }",
+      "  return r",
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
+  it("formats array and scalar def return types", () => {
+    const source = [
+      "def tags(): [string] {",
+      "  return r",
+      "}",
+      "",
+      "def name(): string {",
+      "  return r",
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
   it("formats scripts with shebang", () => {
     const source = [
       "script my_script = '''",
