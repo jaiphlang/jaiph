@@ -13,7 +13,7 @@ Jaiph is a small language for orchestrating scripts and agent calls. The steps g
 
 You write a Jaiph program as one or more modules. Each `.jh` module holds top-level definitions: defs, scripts, channels, constants, imports, and an optional `config` block. The rest of this page describes what you can write inside those definitions.
 
-A value in a def is a `string`, a `script`, an **output handle**, or a **record**. A `string` is ordinary text that you can interpolate, pass as an argument, and return. A `script` is an executable body that you invoke with a bare call. An **output handle** is what a call returns: its bytes stay on disk (or in a pipe) until a **force site** slurps them into a string; `stdin` and an unused result do not slurp. A **record** is a typed, structured value, such as a typed-prompt capture or a copy of one. You read it field by field, and it widens to canonical JSON wherever a string is expected. The Value types table below lists what you can do with each and which uses the validator rejects.
+A value in a def is a `string`, a `script`, an **output handle**, or a **record**. A `string` is ordinary text that you can interpolate, pass as an argument, and return. A `script` is an executable body that you invoke with a bare call. An **output handle** is what a call returns: its bytes stay on disk (or in a pipe) until a **force site** slurps them into a string; `stdin` and an unused result do not slurp. A **record** is a typed, structured value, such as a typed-prompt capture or a [record literal](#record-literals) built in the program. You read it field by field, and it widens to canonical JSON wherever a string is expected. The Value types table below lists what you can do with each and which uses the validator rejects.
 
 The def runtime (`src/runtime/kernel/node-workflow-runtime.ts`) executes these definitions. It dispatches on `StepDef.type` and evaluates every value through one private `evaluateExpr` over `Expr.kind` (seven expression kinds). See [Architecture](architecture.md#core-components).
 
@@ -26,7 +26,7 @@ For the formal grammar (EBNF, lexical rules, and the validation catalog) see [Gr
 | `string` | Text. Literals, params, slurped handles. | `${…}` interpolation, call arguments, `const`, `prompt` body, `send` payload, `return`. |
 | `script` | The declaration. | Invocable with a bare call `name(args)`. |
 | output handle | The result of a script / def / prompt call, and of a `recover` / `catch` binding. Its bytes live on disk (or in a pipe) until a force site slurps them. | `stdin h -> script()` and a `prompt h` / `prompt ${h}` body stream it; a force site slurps it to a `string`. |
-| `record` | A typed-prompt or [typed-script](#script) capture (`returns T`), a `const r2 = r` copy, or a required record / array field of one. Held as the parsed, canonical value; reads never re-parse JSON. | Deep field access `r.a.b.c` and enum-field comparison in `if` / `match` ([Dot notation](#prompt-agent-interaction)); widens to **canonical JSON** wherever a `string` is expected (`${r}`, a call argument, `send`, `return`). |
+| `record` | A typed-prompt or [typed-script](#script) capture (`returns T`), a [record literal](#record-literals) (`const r = { … }`, annotated or not), a `const r2 = r` copy, or a required record / array field of one. Held as the parsed, canonical value; reads never re-parse JSON. | Deep field access `r.a.b.c` and enum-field comparison in `if` / `match` ([Dot notation](#prompt-agent-interaction)); widens to **canonical JSON** wherever a `string` is expected (`${r}`, a call argument, `send`, `return`). |
 
 A call **always runs at the call site** — this is lazy *slurp*, not lazy execution. The result is an output handle, not a string; the bytes are read into memory only at a force site. A huge slurp may exhaust memory — that is you asking for the bytes.
 
@@ -130,7 +130,7 @@ There are nine `StepDef` variants. A body line that is not one of these statemen
 
 ## Value expressions — `Expr` kinds
 
-Every value position (`const` RHS, `return`, `send` RHS, `log` / `logerr` / `fail` argument, and `exec` body) carries an `Expr` of one of seven kinds.
+Every value position (`const` RHS, `return`, `send` RHS, `log` / `logerr` / `fail` argument, and `exec` body) carries an `Expr` of one of nine kinds.
 
 | Kind | Source form | Runtime behaviour |
 |---|---|---|
@@ -141,6 +141,8 @@ Every value position (`const` RHS, `return`, `send` RHS, `log` / `logerr` / `fai
 | `match` | `match <subject> { … }` | Walks arms top-to-bottom; first match wins. |
 | `shell` | Raw shell fragment on a `send` payload | A raw shell fragment (e.g. `send echo "$payload" -> findings`) is a managed shell payload. `send` is the only position that accepts `shell`; it is `E_VALIDATE` anywhere else. |
 | `bare_ref` | A bare symbol on a `send` RHS | Always rejected by the validator; preserved so the error can name the symbol. |
+| `record_lit` | `{ field: value, … }` | A [record literal](#record-literals); built field by field into a canonical record. |
+| `array_lit` | `[ value, … ]` | An [array literal](#record-literals); built element by element. |
 
 ## Calls — execute a def or script
 {: #run-execute-a-def-or-script}
@@ -170,6 +172,7 @@ Call arguments:
 | Bare identifier | In-scope binding (`const`, capture, parameter). Unknown names are `E_VALIDATE`. |
 | Bare dotted `IDENT.IDENT` | Typed-prompt field access. Base must be a typed-prompt capture; field must appear in its `returns` schema (`E_VALIDATE` otherwise). |
 | Nested call `ref(args)` | A call in argument position — `foo(bar())`. The inner call is evaluated and its captured value is passed as the argument. |
+| Record / array literal | A [data-only literal](#record-literals) `{ … }` / `[ … ]` (no calls or prompts inside); it widens to canonical JSON as the argument. |
 
 Each argument you write becomes exactly one argument to the callee, in order. A quoted argument keeps its exact text, including spaces, commas, quotes, and `)`. An empty string `""` is a real argument, so `show("", "b")` passes two arguments and the first one is empty.
 
@@ -303,7 +306,7 @@ Sends text to the configured agent backend. The body can take one of these forms
 | Typed `returns` | A record schema `{ field: type, … }`; fields are separated by `,` or a newline, and a trailing separator is allowed. A field type is `string` / `number` / `boolean`, a **string enum** — a union of quoted literals (`status: "approve" \| "reject" \| "unsure"`), a **nested record** (`meta: { owner: string }`), or an **array** `[type]` whose element is any type: a scalar, an enum, a record, or another array (`tags: [string]`, `grid: [[number]]`, `key_changes: [{ path: string, start: number, note: string }]`). Records and arrays nest to any depth. A field written `name?: type` is **optional**: a key that is absent or `null` counts as absent. The agent's value must match or the step fails deterministically (not a transport retry): an enum value must be exactly one of the literals, an array must be a JSON array of matching elements (an empty array is allowed), and a required field that is absent or `null` fails. Unknown keys are dropped. The checked value is stored as canonical JSON — compact, keys in declared order, absent optional fields omitted — so `${result}` prints the same bytes on every run. A malformed schema — an empty union, a trailing `\|`, an unterminated or empty bracket, postfix `[]`, or a type name (type names are not allowed inside a `returns` string) — is a compile-time error (`E_PARSE`). |
 | Named-type `returns` | Instead of a quoted schema, `returns` accepts an unquoted reference to a [named type](#type-declarations): `returns Review` or `returns lib.Review`. The resolved type is used for the schema instruction and validation exactly like a string schema, and must be a record. Compile-time `${r.field}` checks work on both forms. |
 | Capture required when `returns` | `prompt … returns "…"` or `returns TypeName` without `const` is `E_PARSE`. |
-| Dot notation | Deep field access `result.a.b.c` (any depth), checked segment by segment wherever `IDENT.IDENT` is accepted: `${…}` inside strings, bare in `return`, call arguments, and `if` / `match` subjects. The base must be a record binding (a typed-prompt capture, a `const r2 = r` copy, or a required record / array field of one). An unknown segment, access through an array (`r.list.x`), or reaching through / binding / passing an **optional** record / array field is `E_VALIDATE`. Unquoted `${result.field}` in call-argument position is `E_VALIDATE`. A scalar or enum field reads as its text (`number` as JSON number text, `boolean` as `true` / `false`); an absent optional field reads `""`; a record or array field reads as **canonical JSON** in a string context. `const r2 = r` and `const f = r.meta` (a required record field) keep the record type, so later field access stays legal. In `if s == "x"` / `!=` and in `match s { … }` where `s` is an **enum-typed field**, every string literal must be one of the enum's values (`E_VALIDATE` lists them); regex comparisons and regex arms are not checked. Comparing the whole record or array (`if r == …`, `match r { … }`) is `E_VALIDATE` — compare a field. |
+| Dot notation | Deep field access `result.a.b.c` (any depth), checked segment by segment wherever `IDENT.IDENT` is accepted: `${…}` inside strings, bare in `return`, call arguments, and `if` / `match` subjects. The base must be a record binding (a typed-prompt capture, a [record literal](#record-literals), a `const r2 = r` copy, or a required record / array field of one). An unknown segment, access through an array (`r.list.x`), or reaching through / binding / passing an **optional** record / array field is `E_VALIDATE`. Unquoted `${result.field}` in call-argument position is `E_VALIDATE`. A scalar or enum field reads as its text (`number` as JSON number text, `boolean` as `true` / `false`); an absent optional field reads `""`; a record or array field reads as **canonical JSON** in a string context. `const r2 = r` and `const f = r.meta` (a required record field) keep the record type, so later field access stays legal. In `if s == "x"` / `!=` and in `match s { … }` where `s` is an **enum-typed field**, every string literal must be one of the enum's values (`E_VALIDATE` lists them); regex comparisons and regex arms are not checked. Comparing the whole record or array (`if r == …`, `match r { … }`) is `E_VALIDATE` — compare a field. |
 | Transport retry | Transport failures retry on a backoff schedule; deterministic post-processing failures do not. See [Configuration — Prompt retry on transport failure](configuration.md#prompt-retry-on-transport-failure). |
 
 The schema is a double-quoted string, so enum literals inside it are written with escaped quotes:
@@ -390,6 +393,8 @@ const label = match status {
   "ok" => "success"
   _ => "failure"
 }
+const r = { status: "approve", changes: [] }
+const t: Review = { status: verdict.status, changes: [] }
 ```
 
 | RHS form | Notes |
@@ -399,6 +404,8 @@ const label = match status {
 | Call / `async` call | Managed capture — `const x = helper(arg)`, `const h = async task()`. |
 | `prompt` (any body form) | Optional `returns` schema. |
 | `match` expression | Walks arms; first match wins. |
+| [Record / array literal](#record-literals) | `{ field: value, … }` / `[ value, … ]`. Fields may hold producing values (calls, prompts). |
+| Annotated `const name: T = value` | A compile-time [assignability](#record-literals) check over any value; the binding gets type `T`. A string value for a record type is `E_VALIDATE`. |
 | Bare token | A single token with no whitespace: an identifier or `IDENT.field` (desugars to `"${…}"`) or a number (its literal text). Anything longer must use another form. |
 | Quoted string followed by more text (`"a" + a`, `"a" > out.txt`) | `E_PARSE` (`unexpected content after string`) at the trailing text — use `"${name}"` interpolation to build strings. |
 | Leading `await` (`const x = await f()`) | `E_PARSE` (`"await" is not a keyword`) — call the def directly. |
@@ -431,7 +438,38 @@ return 'cat report.txt'()
 | `` return '…'(args) `` | Inline-script direct return. |
 | `return match … { … }` | Match expression as the return value — compact one-line or multiline `{` opener. `return` inside an arm body is forbidden. |
 | `return prompt …` | Prompt expression as the return value (same body forms as `const x = prompt …`). |
+| [Record / array literal](#record-literals) | `return { field: value, … }` / `return [ value, … ]`, with the same field forms as a `const` literal. |
 | Position | Only in `def` bodies. Script bodies use `echo`/`printf`; bare `return 0` / `return $?` in a script are shell exit codes. |
+
+## Record literals
+
+A program builds a record with a literal `{ field: value, … }`, and an array with `[ value, … ]`, nested to any depth. A literal is how a program makes a record from scratch. A string is never converted to a record, which happens only through a [`prompt`](#prompt-agent-interaction) or [`script`](#script) that declares `returns`. Fields are separated by `,` or a newline, and a trailing separator is allowed.
+
+```jaiph
+const r = {
+  status: "approve",
+  changes: [{ path: "src/a.ts" }, { path: file, note: "${reason}" }],
+}
+const t: Review = { status: verdict.status, changes: [] }
+
+const responses = {
+  agent1: call_prompt(),
+  agent2: prompt "hello" returns "{ hello: string }",
+  report: ci_report(),
+}
+```
+
+| Aspect | Rule |
+|---|---|
+| Positions | A `const` right-hand side and a `return` value accept any literal. A call argument and a `send` payload accept **data literals only** (no calls or prompts anywhere inside) — a producing field there is `E_PARSE` (`bind the call to a const first`). A literal is not allowed in a `${…}`, `if`, or `match` subject. |
+| Data field values | A string literal (with `${…}`), a number, `true` / `false`, a bare identifier, a dotted field reference (`r.a.b`), or a nested record / array literal. |
+| Producing field values | In a `const` / `return` literal a field may also be a def / script call, an inline script, an inline or named `prompt` (with or without `returns`), or a `match`. `async` in a field is `E_PARSE`. A `prompt … returns T` in a field satisfies the capture rule. |
+| Type of a literal | Without an expected type a literal gets its own anonymous type, and a plain string literal keeps its string-literal type (`"approve"`), so an unannotated `const r = { status: "approve" }` still fills an enum through `const r2: Review = r`. `"${x}"` is `string` and cannot fill an enum. An unannotated `[]`, or an array whose elements share no common type (`["a", 1]`), is `E_VALIDATE`. |
+| Annotated const | `const name: type_expr = value` checks the value is **assignable** to the type and gives the binding that type — over any value, not only literals. A value of type `S` is assignable to `T` when: `S` is the same scalar; a string literal fills `string` or an enum that contains it; an enum is a subset of the target enum (or `string`); a record has every required field of `T`, no extra field, and each field assignable; an array's element is assignable, and `[]` fills any array type. A mismatch is `E_VALIDATE` naming the field path (`changes[1].note: expected string, got number`); a string value for a record type reads `"r" is Review, got string; text becomes a record only through a prompt or script that declares returns Review`. |
+| `catch` / `recover` | Not allowed on a literal step (`E_PARSE`: bind the call to its own `const` to handle its failure). |
+| Runtime | The value is built field by field in source order, nested literals depth first. A producing field is a [force site](#value-types): its output handle is read in full, and a record never holds a handle. If a field fails, later fields do not run and the step fails with the field path prefixed (`responses.agent2: …`). The finished value is stored canonical in the record scope and widens to canonical JSON wherever a string is expected. |
+
+There is no field assignment, spread, or arithmetic — a literal is a value. To change a field, write a new literal.
 
 ## `send` — channel message
 
@@ -448,6 +486,7 @@ send """
 |---|---|
 | Payload required | `send -> channel` is `E_PARSE`. |
 | Allowed payload | Double-quoted string, triple-quoted block, `${ident}` / `${…}`, a call `ref(args)` (with parens). |
+| Record / array literal payload | A [data-only literal](#record-literals) `{ … }` / `[ … ]` (no calls or prompts inside); it widens to canonical JSON on the channel. |
 | Shell fragment payload | A raw shell fragment (e.g. `send echo "$payload" -> findings`) is a managed shell payload — allowed only on `send`. |
 | Bare ref payload | A bare def / script name is `E_VALIDATE`. |
 | Combined capture | `name = send …` is `E_PARSE`. |

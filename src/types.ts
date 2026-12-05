@@ -112,7 +112,14 @@ export interface MatchExprDef {
  */
 export type Arg =
   | { kind: "literal"; raw: string }
-  | { kind: "var"; name: string };
+  | { kind: "var"; name: string }
+  /**
+   * A data-only record / array literal passed as a call argument
+   * (typed-records 5/11): `foo({ status: "approve", changes: [] })`. Producing
+   * fields (calls, prompts) are rejected at parse time; the runtime widens the
+   * built value to canonical JSON for the argv element.
+   */
+  | { kind: "record_lit"; value: Expr };
 
 /**
  * One expression — used wherever a value can appear:
@@ -141,6 +148,9 @@ export type Arg =
  * - `shell`: a raw shell fragment used as a managed substitution on the send RHS.
  * - `bare_ref`: a bare symbol on a send payload (e.g. `send foo -> channel`). Always rejected by the
  *   validator; preserved so the error message can name the symbol.
+ * - `record_lit` / `array_lit`: a record literal `{ field: value, … }` / array literal `[ value, … ]`
+ *   (typed-records 5/11). Fields / elements are themselves `Expr` values, nested to any depth; a field
+ *   may hold a producing value (call / prompt / inline script / match) in a `const` / `return` literal.
  */
 export type Expr =
   | { kind: "literal"; raw: string }
@@ -149,7 +159,16 @@ export type Expr =
   | { kind: "prompt"; raw: string; loc: SourceLoc; returns?: string; returnsRef?: TypeRef; name?: string; args?: Arg[] }
   | { kind: "match"; match: MatchExprDef }
   | { kind: "shell"; command: string; loc: SourceLoc }
-  | { kind: "bare_ref"; ref: DefRef };
+  | { kind: "bare_ref"; ref: DefRef }
+  | { kind: "record_lit"; fields: RecordLitField[]; loc: SourceLoc }
+  | { kind: "array_lit"; elements: Expr[]; loc: SourceLoc };
+
+/** One `name: value` field of a record literal (`Expr.record_lit`). */
+export interface RecordLitField {
+  name: string;
+  value: Expr;
+  loc: SourceLoc;
+}
 
 /**
  * A nested declaration inside a def body (`local_decl` step). Reuses the same
@@ -281,6 +300,13 @@ export type StepDef =
       type: "const";
       name: string;
       value: Expr;
+      /**
+       * `const r: T = value` — the declared type (typed-records 5/11). A
+       * compile-time assignability check; the binding then carries this type.
+       * `type` is the shared grammar (`src/prompt-schema.ts`); a `type_ref`
+       * inside it is resolved by the validator. Absent for an unannotated const.
+       */
+      annotation?: TypeExpr;
       loc: SourceLoc;
     }
   | {

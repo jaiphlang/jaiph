@@ -1,5 +1,5 @@
 import type { NodeTrivia, Trivia } from "../parser";
-import type { Arg, TypeRef } from "../types";
+import type { Arg, Expr, TypeRef } from "../types";
 
 // Small formatter helpers shared by the module/declaration emitter (`emit.ts`)
 // and the step/expression emitter (`emit-steps.ts`). Kept in a dependency-free
@@ -28,6 +28,7 @@ export function formatArgs(args: Arg[] | undefined, closeIndent = "", bodyIndent
   return args
     .map((a) => {
       if (a.kind === "var") return a.name;
+      if (a.kind === "record_lit") return emitDataLiteralInline(a.value);
       if (a.raw.startsWith('"') && a.raw.includes("\n")) {
         const body = decodeTripleQuotedInner(a.raw)
           .split("\n")
@@ -37,6 +38,107 @@ export function formatArgs(args: Arg[] | undefined, closeIndent = "", bodyIndent
       return a.raw;
     })
     .join(", ");
+}
+
+// Width at which a record / array literal is broken one field per line. Matches
+// the record-type rule in `emit-decls.ts`.
+const LITERAL_WIDTH = 80;
+
+/**
+ * One-line rendering of a data-only record / array literal (a call argument or
+ * `send` payload). Field values are literals or nested literals, so no multi-line
+ * form is needed.
+ */
+export function emitDataLiteralInline(expr: Expr): string {
+  if (expr.kind === "record_lit") {
+    if (expr.fields.length === 0) return "{}";
+    return `{ ${expr.fields.map((f) => `${f.name}: ${emitDataValueInline(f.value)}`).join(", ")} }`;
+  }
+  if (expr.kind === "array_lit") {
+    return `[${expr.elements.map((e) => emitDataValueInline(e)).join(", ")}]`;
+  }
+  return emitDataValueInline(expr);
+}
+
+/** One-line rendering of a data literal field value. */
+function emitDataValueInline(expr: Expr): string {
+  if (expr.kind === "record_lit" || expr.kind === "array_lit") return emitDataLiteralInline(expr);
+  if (expr.kind === "literal") return expr.raw;
+  return "";
+}
+
+/** The `{head}` first line plus `tail` continuation lines of an Expr value. */
+export interface ValueLines {
+  head: string;
+  tail: string[];
+}
+
+/**
+ * Lay out a record / array literal like a record type: one line if it fits
+ * `LITERAL_WIDTH` at `ci`, otherwise one field / element per line with a trailing
+ * comma on single-line values. `renderValue` renders a field / element value (so
+ * the step emitter can route producing values through `emitExprFirstLine`, while
+ * a data-only caller renders literals directly).
+ */
+export function emitLiteralLines(
+  expr: Expr,
+  renderValue: (e: Expr, ci: string, pad: string) => ValueLines,
+  ci: string,
+  pad: string,
+): ValueLines {
+  const inline = tryInlineLiteral(expr, renderValue, ci, pad);
+  if (inline !== null && ci.length + inline.length <= LITERAL_WIDTH) {
+    return { head: inline, tail: [] };
+  }
+  const fieldIndent = `${ci}${pad}`;
+  if (expr.kind === "record_lit") {
+    const tail: string[] = [];
+    for (const f of expr.fields) {
+      const v = renderValue(f.value, fieldIndent, pad);
+      const prefix = `${fieldIndent}${f.name}: `;
+      if (v.tail.length === 0) tail.push(`${prefix}${v.head},`);
+      else tail.push(`${prefix}${v.head}`, ...v.tail);
+    }
+    tail.push(`${ci}}`);
+    return { head: "{", tail };
+  }
+  const tail: string[] = [];
+  for (const e of (expr as Extract<Expr, { kind: "array_lit" }>).elements) {
+    const v = renderValue(e, fieldIndent, pad);
+    if (v.tail.length === 0) tail.push(`${fieldIndent}${v.head},`);
+    else tail.push(`${fieldIndent}${v.head}`, ...v.tail);
+  }
+  tail.push(`${ci}]`);
+  return { head: "[", tail };
+}
+
+/** A one-line rendering of a literal, or null when any value needs multiple lines. */
+function tryInlineLiteral(
+  expr: Expr,
+  renderValue: (e: Expr, ci: string, pad: string) => ValueLines,
+  ci: string,
+  pad: string,
+): string | null {
+  if (expr.kind === "record_lit") {
+    if (expr.fields.length === 0) return "{}";
+    const parts: string[] = [];
+    for (const f of expr.fields) {
+      const v = renderValue(f.value, ci, pad);
+      if (v.tail.length > 0) return null;
+      parts.push(`${f.name}: ${v.head}`);
+    }
+    return `{ ${parts.join(", ")} }`;
+  }
+  if (expr.kind === "array_lit") {
+    const parts: string[] = [];
+    for (const e of expr.elements) {
+      const v = renderValue(e, ci, pad);
+      if (v.tail.length > 0) return null;
+      parts.push(v.head);
+    }
+    return `[${parts.join(", ")}]`;
+  }
+  return null;
 }
 
 /** Re-indent a dedented fenced script body for readable `.jh` output. */

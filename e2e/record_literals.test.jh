@@ -1,0 +1,8 @@
+#!/usr/bin/env jaiph
+import "record_literals.jh" as r
+
+test "a record literal bundles a prompt review and a script label into canonical JSON" {
+  mock prompt "{\"status\":\"approve\",\"notes\":\"lgtm\"}"
+  const got = r.build("some diff")
+  expect_equal got "received: {\"review\":{\"status\":\"approve\",\"notes\":\"lgtm\"},\"label\":\"built\",\"extra\":\"x\"}"
+}

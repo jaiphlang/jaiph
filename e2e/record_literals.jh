@@ -1,0 +1,32 @@
+#!/usr/bin/env jaiph
+# Fixture: a record literal built in the program (typed-records 5/11). A field
+# may hold a prompt (producing a typed record) or a script call (producing text);
+# the finished record passes to a script as canonical JSON.
+
+type Review = { status: "approve" | "reject", notes: string }
+
+prompt assess(diff) = "Assess this diff: ${diff}" returns Review
+
+script tag = 'printf "%s" "built"'
+
+script sink = 'printf "received: %s" "$1"'
+
+# Build a literal with a prompt field and a script field, then pass the record to
+# a script as canonical JSON.
+export def build(diff) {
+  const bundle = {
+    review: prompt assess(diff),
+    label: tag(),
+    extra: "x",
+  }
+  const echoed = sink(bundle)
+  return "${echoed}"
+}
+
+# A run-safe path (no prompt): a script field plus data, passed to a script as
+# canonical JSON.
+export def main() {
+  const bundle = { label: tag(), count: 2, items: ["a", "b"] }
+  const got = sink(bundle)
+  log "${got}"
+}

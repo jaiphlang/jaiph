@@ -1,0 +1,31 @@
+/**
+ * Classify a record / array literal field value stored as an `Expr.literal`
+ * (typed-records 5/11). The parser stores each scalar field value verbatim: a
+ * quoted string keeps its quotes, a number / `true` / `false` its text, and a
+ * bare or dotted reference its unquoted name. Quotes therefore disambiguate a
+ * string value from a reference, and the validator, the type inference, and the
+ * runtime all read the form the same way through this one leaf.
+ *
+ * Layer-0 leaf: no imports, no I/O.
+ */
+
+export type LiteralField =
+  | { kind: "string"; inner: string; interpolated: boolean }
+  | { kind: "number"; value: number }
+  | { kind: "boolean"; value: boolean }
+  | { kind: "ref"; path: string };
+
+const NUMBER_RE = /^-?\d+(?:\.\d+)?$/;
+const REF_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
+
+/** Classify a scalar literal field's raw source (`"approve"`, `1`, `true`, `r.a.b`). */
+export function classifyLiteralField(raw: string): LiteralField | null {
+  if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
+    const inner = raw.slice(1, -1);
+    return { kind: "string", inner, interpolated: /\$\{/.test(inner) };
+  }
+  if (raw === "true" || raw === "false") return { kind: "boolean", value: raw === "true" };
+  if (NUMBER_RE.test(raw)) return { kind: "number", value: Number(raw) };
+  if (REF_RE.test(raw)) return { kind: "ref", path: raw };
+  return null;
+}

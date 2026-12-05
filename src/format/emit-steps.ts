@@ -11,12 +11,13 @@ import {
   decodeTripleQuotedInner,
   emitComments,
   emitFencedScriptBodyLines,
+  emitLiteralLines,
   emitRef,
   formatArgs,
   returnsClause,
   tn,
 } from "./emit-shared";
-import { emitScriptDecl, emitPromptDecl } from "./emit-decls";
+import { emitScriptDecl, emitPromptDecl, renderTypeInline } from "./emit-decls";
 
 // Step / expression / test-block emitters. The declaration emitters in
 // `emit.ts` call `emitSteps` for rule / workflow bodies; splitting the step
@@ -231,6 +232,9 @@ function emitExprFirstLine(
   if (expr.kind === "shell") {
     return { head: expr.command, tail: [] };
   }
+  if (expr.kind === "record_lit" || expr.kind === "array_lit") {
+    return emitLiteralLines(expr, (e, ci2, pad2) => emitExprFirstLine(e, trivia, ci2, pad2), ci, pad);
+  }
   // bare_ref
   return { head: expr.ref.value, tail: [] };
 }
@@ -376,7 +380,8 @@ function emitStep(step: StepDef, pad: string, currentIndent: string, trivia: Tri
 
   if (step.type === "const") {
     const { head, tail } = emitExprFirstLine(step.value, trivia, ci, pad);
-    lines.push(`${ci}const ${step.name} = ${head}`);
+    const annotation = step.annotation ? `: ${renderTypeInline(step.annotation)}` : "";
+    lines.push(`${ci}const ${step.name}${annotation} = ${head}`);
     lines.push(...tail);
     return lines;
   }

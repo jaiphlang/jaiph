@@ -62,6 +62,8 @@ function exprLabel(expr: Expr): string {
   if (expr.kind === "prompt") return `prompt ${expr.raw}`;
   if (expr.kind === "match") return `match ${expr.match.subject}`;
   if (expr.kind === "shell") return expr.command;
+  if (expr.kind === "record_lit") return "{ … }";
+  if (expr.kind === "array_lit") return "[ … ]";
   return expr.ref.value;
 }
 

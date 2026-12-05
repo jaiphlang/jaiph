@@ -1,9 +1,10 @@
 import type { Diagnostics } from "../diagnostics";
-import { isJaiphInterpolationRef } from "../parser";
+import { findJaiphInterpolation, isJaiphInterpolationRef, jaiphInterpolationInScriptMessage, parseNestedCallArg } from "../parser";
 import { schemaFieldNames } from "../prompt-schema";
 import { validateDottedRef, validateFieldAccess } from "./validate-field-path";
+import { classifyLiteralField } from "../literal-field";
 export { checkSubjectLeaf, resolveSubjectLeaf, validateDottedRef, wholeInterpolationPath } from "./validate-field-path";
-import type { Arg, jaiphModule, TypeRef } from "../types";
+import type { Arg, Expr, jaiphModule, TypeRef } from "../types";
 import {
   lookupKind,
   validateRef,
@@ -171,6 +172,10 @@ export function validateArgVarRefs(
 ): void {
   if (!args) return;
   for (const a of args) {
+    if (a.kind === "record_lit") {
+      validateDataLiteralArgRefs(a.value, loc, knownVars, recoverBindings, ctx);
+      continue;
+    }
     if (a.kind === "literal") {
       // Unquoted `${…}` is only valid inside strings. Call args must use bare
       // identifiers / bare IDENT.IDENT (or a quoted string that embeds ${…}).
@@ -204,6 +209,90 @@ export function validateArgVarRefs(
       "E_VALIDATE",
       `unknown identifier "${a.name}" used as bare argument; declare it with "const", use a capture, or add a def parameter`,
     );
+  }
+}
+
+/**
+ * Validate a data-only record / array literal passed as a call argument: every
+ * bare / dotted field reference resolves, and a `${…}` inside a string field
+ * names a known field. Producing fields were already rejected at parse time.
+ */
+function validateDataLiteralArgRefs(
+  value: Expr,
+  loc: { line: number; col: number },
+  knownVars: Set<string>,
+  recoverBindings: Set<string> | undefined,
+  ctx: ValidatorCtx,
+): void {
+  const values = value.kind === "record_lit"
+    ? value.fields.map((f) => f.value)
+    : value.kind === "array_lit"
+      ? value.elements
+      : [];
+  for (const v of values) {
+    if (v.kind === "record_lit" || v.kind === "array_lit") {
+      validateDataLiteralArgRefs(v, loc, knownVars, recoverBindings, ctx);
+      continue;
+    }
+    if (v.kind !== "literal") continue;
+    const cls = classifyLiteralField(v.raw);
+    if (!cls) continue;
+    if (cls.kind === "string") {
+      validateDotFieldRefs(cls.inner, loc, ctx);
+    } else if (cls.kind === "ref") {
+      if (cls.path.includes(".")) {
+        validateDottedRef(cls.path, loc, ctx, "value");
+      } else if (!knownVars.has(cls.path) && !recoverBindings?.has(cls.path)) {
+        ctx.diag.error(
+          ctx.ast.filePath,
+          loc.line,
+          loc.col,
+          "E_VALIDATE",
+          `unknown identifier "${cls.path}" in record literal; declare it with "const", use a capture, or add a def parameter`,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Managed calls written as call arguments (`foo(bar(x))`, `foo('echo $1'(x))`)
+ * are stored as literal argument text. Recognize them with the parser's shared
+ * recognizer and apply the same checks as a top-level call: the callee resolves,
+ * the arity matches, bare-identifier arguments are known, and a one-line
+ * inline-script body has no Jaiph interpolation or doubled shebang.
+ */
+export function validateNestedCallArgs(
+  args: Arg[] | undefined,
+  loc: { line: number; col: number },
+  ctx: ValidatorCtx,
+): void {
+  const fp = ctx.ast.filePath;
+  for (const arg of args ?? []) {
+    if (arg.kind !== "literal") continue;
+    const nested = parseNestedCallArg(arg.raw);
+    if (!nested) continue;
+    if (nested.kind === "call") {
+      validateRef({ value: nested.ref, loc }, ctx.ast, ctx.refCtx, {
+        mode: "expect",
+        expect: ctx.scope.runRefExpect,
+      });
+      validateArity(ctx.diag, fp, loc, nested.ref, nested.args, ctx.ast, ctx.refCtx);
+    } else {
+      const name = findJaiphInterpolation(nested.body);
+      if (name !== null) ctx.diag.error(fp, loc.line, loc.col, "E_PARSE", jaiphInterpolationInScriptMessage(name));
+      if (nested.lang && nested.body.trimStart().startsWith("#!")) {
+        ctx.diag.error(
+          fp,
+          loc.line,
+          loc.col,
+          "E_PARSE",
+          `interpreter tag "${nested.lang}" already sets the shebang — remove the manual "#!" line`,
+        );
+      }
+    }
+    validateArgVarRefs(ctx.diag, fp, loc, nested.args, ctx.knownVars, ctx.recoverBindings, ctx);
+    validateNestedCallArgs(nested.args, loc, ctx);
   }
 }
 

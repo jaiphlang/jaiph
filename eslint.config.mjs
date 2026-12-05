@@ -74,7 +74,7 @@ export default [
     },
   },
   {
-    // 1834 counted lines + 27 distinct runtime imports (measured 2026-12-05):
+    // 1871 counted lines + 28 distinct runtime imports (measured 2026-12-05):
     // the workflow kernel interpreter, the single largest unit in the tree.
     // Script subprocess execution was extracted to script-process.ts, then the
     // async-handle subsystem to output-handles.ts and the config-to-env table to
@@ -82,14 +82,32 @@ export default [
     // cohesive sibling imports (fan-out 25 -> 27). Typed-script `returns`
     // support (bindCapture + the record capture sites) added the move from 1816
     // to 1834; the typed-script tee/check (runTypedScript) and schema glue live
-    // in script-process.ts / schema.ts, not here. Further splitting into
-    // step-executor siblings is the biggest queued decomposition — deferred as
-    // explicit follow-up. Maxima pinned to the measured values; lower them on
-    // split.
+    // in script-process.ts / schema.ts, not here. Record-literal construction
+    // (typed-records 5/11) was extracted to build-literal.ts (one cohesive
+    // import, fan-out 27 -> 28); the remaining growth to 1871 is the inline
+    // record/array branches in the const / send / resolveArgs handlers. Further
+    // splitting into step-executor siblings is the biggest queued decomposition
+    // — deferred as explicit follow-up. Maxima pinned to the measured values;
+    // lower them on split.
     files: ["src/runtime/kernel/node-workflow-runtime.ts"],
     rules: {
-      "import/max-dependencies": ["error", { max: 27, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 1834, skipBlankLines: true, skipComments: true }],
+      "import/max-dependencies": ["error", { max: 28, ignoreTypeImports: true }],
+      "max-lines": ["error", { max: 1871, skipBlankLines: true, skipComments: true }],
+    },
+  },
+  {
+    // 153 counted lines + 9 distinct imports (measured 2026-12-05): `return
+    // <value>` dispatches to every value sub-parser (string / bare / dotted /
+    // triple / prompt / match / call / inline-script) and now record / array
+    // literals. The literal + its trailing-content rule live in the cohesive
+    // const-literal.ts sibling (one import), which pushed the already-at-cap file
+    // from 8 to 9. Reaching <= 8 would need the shared return/const value dispatch
+    // folded into one helper — deferred as explicit follow-up. Maxima pinned to
+    // the measured values; lower them on split.
+    files: ["src/parse/stmt-return.ts"],
+    rules: {
+      "import/max-dependencies": ["error", { max: 9, ignoreTypeImports: true }],
+      "max-lines": ["error", { max: 153, skipBlankLines: true, skipComments: true }],
     },
   },
 ];
