@@ -1513,3 +1513,25 @@ A mock must not drift from the real shape. The full design is `design/2026-12-05
 - `e2e/prompt_schema_types.test.jh` gains a negative test asserting the failure (use the existing expected-failure pattern in the test DSL, or an e2e shell test asserting the exit code and message).
 - `docs/testing.md` documents the rule. CHANGELOG entry under Unreleased.
 - `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
+
+## Typed records 9/11: typed channels `channel name: T -> routes`
+
+Completed: 2026-12-05
+
+Give channel payloads a type so `send` is checked at compile time and route targets receive records. The full design is `design/2026-12-05-typed-records.md` ("Where types are written"). Requires record values with static types, the shared assignability module, and typed def parameters. If those are not in the tree, stop and report it.
+
+### Required behavior
+
+1. **Syntax.** `channel findings: Finding -> analyst, reviewer` (routes optional as today: `channel findings: Finding`). `ChannelDef` gains `payloadType?`.
+2. **Send.** `send x -> findings` requires `x` to be assignable to the channel's type (shared assignability module added with record literals); a data record literal payload is checked against it contextually. A string payload is `E_VALIDATE` (`channel "findings" carries Finding, got string; text becomes a record only through a prompt or script that declares returns Finding`). Untyped channels are unchanged and accept a record by widening to canonical JSON.
+3. **Routes.** Each route target's first parameter must accept the payload type (typed with the same type, or untyped, which receives canonical JSON). A typed first parameter of a different type is `E_VALIDATE`.
+4. **Runtime.** The queued message keeps the record value; delivery binds it to the route target's typed parameter without re-parsing. The `inbox/NNN-<channel>.txt` audit copy stores canonical JSON.
+5. **Formatter** emits `channel findings: Finding -> analyst, reviewer`.
+
+### Acceptance
+
+- Parser, validator and formatter round-trip tests for items 1–3 and 5.
+- Runtime test: typed send delivered to a typed route target with field access; audit file content is canonical JSON.
+- An e2e test (new `e2e/tests/NNN_typed_channel.sh`).
+- `docs/inbox.md`, `docs/language.md` (`send`), and `docs/grammar.md` updated. CHANGELOG entry under Unreleased.
+- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.

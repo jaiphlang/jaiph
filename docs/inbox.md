@@ -145,6 +145,12 @@ A receiver is a normal def. The runtime binds a prefix of up to three positional
 
 The receiver chooses its own parameter names and can declare one, two, or three parameters. The runtime passes only as many arguments as the receiver declares.
 
+## Typed payloads
+
+By default a channel carries text, and the payload is a string. A channel can instead declare a payload type (`channel findings: Finding -> analyst`), so the compiler checks every `send` and each route target at compile time instead of letting a shape mismatch surface at run time. For the exact rules and error messages, see [Language — `send`](language.md#send-channel-message). For the syntax, see [Grammar](grammar.md#channels).
+
+A typed send keeps its record value all the way through. When the runtime delivers it to a route target whose first parameter is typed, the target receives the record and reads its fields directly (`f.path`), with no JSON re-parsing in the program. The `inbox/NNN-<channel>.txt` audit copy still stores the payload as canonical JSON. Canonical JSON is the same compact, stable form used everywhere a record becomes text, so the audit file reads the same whether or not the channel is typed. A route target with an untyped first parameter receives that same canonical JSON as a string, so you can add a typed channel without rewriting existing receivers.
+
 ## Summary
 
 Channels are a deliberately small feature. A channel passes a message from one def to one or more other defs, inside the same process. You declare the routes once at the top of the module, and the compiler validates them. Delivery happens when a step list finishes successfully, and the runtime dispatches the targets one at a time. The runtime records every send and every delivery in `run_summary.jsonl`, and it writes an `inbox/` audit file for each routed send, so you can inspect what happened after the run. Channels leave out concurrency, message brokers, retries, and dead-letter queues on purpose. Those problems belong to other tools, and leaving them out keeps channels small enough to understand without going outside the runtime.

@@ -32,6 +32,8 @@ const STRING: InferType = { kind: "scalar", type: "string" };
 
 /** The whole-string-interpolation path of `"${a.b}"`, or undefined. */
 const WHOLE_INTERP_RE = /^"\$\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\}"$/;
+/** The unquoted whole-value reference path of `${a.b}` (a `send ${r} -> ch` payload), or undefined. */
+const BARE_INTERP_RE = /^\$\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\}$/;
 
 /** The static type of a bare / dotted reference `path` (a record binding, else `string`). */
 function refType(path: string, ctx: LiteralTypeCtx): InferType {
@@ -71,6 +73,9 @@ export function inferExprType(expr: Expr, ctx: LiteralTypeCtx): InferResult {
   // literal
   const whole = WHOLE_INTERP_RE.exec(expr.raw);
   if (whole) return { ok: true, type: refType(whole[1]!, ctx) };
+  // `send ${r} -> ch`: an unquoted whole-value reference keeps the binding's type.
+  const bare = BARE_INTERP_RE.exec(expr.raw);
+  if (bare) return { ok: true, type: refType(bare[1]!, ctx) };
   const cls = classifyLiteralField(expr.raw);
   if (!cls) return { ok: true, type: STRING };
   if (cls.kind === "string") return { ok: true, type: cls.interpolated ? STRING : { kind: "string_lit", value: cls.inner } };

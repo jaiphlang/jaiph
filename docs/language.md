@@ -53,7 +53,7 @@ Crossings: interpolating, an `if` subject, or a call argument on a handle **is**
 | `import "path" as alias` | Loads another module. `.jh` is appended unless the path already ends in `.jh`. Resolution: relative-first; then, for paths containing a `/` (and when a workspace root is known), library fallback (`<workspace>/.jaiph/libs/<name>/...`). The resolved file must be inside the workspace or the entry file's directory; otherwise `E_IMPORT_NOT_FOUND`. |
 | `import script "path" as name [use KEY …] [returns T]` | Loads an external script file (no `.jh` appended). Path is relative-only. Treated as a `script` symbol. The optional `use` clause requests host env keys for the script's spawns, same as on a named `script`; an optional [`returns T`](#script) declares the record type its stdout parses into. |
 | `export def` / `export script` | Marks a definition public. Names are private by default: same-file code can call any name; `import` can only call names listed in `mod.exports`. Zero exports means nothing is public. |
-| `channel name [-> target [, target …]]` | Declares a named queue. Inline routes target defs with 1 to 3 parameters (message, channel, sender). |
+| `channel name [: T] [-> target [, target …]]` | Declares a named queue. Inline routes target defs with 1 to 3 parameters (message, channel, sender). An optional [`: T` payload type](#send-channel-message) checks `send` and the route targets at compile time. |
 | `const NAME = value` | Module-scoped immutable string. The value is a double-quoted or triple-quoted string, or a single bare token (an identifier or a number). An expression is rejected. See [`const`](#const-bind-a-value). |
 | `config { … }` | Module-level configuration block (`agent.*`, `run.*`, and `module.*`). See [Configuration](configuration.md). |
 | `script name [use KEY …] = … [returns T]` | Executable definition. Invoked with a bare call `name(args)`. The optional `use` clause requests host env keys for this script's subprocess; each key must be granted with `--env KEY[=VALUE]` (see [Subprocess environment](#subprocess-environment)). An optional [`returns T`](#script) declares the record type its stdout parses into. |
@@ -510,8 +510,9 @@ send """
 | Shell fragment payload | A raw shell fragment (e.g. `send echo "$payload" -> findings`) is a managed shell payload — allowed only on `send`. |
 | Bare ref payload | A bare def / script name is `E_VALIDATE`. |
 | Combined capture | `name = send …` is `E_PARSE`. |
+| Typed channel (`channel findings: Finding`) | The payload must be assignable to the channel's [type](#typed-parameters): a record literal is checked contextually, and a record binding or a typed call keeps its type. A string payload is `E_VALIDATE` (`channel "findings" carries Finding, got string; text becomes a record only through a prompt or script that declares returns Finding`). Each route target's first parameter must accept the payload type — typed with the same type, or untyped (it then receives canonical JSON); a typed first parameter of a different type is `E_VALIDATE`. An untyped channel is unchanged: any payload widens to canonical JSON. |
 | Allowed in | Defs. |
-| Dispatch | `send` enqueues on the active def context. After that def's steps complete successfully, the runtime drains the queue sequentially and runs each route target. Sends from nested defs bubble to the nearest ancestor context that declares routes for the channel. See [Inbox & Dispatch](inbox.md). |
+| Dispatch | `send` enqueues on the active def context. After that def's steps complete successfully, the runtime drains the queue sequentially and runs each route target. A typed payload is delivered to a typed route target as a record (field access works); the `inbox/` audit copy stays canonical JSON. Sends from nested defs bubble to the nearest ancestor context that declares routes for the channel. See [Inbox & Dispatch](inbox.md). |
 
 ## `log` / `logerr` / `logwarn` / `fail`
 

@@ -639,6 +639,34 @@ describe("emitModule", () => {
     assert.equal(roundTrip(source), source);
   });
 
+  it("formats a typed channel with routes (typed-records 9/11)", () => {
+    const source = [
+      "channel findings: Finding -> analyst, reviewer",
+      "",
+      "type Finding = { path: string }",
+      "",
+      "export def main() {",
+      "  send { path: \"a\" } -> findings",
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
+  it("formats a typed channel without routes", () => {
+    const source = [
+      "channel findings: Finding",
+      "",
+      "type Finding = { path: string }",
+      "",
+      "export def main() {",
+      "  send { path: \"a\" } -> findings",
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
   it("formats prompt with returns", () => {
     const source = [
       "export def main() {",

@@ -47,6 +47,7 @@ TEST_SCRIPTS=(
   "e2e/tests/93_inbox_stress.sh"
   "e2e/tests/94_parallel_shell_steps.sh"
   "e2e/tests/95_say_hello_failure_output.sh"
+  "e2e/tests/96_typed_channel.sh"
   "e2e/tests/97_async_managed_failure.sh"
   "e2e/tests/97_step_output_contract.sh"
   "e2e/tests/98_ensure_recover_value.sh"
