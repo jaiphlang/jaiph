@@ -64,7 +64,7 @@ export def main() {
 
 ## 3. Resolve a handle before a `for` loop
 
-`for line in h` does **not** resolve a handle. The loop iterates the token as one line, so you get one pass over `__JAIPH_HANDLE__…` instead of one pass per result line. Resolve first:
+`for line in h`, where `h` is an untyped (string) handle, does **not** resolve the handle. The loop iterates the token as one line, so you get one pass over `__JAIPH_HANDLE__…` instead of one pass per result line. Resolve first:
 
 ```jaiph
 const text = "${h}"
@@ -72,6 +72,8 @@ for line in text {
   log line
 }
 ```
+
+A typed `Handle<[T]>` source (`async` on a typed def, or a `returns`-typed script) does not need this. `for` resolves it first and iterates the array. See [Async handles](spec-async-handles.md#passthrough-versus-reads-that-force-resolution).
 
 ## Verification
 

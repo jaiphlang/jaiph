@@ -2280,5 +2280,12 @@
     "col": 1,
     "code": "E_PARSE",
     "message": "prompt parameters are text"
+  },
+  "for over an indexed field is rejected (indexing is not supported)": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 18,
+    "code": "E_PARSE",
+    "message": "indexing is not supported; iterate with for"
   }
 }

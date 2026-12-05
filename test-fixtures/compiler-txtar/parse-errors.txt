@@ -3075,3 +3075,12 @@ export def main(a = "x") {
 # @expect error E_PARSE "prompt parameters are text" @1:1
 --- input.jh
 prompt greet(r: Review) = "hi"
+
+=== for over an indexed field is rejected (indexing is not supported)
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:18
+--- input.jh
+export def main(r) {
+  for x in r.list[0] {
+    log x
+  }
+}

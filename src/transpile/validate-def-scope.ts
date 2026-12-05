@@ -4,7 +4,7 @@ import { expandType, expandErrorMessage } from "../type-world";
 import { checkLiteralAgainst, inferExprType, inferLiteralType, toTypeExpr, type LiteralTypeCtx } from "./validate-literal";
 import { validatePromptDefBody } from "./validate-prompt-def";
 import { defReturnRecordType, returnsType, validateScriptReturns } from "./validate-types";
-import { constRecordType, wholeInterpolationPath } from "./validate-field-path";
+import { constRecordType, resolveForSource, wholeInterpolationPath } from "./validate-field-path";
 import {
   DEF_SCOPE,
   localDeclName,
@@ -378,6 +378,17 @@ export function validateDef(
         const body = childScope(scope);
         body.vars.add(s.iterVar);
         body.bindings.set(s.iterVar, { kind: "loop_iterator", line: s.loc.line });
+        // An array source types the iterator with the element type: a record or
+        // array element is a record binding (field access / nested `for` checked),
+        // and an enum element keeps its enum type for `if` / `match` literal
+        // checks. A scalar element stays a plain string binding.
+        const src = resolveForSource(s.sourceVar, flatRecordTypes(scope), flatVars(scope));
+        if (src.kind === "array") {
+          const el = src.element;
+          if (el.kind === "record" || el.kind === "array" || el.kind === "enum") {
+            body.recordTypes.set(s.iterVar, el);
+          }
+        }
         descend(s.body, body, recoverBindings);
         continue;
       }

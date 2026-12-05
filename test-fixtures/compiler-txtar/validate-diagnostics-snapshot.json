@@ -854,6 +854,42 @@
       "message": "duplicate name \"Review\" — channels, defs, and scripts share a single namespace (already declared as type)"
     }
   ],
+  "validate-errors.txt > for over a whole record is rejected": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "\"r\" is a record; iterate one of its array fields"
+    }
+  ],
+  "validate-errors.txt > for over an optional array field is rejected": [
+    {
+      "file": "input.jh",
+      "line": 5,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "\"changes\" is optional; make it required to iterate it"
+    }
+  ],
+  "validate-errors.txt > field access on a record element rejects an unknown field": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 5,
+      "code": "E_VALIDATE",
+      "message": "${c.nope}: field \"nope\" is not defined in the returns schema for \"c\"; available fields: path"
+    }
+  ],
+  "validate-errors.txt > enum element literal check in if rejects an unknown literal": [
+    {
+      "file": "input.jh",
+      "line": 8,
+      "col": 5,
+      "code": "E_VALIDATE",
+      "message": "enum field \"v\" allows \"approve\" | \"reject\"; got \"maybe\""
+    }
+  ],
   "validate-errors-multi-module.txt > duplicate import alias": [
     {
       "file": "main.jh",

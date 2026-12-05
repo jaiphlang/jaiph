@@ -1,0 +1,21 @@
+#!/usr/bin/env jaiph
+# Fixture: `for` over an array. `summarize` iterates an array field of a typed
+# prompt capture (`r.changes`), reading a field per element; `main` iterates an
+# array literal, so a `jaiph run` exercises the same loop without a backend.
+type Change = { path: string, note: string }
+type Review = { status: "approve" | "reject", changes: [Change] }
+
+export def summarize() {
+  const r = prompt "Review the diff" returns Review
+  for c in r.changes {
+    log "change ${c.path}: ${c.note}"
+  }
+  return "${r.status}"
+}
+
+export def main() {
+  const changes = [{ path: "a.ts", note: "first" }, { path: "b.ts", note: "second" }]
+  for c in changes {
+    log "change ${c.path}: ${c.note}"
+  }
+}

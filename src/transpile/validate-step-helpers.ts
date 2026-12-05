@@ -3,7 +3,7 @@ import { findJaiphInterpolation, isJaiphInterpolationRef, jaiphInterpolationInSc
 import { schemaFieldNames } from "../prompt-schema";
 import { validateDottedRef, validateFieldAccess } from "./validate-field-path";
 import { classifyLiteralField } from "../literal-field";
-export { checkSubjectLeaf, resolveSubjectLeaf, validateDottedRef, wholeInterpolationPath } from "./validate-field-path";
+export { checkSubjectLeaf, resolveForSource, resolveSubjectLeaf, validateDottedRef, wholeInterpolationPath } from "./validate-field-path";
 import type { Arg, Expr, jaiphModule, TypeRef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import {
