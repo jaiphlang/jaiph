@@ -1,4 +1,4 @@
-import type { Arg, Expr } from "../types";
+import type { Arg, Expr, MatchPatternDef } from "../types";
 import { findJaiphInterpolation, jaiphInterpolationInScriptMessage, parseNestedCallArg } from "../parser";
 import {
   BARE_SEND_REF_MSG,
@@ -17,23 +17,33 @@ import {
 } from "./validate-string";
 import { validateMatchExpr } from "./validate-match";
 import {
+  checkSubjectLeaf,
   extractConstScriptName,
   makeImportedKindLookup,
   makeSubEnv,
   promptBareIdentifier,
   resolvePromptDef,
+  resolveSubjectLeaf,
   validateArgVarRefs,
   validateArity,
   validateDotFieldRefs,
-  validateDotSubject,
+  validateDottedRef,
   validateInlineStringCaptures,
   validateNoShellRedirection,
   validateSubjectForwardConst,
+  wholeInterpolationPath,
 } from "./validate-step-helpers";
 import type { ExprLabel, ValidatorCtx } from "./validate-step-ctx";
 
 // Expression-level validators: the `validateExpr` dispatcher and its per-kind
 // bodies. Split out of `validate-step.ts` so the step dispatcher stays small.
+
+/** The string-literal values of a match pattern (descending into alternation); regex / wildcard excluded. */
+function stringLiteralPatterns(pattern: MatchPatternDef): string[] {
+  if (pattern.kind === "string_literal") return [pattern.value];
+  if (pattern.kind === "alternation") return pattern.patterns.flatMap(stringLiteralPatterns);
+  return [];
+}
 
 export function validateExpr(
   expr: Expr,
@@ -64,7 +74,13 @@ export function validateExpr(
         validateCallable({ kind: "call", callee: arm.body.callee, args: arm.body.args }, ctx);
       }
     }
-    validateDotSubject(expr.match.subject, expr.match.loc, ctx);
+    const leaf = resolveSubjectLeaf(expr.match.subject, expr.match.loc, ctx);
+    if (leaf.kind === "leaf") {
+      checkSubjectLeaf(leaf, expr.match.loc, ctx, {
+        kind: "match",
+        literals: expr.match.arms.flatMap((arm) => stringLiteralPatterns(arm.pattern)),
+      });
+    }
     validateSubjectForwardConst(expr.match.subject, expr.match.loc, ctx);
     return;
   }
@@ -123,7 +139,7 @@ function validateLiteralExpr(
       "send",
       ctx.knownVars,
       ctx.scope.kind,
-      ctx.promptSchemas,
+      ctx.recordTypes,
       ctx.recoverBindings,
       ctx.localScripts,
     );
@@ -145,7 +161,7 @@ function validateLiteralExpr(
         "return",
         ctx.knownVars,
         ctx.scope.kind,
-        ctx.scope.withPromptSchemas ? ctx.promptSchemas : undefined,
+        ctx.scope.withPromptSchemas ? ctx.recordTypes : undefined,
         ctx.recoverBindings,
         ctx.localScripts,
       );
@@ -166,7 +182,15 @@ function validateLiteralExpr(
   const inner = stripDoubleQuotes(expr.raw);
   validateInlineStringCaptures(inner, stepLoc, ctx);
   if (ctx.scope.withPromptSchemas) {
-    validateDotFieldRefs(inner, stepLoc, ctx);
+    // `const f = r.meta` desugars to a whole-string interpolation of a dotted
+    // path: validate it in a value context, where binding an optional record /
+    // array field is rejected (reading one as text in a string stays legal).
+    const bindPath = label === "const" ? wholeInterpolationPath(expr.raw) : undefined;
+    if (bindPath !== undefined && bindPath.includes(".")) {
+      validateDottedRef(bindPath, stepLoc, ctx, "value");
+    } else {
+      validateDotFieldRefs(inner, stepLoc, ctx);
+    }
   }
   validateSimpleInterpolationIdentifiers(
     inner,
@@ -176,7 +200,7 @@ function validateLiteralExpr(
     "const",
     ctx.knownVars,
     ctx.scope.kind,
-    ctx.scope.withPromptSchemas ? ctx.promptSchemas : undefined,
+    ctx.scope.withPromptSchemas ? ctx.recordTypes : undefined,
     ctx.recoverBindings,
     ctx.localScripts,
   );
@@ -231,7 +255,7 @@ function validatePromptExpr(
     "prompt",
     ctx.knownVars,
     ctx.scope.kind,
-    ctx.promptSchemas,
+    ctx.recordTypes,
     ctx.recoverBindings,
     ctx.localScripts,
   );

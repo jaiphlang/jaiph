@@ -177,10 +177,10 @@ test("parseCallRef: ${var.field} interpolation arg is stored as literal", () => 
   assert.deepEqual(result.args, [{ kind: "literal", raw: "${result.role}" }]);
 });
 
-test("isBareDottedIdentifier: accepts base.field", () => {
+test("isBareDottedIdentifier: accepts base.field and deep paths", () => {
   assert.equal(isBareDottedIdentifier("result.role"), true);
   assert.equal(isBareDottedIdentifier("result"), false);
-  assert.equal(isBareDottedIdentifier("a.b.c"), false);
+  assert.equal(isBareDottedIdentifier("a.b.c"), true);
 });
 
 test("parseCallRef: no args returns undefined args", () => {

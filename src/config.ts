@@ -30,21 +30,41 @@ export function interpolate(
    * no special meaning and falls through to the normal lookup.
    */
   moduleField?: (field: string | undefined) => string,
+  /**
+   * Resolver for a record-typed binding (`${r}`, `${r.a.b.c}`). Supplied by the
+   * runtime, which holds the parsed record value and walks the field path
+   * without re-parsing JSON. Returns the field's canonical text, `""` for an
+   * absent optional field, or `undefined` when `base` is not a record binding
+   * (so the lookup falls through to `vars` / `env`). Absent at config time.
+   */
+  recordPath?: (base: string, segments: string[]) => string | undefined,
 ): string {
   const lookup = (key: string): string => vars.get(key) ?? env?.[key] ?? "";
   const q = quoteValue ?? ((s: string) => s);
-  return input.replace(/\$\{([a-zA-Z_][a-zA-Z0-9_]*)(?:\.([a-zA-Z_][a-zA-Z0-9_]*))?\}/g, (_m, base, field) => {
-    if (moduleField && base === "module") return q(moduleField(field));
-    if (!field) return q(lookup(String(base)));
-    // Dot field access: parse JSON stored in the base variable and extract the field.
-    const raw = lookup(String(base));
-    try {
-      const obj = JSON.parse(raw);
-      return q(obj != null && typeof obj === "object" && field in obj ? jsonFieldText(obj[field]) : "");
-    } catch {
-      return q("");
-    }
-  });
+  return input.replace(
+    /\$\{([a-zA-Z_][a-zA-Z0-9_]*)((?:\.[a-zA-Z_][a-zA-Z0-9_]*)*)\}/g,
+    (_m, base, rest: string) => {
+      const segments = rest ? rest.split(".").slice(1) : [];
+      if (moduleField && base === "module") return q(moduleField(segments[0]));
+      if (recordPath) {
+        const rv = recordPath(String(base), segments);
+        if (rv !== undefined) return q(rv);
+      }
+      if (segments.length === 0) return q(lookup(String(base)));
+      // A dotted base that is not a record binding: the compiler rejects field
+      // access on non-records, so this is defensive. At config time (no
+      // `recordPath`) keep the legacy JSON-text fallback for a base holding JSON.
+      if (recordPath) return q("");
+      const raw = lookup(String(base));
+      try {
+        const obj = JSON.parse(raw);
+        const field = segments[0];
+        return q(obj != null && typeof obj === "object" && field in obj ? jsonFieldText(obj[field]) : "");
+      } catch {
+        return q("");
+      }
+    },
+  );
 }
 
 /**

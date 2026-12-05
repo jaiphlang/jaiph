@@ -421,16 +421,22 @@ test("extractInlineCaptures returns empty for plain string", () => {
 test("extractDotFieldRefs extracts single dot-notation ref", () => {
   const { extractDotFieldRefs } = require("./validate-string");
   const result = extractDotFieldRefs('hello ${response.message} world');
-  assert.deepEqual(result, [{ varName: "response", fieldName: "message" }]);
+  assert.deepEqual(result, [{ varName: "response", segments: ["message"] }]);
 });
 
 test("extractDotFieldRefs extracts multiple dot-notation refs", () => {
   const { extractDotFieldRefs } = require("./validate-string");
   const result = extractDotFieldRefs('${a.x} and ${b.y}');
   assert.deepEqual(result, [
-    { varName: "a", fieldName: "x" },
-    { varName: "b", fieldName: "y" },
+    { varName: "a", segments: ["x"] },
+    { varName: "b", segments: ["y"] },
   ]);
+});
+
+test("extractDotFieldRefs extracts deep dot-notation refs", () => {
+  const { extractDotFieldRefs } = require("./validate-string");
+  const result = extractDotFieldRefs('${r.a.b.c}');
+  assert.deepEqual(result, [{ varName: "r", segments: ["a", "b", "c"] }]);
 });
 
 test("extractDotFieldRefs returns empty for plain ${var}", () => {

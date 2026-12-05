@@ -10,10 +10,11 @@
 import type { StepDef } from "../types";
 import { validateExpr, validateNamedPromptReturnsCapture } from "./validate-expr";
 import {
+  checkSubjectLeaf,
   makeImportedKindLookup,
+  resolveSubjectLeaf,
   validateChannelRef,
   validateDotFieldRefs,
-  validateDotSubject,
   validateInlineStringCaptures,
   validateSubjectForwardConst,
 } from "./validate-step-helpers";
@@ -122,7 +123,7 @@ function validateSayStep(s: StepDef, ctx: ValidatorCtx): void {
         s.level,
         ctx.knownVars,
         ctx.scope.kind,
-        ctx.scope.withPromptSchemas ? ctx.promptSchemas : undefined,
+        ctx.scope.withPromptSchemas ? ctx.recordTypes : undefined,
         ctx.recoverBindings,
         ctx.localScripts,
       );
@@ -159,7 +160,7 @@ function validateSayStep(s: StepDef, ctx: ValidatorCtx): void {
     "fail",
     ctx.knownVars,
     ctx.scope.kind,
-    ctx.scope.withPromptSchemas ? ctx.promptSchemas : undefined,
+    ctx.scope.withPromptSchemas ? ctx.recordTypes : undefined,
     ctx.recoverBindings,
     ctx.localScripts,
   );
@@ -273,7 +274,10 @@ function validateIfStep(s: StepDef, ctx: ValidatorCtx): void {
       );
     }
   }
-  validateDotSubject(s.subject, s.loc, ctx);
+  const leaf = resolveSubjectLeaf(s.subject, s.loc, ctx);
+  if (leaf.kind === "leaf") {
+    checkSubjectLeaf(leaf, s.loc, ctx, { kind: "if", operator: s.operator, operand: s.operand });
+  }
   validateSubjectForwardConst(s.subject, s.loc, ctx);
 }
 

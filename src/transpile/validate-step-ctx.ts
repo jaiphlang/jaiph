@@ -1,5 +1,6 @@
 import type { Diagnostics } from "../diagnostics";
 import type { jaiphModule, StepDef } from "../types";
+import type { TypeExpr } from "../prompt-schema";
 import type { TypeWorld } from "../type-world";
 import {
   RUN_TARGET_REF_EXPECT,
@@ -48,9 +49,15 @@ export interface ValidatorCtx {
   refCtx: RefResolutionContext;
   scope: Scope;
   knownVars: Set<string>;
-  promptSchemas: Map<string, string[]>;
-  /** All variables bound via `const x = prompt …` or `exec` with a prompt body capture — typed and untyped. */
-  promptCaptures: Set<string>;
+  /**
+   * Static type per record-valued binding: a typed prompt capture, `const r2 =
+   * r`, or a required record / array field binding. The fully-resolved
+   * `TypeExpr` (type references expanded) drives deep field access, enum-literal
+   * checks, and whole-record-subject errors. A name absent from the map is
+   * string-typed. This replaces the former flat "typed prompt captures"
+   * bookkeeping.
+   */
+  recordTypes: Map<string, TypeExpr>;
   /**
    * `const`s declared later in the current def than the step being validated.
    * A bare `if`/`match` subject naming one of these is a use-before-declaration
