@@ -52,7 +52,7 @@ import { applyMetadataScope } from "./config-env-table";
 import { RuntimeEventEmitter, type Frame } from "./runtime-event-emitter";
 import { createStepIdleOutputWarn } from "./step-idle-warn";
 import { parseMaxSteps, maxStepsTrippedMessage } from "./max-steps";
-import { executeMockBodyDef, type MockBodyDef, type StepResult } from "./runtime-mock";
+import { executeMockBodyDef, dispatchTypedScriptMock, dispatchTypedDefMock, type MockBodyDef, type StepResult } from "./runtime-mock";
 import { resetMockResponses } from "./mock";
 import { buildScriptEnv, parseEnvGrant } from "./env-allowlist";
 import { linesOfDelimitedString } from "../string-lines";
@@ -1852,13 +1852,12 @@ export class NodeWorkflowRuntime {
       const mk = this.mockKey(resolvedDef.filePath, resolvedDef.def.name);
       const mockBody = this.mockBodies.get(mk);
       if (mockBody !== undefined) {
-        return this.executeManagedStep(
-          "def",
-          ref,
-          args,
-          async () => this.dispatchMockBody(ref, mockBody, args),
-          resolvedDef.def.params,
-        );
+        // A mock body replaces a typed def's compile-checked body, so its
+        // produced value is validated against `: T` when it finishes.
+        return this.executeManagedStep("def", ref, args, () =>
+          dispatchTypedDefMock(this.typeWorld(), resolvedDef.def, resolvedDef.filePath, mockBody.line, () =>
+            this.dispatchMockBody(ref, mockBody, args),
+          ), resolvedDef.def.params);
       }
       return this.executeDef(resolvedDef.filePath, resolvedDef.def.name, scope, args, true);
     }
@@ -1867,7 +1866,12 @@ export class NodeWorkflowRuntime {
       const mk = this.mockKey(resolvedScript.filePath, resolvedScript.script.name);
       const mockBody = this.mockBodies.get(mk);
       if (mockBody !== undefined) {
-        return this.executeManagedStep("script", ref, args, async () => this.dispatchMockBody(ref, mockBody, args));
+        // A mock body replaces a typed script's real body, so its trimmed stdout
+        // is strictly checked against `returns T` when it finishes.
+        return this.executeManagedStep("script", ref, args, () =>
+          dispatchTypedScriptMock(this.typeWorld(), resolvedScript.script, resolvedScript.filePath, mockBody.line, () =>
+            this.dispatchMockBody(ref, mockBody, args),
+          ));
       }
       // Sterile script env: base process mechanics + runtime contract keys +
       // this script's `use` keys intersected with the `--env` grant. Both the
@@ -2091,6 +2095,10 @@ export class NodeWorkflowRuntime {
     let lastOutput = "";
     let lastResult: StepResult = { status: 1, output: "", error: "prompt failed" };
     let lastFinal = "";
+    // When the last attempt's answer came from a test mock, the source line of
+    // its `mock prompt` step; used to prefix a returns-check failure so a mock
+    // that drifts from the real shape points back at where it was written.
+    let lastMockLine: number | undefined;
 
     for (let attempt = 1; attempt <= totalAttempts; attempt += 1) {
       if (this.abortController.signal.aborted) {
@@ -2151,6 +2159,7 @@ export class NodeWorkflowRuntime {
         });
         lastOutput = chunks.join("");
         lastFinal = result.final;
+        lastMockLine = result.mockLine;
         lastResult = {
           status: result.status,
           output: "",
@@ -2194,11 +2203,14 @@ export class NodeWorkflowRuntime {
     }
 
     if (schemaFields) {
+      // A mocked reply is checked by the same extraction + `checkValue` path as
+      // a live one; only the error wording differs, naming the mock's source line.
+      const mockPrefix = (m: string): string => lastMockLine === undefined ? m : `mock prompt at line ${lastMockLine}: ${m}`;
       const extracted = extractJson(lastFinal);
       if (!extracted) {
         return {
           ok: false,
-          result: { status: 1, output: "", error: "prompt returned invalid JSON" },
+          result: { status: 1, output: "", error: mockPrefix("prompt returned invalid JSON") },
           output: lastOutput,
         };
       }
@@ -2207,7 +2219,7 @@ export class NodeWorkflowRuntime {
       if (!checked.ok) {
         return {
           ok: false,
-          result: { status: 1, output: "", error: checked.message },
+          result: { status: 1, output: "", error: mockPrefix(checked.message) },
           output: lastOutput,
         };
       }

@@ -24,3 +24,13 @@ test "nested record field interpolates as canonical JSON" {
   const got = p.meta("t")
   expect_equal got "{\"owner\":\"ann\",\"tags\":[\"x\",\"y\"]}"
 }
+
+# Negative: a mock that drifts from the prompt's `returns T` fails at consumption,
+# with the live reply's message plus the mock's source line. Here the enum field
+# holds a value the schema does not allow.
+test "a mock that drifts from returns T fails at consumption" {
+  mock prompt "{\"status\":\"maybe\"}"
+  const got = p.verdict("t") allow_failure
+  expect_contain got "mock prompt at line 32:"
+  expect_contain got "must be one of"
+}

@@ -1493,3 +1493,23 @@ Let def parameters declare record types. Calls are checked at compile time; text
 - An MCP or serve integration test (`integration/mcp-server.test.ts` or `integration/serve-server.test.ts`) asserting that a malformed typed argument fails the call with the message.
 - Round-trip formatter test. `docs/language.md` and `docs/grammar.md` updated; `docs/cli.md` / `docs/mcp.md` / `docs/serve.md` mention that typed params take JSON text. CHANGELOG entry under Unreleased.
 - `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
+
+## Typed records 8/11: validate test mocks against declared types
+
+Completed: 2026-12-05
+
+A mock must not drift from the real shape. The full design is `design/2026-12-05-typed-records.md` ("Tests and mocks"). Requires typed prompt captures as records and `checkValue` in `src/runtime/kernel/schema.ts`; typed script results and typed def returns if they exist in the tree.
+
+### Required behavior
+
+1. A `mock prompt` response (queued string, queued const, or `mock prompt { … }` arm) consumed by a prompt with `returns T` is checked against `T` when it is consumed, using the same extraction and `checkValue` path as a live reply, and fails the test with the same message plus the mock's source line (`mock prompt at line N: …`).
+2. A mocked script whose real declaration has `returns T`, and a mocked def whose real declaration has `: T`, must produce a value matching `T` (scripts with the strict script-result rule: trimmed output is exactly one JSON value); same failure format, naming the mocked target and the mock's line. Implement in `src/runtime/kernel/mock.ts`, `runtime-mock.ts`, `node-test-runner.ts` as appropriate.
+3. Out of scope: compile-time checking of mock strings. Which prompt consumes which queued mock is only known at runtime, so all checks happen at consumption.
+
+### Acceptance
+
+- `node-test-runner` tests: valid typed mock passes; mock missing a required field fails with the field path and mock line; pattern-arm mock validated; untyped prompt mock unchanged.
+- A mocked typed script and a mocked typed def each fail on a wrong shape and pass on the right one.
+- `e2e/prompt_schema_types.test.jh` gains a negative test asserting the failure (use the existing expected-failure pattern in the test DSL, or an e2e shell test asserting the exit code and message).
+- `docs/testing.md` documents the rule. CHANGELOG entry under Unreleased.
+- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.

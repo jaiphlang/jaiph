@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { buildRuntimeGraph, resolveDefRef, resolveScriptRef, type RuntimeGraph } from "./graph";
 import type { ModuleGraph } from "../../transpiler";
 import { NodeWorkflowRuntime, type MockBodyDef } from "./node-workflow-runtime";
-import type { MockPromptArm } from "./mock";
+import type { MockPromptArm, MockResponse } from "./mock";
 import type { MatchArmDef, TestBlockDef, TestStepDef } from "../../types";
 import { canonicalizeTripleQuotedString } from "../../parser";
 
@@ -50,9 +50,9 @@ function resolveMockBodies(
     }
     let mockDef: MockBodyDef;
     if (step.type === "test_mock_script") {
-      mockDef = { kind: "shell", body: step.body, params: step.params };
+      mockDef = { kind: "shell", body: step.body, params: step.params, line: step.loc.line };
     } else {
-      mockDef = { kind: "steps", steps: step.steps, params: step.params };
+      mockDef = { kind: "steps", steps: step.steps, params: step.params, line: step.loc.line };
     }
     if (key) {
       bodies.set(key, mockDef);
@@ -94,11 +94,12 @@ function decodeMockArmResponse(arm: MatchArmDef): string {
 function buildMockArms(
   step: Extract<TestStepDef, { type: "test_mock_prompt_block" }>,
 ): MockPromptArm[] {
+  const line = step.loc.line;
   return step.arms.map((arm): MockPromptArm => {
     const response = decodeMockArmResponse(arm);
-    if (arm.pattern.kind === "string_literal") return { kind: "string", pattern: arm.pattern.value, response };
-    if (arm.pattern.kind === "regex") return { kind: "regex", pattern: arm.pattern.source, response };
-    return { kind: "wildcard", response };
+    if (arm.pattern.kind === "string_literal") return { kind: "string", pattern: arm.pattern.value, response, line };
+    if (arm.pattern.kind === "regex") return { kind: "regex", pattern: arm.pattern.source, response, line };
+    return { kind: "wildcard", response, line };
   });
 }
 
@@ -112,7 +113,7 @@ async function runTestBlock(
 ): Promise<TestResult> {
   const tmpDir = mkdtempSync(join(tmpdir(), "jaiph-test-block-"));
   try {
-    const mockResponses: string[] = [];
+    const mockResponses: MockResponse[] = [];
     let mockArmsJson = "";
     const mockRefs: Array<Extract<TestStepDef, { type: "test_mock_def" | "test_mock_script" }>> = [];
     const vars = new Map<string, string>();
@@ -135,9 +136,9 @@ async function runTestBlock(
               error: `mock prompt: undefined const "${step.responseVar}" (declare it earlier in the test block)`,
             };
           }
-          mockResponses.push(vars.get(step.responseVar)!);
+          mockResponses.push({ response: vars.get(step.responseVar)!, line: step.loc.line });
         } else {
-          mockResponses.push(step.response);
+          mockResponses.push({ response: step.response, line: step.loc.line });
         }
       }
       if (step.type === "test_mock_prompt_block") {
