@@ -197,6 +197,14 @@ export interface Def {
   params: string[];
   comments: string[];
   steps: StepDef[];
+  /**
+   * Optional declared return type (`def name(params): T { … }`, typed-records
+   * 6/11). `type` is the shared grammar (`src/prompt-schema.ts`); a `type_ref`
+   * inside it is resolved by the validator. Every `return` in the body is checked
+   * assignable to it, the body must definitely return, and a call site binds a
+   * value of this type. Absent for an untyped def (result is a string, as today).
+   */
+  returnType?: TypeExpr;
   /** Optional workflow-scoped config (overrides module-level config for steps inside this workflow). */
   metadata?: DefMetadata;
   loc: SourceLoc;

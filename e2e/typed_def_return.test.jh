@@ -1,0 +1,16 @@
+#!/usr/bin/env jaiph
+import "typed_def_return.jh" as t
+
+test "typed def return: field access reaches a script argument" {
+  const resp = "{\"status\":\"approve\",\"note\":\"ship it\",\"extra\":\"x\"}"
+  mock prompt resp
+  const out = t.main("some diff")
+  expect_equal out "approve|announce:ship it"
+}
+
+test "a typed def result widens to canonical JSON (ordered, extras dropped)" {
+  const resp = "{\"status\":\"reject\",\"note\":\"nope\",\"extra\":\"drop\"}"
+  mock prompt resp
+  const got = t.review("d")
+  expect_equal got "{\"status\":\"reject\",\"note\":\"nope\"}"
+}

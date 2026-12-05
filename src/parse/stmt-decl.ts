@@ -43,7 +43,14 @@ export function tryParseLocalDef(c: BlockCtx): BlockResult | null {
   const lineNo = c.innerNo;
   const header = parseDefHeader(c.filePath, c.innerRaw, lineNo, c.cursor.lineTokensOf(c.at));
   const loc = { line: lineNo, col: c.tokens[0]!.col };
-  const def: Def = { name: header.name, params: header.params, comments: [], steps: [], loc };
+  const def: Def = {
+    name: header.name,
+    params: header.params,
+    comments: [],
+    steps: [],
+    ...(header.returnType !== undefined ? { returnType: header.returnType } : {}),
+    loc,
+  };
   const { steps, next } = c.parse.body(c, c.cursor.next(c.at), lineNo, { preserveBlankLines: true, inNestedDef: true });
   def.steps.push(...steps);
   stripTrailingBlankLines(def.steps);

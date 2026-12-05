@@ -42,6 +42,7 @@ export {
   ROUTE_REF_EXPECT,
   parseSchemaFieldNames,
   resolveRouteTargetParams,
+  resolveDefReturnSpec,
   resolvePromptDef,
   resolveScriptDef,
   validateNoShellRedirection,

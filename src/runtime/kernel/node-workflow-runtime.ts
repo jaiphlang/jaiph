@@ -29,7 +29,7 @@ import { buildStepDisplayParamPairs } from "./format-params";
 import { resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import type { DefMetadata } from "../../types";
 import { interpolateDefMetadata, resolveModuleMetadata } from "../../config";
-import { extractJson, checkValue, bindTypedCapture, bindRecordConst, canonicalText, describeSchema, resolveReturnsSchema, buildTypeWorld, readRecordText, recordPathResolver, type RecordValue, type TypeWorld } from "./schema";
+import { extractJson, checkValue, bindTypedCapture, bindRecordConst, canonicalText, describeSchema, resolveReturnsSchema, buildTypeWorld, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, type RecordValue, type TypeWorld } from "./schema";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, type LiteralBuildHost, type BuildResult } from "./build-literal";
 import {
@@ -276,6 +276,30 @@ export class NodeWorkflowRuntime {
    */
   private stepReturned(r: StepResult): boolean {
     return r.returnValue !== undefined || r.valueFile !== undefined;
+  }
+
+  /**
+   * The record value a `return r` / `return r.a.b` names, when the whole-string
+   * literal is one interpolation of a record binding whose leaf is a record or
+   * array. `undefined` for a non-record path or a scalar leaf — the caller then
+   * propagates only the canonical-JSON string. An untyped def's result is
+   * stripped back to a string in `executeDef` / `executeLocalDef`.
+   */
+  private recordForWholeInterp(scope: Scope, decodedRaw: string): RecordValue | undefined {
+    if (!scope.records) return undefined;
+    const path = wholeInterpolationPath(decodedRaw);
+    if (path === undefined) return undefined;
+    const [base, ...segments] = path.split(".");
+    if (!scope.records.has(base!)) return undefined;
+    const value = readRecordValue(scope.records, base!, segments);
+    return value !== null && typeof value === "object" ? value : undefined;
+  }
+
+  /** Drop a propagated record when the def is untyped (its return widens to a string). */
+  private widenUntypedReturn(def: Def, r: StepResult): StepResult {
+    if (def.returnType !== undefined || r.returnRecord === undefined) return r;
+    const { returnRecord, ...rest } = r;
+    return rest;
   }
 
   /**
@@ -751,7 +775,7 @@ export class NodeWorkflowRuntime {
         if (out.status !== 0) return out;
         const drained = await this.drainWorkflowQueue(childScope, ctx);
         if (drained.status !== 0) return drained;
-        return out;
+        return this.widenUntypedReturn(resolved.def, out);
       } finally {
         defCtxStack.pop();
       }
@@ -780,7 +804,8 @@ export class NodeWorkflowRuntime {
         declaredParamNames: def.params,
         locals: callerScope.locals ? new Map(callerScope.locals) : new Map(),
       };
-      return this.executeSteps(childScope, def.steps, io);
+      const out = await this.executeSteps(childScope, def.steps, io);
+      return this.widenUntypedReturn(def, out);
     }, def.params);
   }
 
@@ -793,6 +818,11 @@ export class NodeWorkflowRuntime {
       // Propagate a `return <call>()` output handle up through the def body so
       // the caller can stream it (`valueFile`) instead of slurping.
       ...(r.valueFile ? { valueFile: r.valueFile } : {}),
+      // Propagate a typed def's returned record (`return r` / `return { … }` /
+      // `return typed()`), including one carried out of a `catch` / `recover`
+      // return, so a caller binds it into `records`. An untyped def's result is
+      // stripped back to a string in `executeDef` / `executeLocalDef`.
+      ...(r.returnRecord !== undefined ? { returnRecord: r.returnRecord } : {}),
     };
   }
 
@@ -1000,6 +1030,7 @@ export class NodeWorkflowRuntime {
     let accOut = "";
     let accErr = "";
     let returnValue: string | undefined;
+    let returnRecord: RecordValue | undefined;
     /** Handle IDs created by `run async` in this scope (for implicit join at exit). */
     const localHandleIds: string[] = [];
     let asyncCounter = 0;
@@ -1062,10 +1093,21 @@ export class NodeWorkflowRuntime {
       if (step.type === "return") {
         const value = step.value;
         if (value.kind === "literal") {
-          const retIr = await this.interpolateWithCaptures(literalText(value.raw), scope);
+          const decoded = literalText(value.raw);
+          // `return r` / `return r.changes`: a record-typed binding propagates its
+          // parsed record so a typed caller binds it; the string value (canonical
+          // JSON) is still set for the entry return file and string callers.
+          const rec = this.recordForWholeInterp(scope, decoded);
+          const retIr = await this.interpolateWithCaptures(decoded, scope);
           if (!retIr.ok) return this.mergeStepResult(accOut, accErr, retIr.result);
           returnValue = retIr.value;
-          return this.mergeStepResult(accOut, accErr, { status: 0, output: "", error: "", returnValue });
+          return this.mergeStepResult(accOut, accErr, {
+            status: 0,
+            output: "",
+            error: "",
+            returnValue,
+            ...(rec !== undefined ? { returnRecord: rec } : {}),
+          });
         }
         // `return <call>()` / `return <inline_script>()` propagates the callee's
         // output handle: the def's return value is the callee's bytes on disk
@@ -1089,13 +1131,23 @@ export class NodeWorkflowRuntime {
             error: "",
             ...(r.returnValue !== undefined ? { returnValue: r.returnValue } : {}),
             ...(r.valueFile ? { valueFile: r.valueFile } : {}),
+            // A typed def / script returned via `return typed()` carries its record.
+            ...(r.returnRecord !== undefined ? { returnRecord: r.returnRecord } : {}),
           });
         }
         const r = await this.evaluateExpr(scope, value, undefined, io);
         accOut += r.output;
         if (!r.ok) return this.mergeStepResult(accOut, accErr, r.result);
         returnValue = r.value;
-        return this.mergeStepResult(accOut, accErr, { status: 0, output: "", error: "", returnValue });
+        // `return { … }` / `return [ … ]` carries the built record so a typed
+        // caller binds it; the canonical-JSON string is set for string contexts.
+        return this.mergeStepResult(accOut, accErr, {
+          status: 0,
+          output: "",
+          error: "",
+          returnValue,
+          ...(r.record !== undefined ? { returnRecord: r.record } : {}),
+        });
       }
       if (step.type === "send") {
         const defCtxStack = this.getDefCtxStack();
@@ -1408,6 +1460,7 @@ export class NodeWorkflowRuntime {
           // to the parent workflow, mirroring sync ensure/run+catch semantics.
           if (result.recoverReturn && result.returnValue !== undefined && returnValue === undefined) {
             returnValue = result.returnValue;
+            returnRecord = result.returnRecord;
           }
         }
       };
@@ -1429,7 +1482,13 @@ export class NodeWorkflowRuntime {
         return { status: 1, output: accOut, error: accErr + aggregated };
       }
     }
-    return { status: 0, output: accOut, error: accErr, returnValue };
+    return {
+      status: 0,
+      output: accOut,
+      error: accErr,
+      returnValue,
+      ...(returnRecord !== undefined ? { returnRecord } : {}),
+    };
   }
 
   /** Build dispatch scope that binds message/channel/sender to the target workflow's declared param names. */

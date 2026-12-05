@@ -448,7 +448,8 @@ function emitStep(step: StepDef, pad: string, currentIndent: string, trivia: Tri
 function emitLocalDef(def: Def, pad: string, ci: string, trivia: Trivia): string[] {
   const lines: string[] = [];
   for (const c of emitComments(def.comments)) lines.push(`${ci}${c}`);
-  lines.push(`${ci}def ${def.name}(${def.params.join(", ")}) {`);
+  const ret = def.returnType !== undefined ? `: ${renderTypeInline(def.returnType)}` : "";
+  lines.push(`${ci}def ${def.name}(${def.params.join(", ")})${ret} {`);
   lines.push(...emitSteps(def.steps, pad, ci + pad, trivia));
   lines.push(`${ci}}`);
   return lines;

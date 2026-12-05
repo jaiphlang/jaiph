@@ -7,6 +7,7 @@ import type { ModuleGraph } from "./module-graph";
 import {
   resolveRouteTargetParams,
   ROUTE_REF_EXPECT,
+  resolveDefReturnSpec,
   resolvePromptDef,
   resolveScriptDef,
   validateRef,
@@ -17,6 +18,7 @@ import { validateTestBlocks } from "./validate-tests";
 import {
   validatePromptDefs,
   buildWorld,
+  defReturnRecordType,
   returnsType,
   validateScriptReturns,
   validateTypeDecls,
@@ -190,6 +192,15 @@ export function validateModuleInto(
     return returnsType(script, script.modulePath, typeWorld);
   };
 
+  // The resolved record / array type a module-level or imported typed def
+  // returns (`def name(params): T`), for deep `r.a.b` access on `const c =
+  // typed()` / `const c = alias.typed()`. Nested defs resolve from lexical scope.
+  const resolveDefReturnType = (ref: string): TypeExpr | undefined => {
+    const spec = resolveDefReturnSpec(ref, ast, refCtx);
+    if (!spec) return undefined;
+    return defReturnRecordType(spec.returnType, spec.modulePath, typeWorld);
+  };
+
   // A typed script's `returns` must resolve and name a record — checked once per
   // declaration (named scripts and `import script` aliases), like a prompt's.
   for (const s of ast.scripts) {
@@ -233,6 +244,7 @@ export function validateModuleInto(
     moduleScripts: localScripts,
     resolvePromptReturnType,
     resolveScriptReturnType,
+    resolveDefReturnType,
   };
 
   for (const workflow of ast.defs) {
