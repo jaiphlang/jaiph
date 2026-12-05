@@ -1,4 +1,5 @@
-import type { ScriptDef, PromptDef } from "../types";
+import type { ScriptDef, PromptDef, TypeDeclDef } from "../types";
+import type { TypeExpr } from "../prompt-schema";
 import type { Trivia } from "../parser";
 import {
   decodeTripleQuotedInner,
@@ -17,6 +18,59 @@ import {
 /** `use KEY [KEY …]` suffix on a script / prompt declaration; empty when none. */
 export function emitUseClause(use: string[] | undefined): string {
   return use?.length ? ` use ${use.join(" ")}` : "";
+}
+
+// Width at which a record type / record literal is broken onto one field per
+// line. A record that renders within this many columns stays on one line.
+const RECORD_WIDTH = 80;
+
+/** One-line rendering of a type expression (no line breaks). */
+function renderTypeInline(t: TypeExpr): string {
+  if (t.kind === "scalar") return t.type;
+  if (t.kind === "enum") return t.values.map((v) => `"${v.replace(/"/g, '\\"')}"`).join(" | ");
+  if (t.kind === "array") return `[${renderTypeInline(t.element)}]`;
+  if (t.kind === "type_ref") return t.alias !== undefined ? `${t.alias}.${t.name}` : t.name;
+  if (t.fields.length === 0) return "{}";
+  return `{ ${t.fields.map((f) => `${f.name}${f.optional ? "?" : ""}: ${renderTypeInline(f.type)}`).join(", ")} }`;
+}
+
+/**
+ * Emit a type expression as one or more lines. A record that fits within
+ * `RECORD_WIDTH` at `indent` stays on one line; a longer one is broken one field
+ * per line with trailing commas, recursively. The first line carries no leading
+ * indent (the caller prepends its prefix); later lines are fully indented.
+ */
+function emitTypeExprLines(t: TypeExpr, indent: string, pad: string): string[] {
+  const inline = renderTypeInline(t);
+  if (t.kind !== "record" || t.fields.length === 0 || indent.length + inline.length <= RECORD_WIDTH) {
+    return [inline];
+  }
+  const fieldIndent = indent + pad;
+  const lines = ["{"];
+  for (const f of t.fields) {
+    const fieldPrefix = `${fieldIndent}${f.name}${f.optional ? "?" : ""}: `;
+    const valLines = emitTypeExprLines(f.type, fieldIndent, pad);
+    if (valLines.length === 1) {
+      lines.push(`${fieldPrefix}${valLines[0]},`);
+    } else {
+      lines.push(`${fieldPrefix}${valLines[0]}`);
+      for (let i = 1; i < valLines.length - 1; i += 1) lines.push(valLines[i]);
+      lines.push(`${valLines[valLines.length - 1]},`);
+    }
+  }
+  lines.push(`${indent}}`);
+  return lines;
+}
+
+/** Emit a top-level `[export] type Name = <type_expr>` declaration. */
+export function emitTypeDecl(decl: TypeDeclDef, ci: string, pad: string, exported: boolean): string[] {
+  const lines: string[] = [];
+  for (const c of emitComments(decl.comments ?? [])) lines.push(`${ci}${c}`);
+  const header = `${ci}${exported ? "export " : ""}type ${decl.name} = `;
+  const bodyLines = emitTypeExprLines(decl.type, ci, pad);
+  lines.push(`${header}${bodyLines[0]}`);
+  for (let i = 1; i < bodyLines.length; i += 1) lines.push(bodyLines[i]);
+  return lines;
 }
 
 export function emitScriptDecl(
@@ -54,13 +108,13 @@ export function emitPromptDecl(
   const prefix = exported ? "export " : "";
   const useClause = emitUseClause(prompt.use);
   const header = `${ci}${prefix}prompt ${prompt.name}(${prompt.params.join(", ")})${useClause} = `;
-  const returns = returnsClause(prompt.returns);
+  const returns = returnsClause(prompt);
   if (tn(trivia, prompt).bodyKind === "triple_quoted") {
     const inner = decodeTripleQuotedInner(prompt.raw);
     lines.push(`${header}"""`);
     lines.push(...emitFencedScriptBodyLines(inner, `${ci}${pad}`));
     lines.push(`${ci}"""`);
-    if (prompt.returns) lines.push(`${ci}${returnsClause(prompt.returns, "")}`);
+    if (prompt.returns || prompt.returnsRef) lines.push(`${ci}${returnsClause(prompt, "")}`);
   } else {
     lines.push(`${header}${prompt.raw}${returns}`);
   }

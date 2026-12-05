@@ -13,7 +13,7 @@ import {
   scanInlineCaptures,
   shebangForLang,
 } from "../../parser";
-import type { Arg, CatchBody, Def, Expr, LocalDecl, MatchExprDef, MatchPatternDef, StepDef } from "../../types";
+import type { Arg, CatchBody, Def, Expr, LocalDecl, MatchExprDef, MatchPatternDef, StepDef, TypeRef } from "../../types";
 import {
   executePrompt,
   modelForStepEvent,
@@ -29,7 +29,7 @@ import { buildStepDisplayParamPairs } from "./format-params";
 import { resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import type { DefMetadata } from "../../types";
 import { interpolateDefMetadata, resolveModuleMetadata, jsonFieldText } from "../../config";
-import { extractJson, checkValue, bindTypedCapture, describeSchema, type RecordValue } from "./schema";
+import { extractJson, checkValue, bindTypedCapture, describeSchema, resolveReturnsSchema, buildTypeWorld, type RecordValue, type TypeWorld } from "./schema";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import {
   decodeCallArgLiteral,
@@ -180,6 +180,7 @@ export class NodeWorkflowRuntime {
   private readonly env: NodeJS.ProcessEnv;
   private readonly cwd: string;
   private readonly graph: RuntimeGraph;
+  private _typeWorld?: TypeWorld;
   private readonly runId: string;
   private readonly runDir: string;
   private readonly summaryFile: string;
@@ -917,14 +918,14 @@ export class NodeWorkflowRuntime {
     if (expr.kind === "prompt") {
       const inv = await this.resolvePromptInvocation(scope, expr);
       if (!inv.ok) return { ok: false, result: inv.result, output: "" };
-      if (inv.returns !== undefined && !promptCaptureName) {
+      if ((inv.returns !== undefined || inv.returnsRef !== undefined) && !promptCaptureName) {
         return {
           ok: false,
           result: { status: 1, output: "", error: 'prompt with "returns" schema must capture to a variable' },
           output: "",
         };
       }
-      const r = await this.runPromptStep(inv.promptScope, inv.raw, inv.returns, promptCaptureName, io, inv.useEnv);
+      const r = await this.runPromptStep(inv.promptScope, inv.raw, inv.returns, inv.returnsRef, promptCaptureName, io, inv.useEnv);
       if (!r.ok) return { ok: false, result: r.result, output: r.output };
       // `runPromptStep` writes the capture into its prompt scope; for a named
       // prompt that is the def-site child scope, so copy the binding back.
@@ -1249,14 +1250,14 @@ export class NodeWorkflowRuntime {
         if (body.kind === "prompt") {
           const inv = await this.resolvePromptInvocation(scope, body);
           if (!inv.ok) return this.mergeStepResult(accOut, accErr, inv.result);
-          if (inv.returns !== undefined && !step.captureName) {
+          if ((inv.returns !== undefined || inv.returnsRef !== undefined) && !step.captureName) {
             return this.mergeStepResult(accOut, accErr, {
               status: 1,
               output: "",
               error: 'prompt with "returns" schema must capture to a variable',
             });
           }
-          const r = await this.runPromptStep(inv.promptScope, inv.raw, inv.returns, step.captureName, io, inv.useEnv);
+          const r = await this.runPromptStep(inv.promptScope, inv.raw, inv.returns, inv.returnsRef, step.captureName, io, inv.useEnv);
           accOut += r.output;
           if (!r.ok) return this.mergeStepResult(accOut, accErr, r.result);
           // Named-prompt captures bind into the current scope, not the def-site child scope.
@@ -1766,15 +1767,16 @@ export class NodeWorkflowRuntime {
    * scope, and computes the `use` env (granted host keys) injected on top of the
    * scrubbed agent env.
    */
+  /** Resolve a prompt's `returns` to schema fields (defensive: compiler validated it). */
   private async resolvePromptInvocation(
     scope: Scope,
     expr: Extract<Expr, { kind: "prompt" }>,
   ): Promise<
-    | { ok: true; promptScope: Scope; raw: string; returns: string | undefined; useEnv?: NodeJS.ProcessEnv }
+    | { ok: true; promptScope: Scope; raw: string; returns?: string; returnsRef?: TypeRef; useEnv?: NodeJS.ProcessEnv }
     | { ok: false; result: StepResult }
   > {
     if (expr.name === undefined) {
-      return { ok: true, promptScope: scope, raw: expr.raw, returns: expr.returns };
+      return { ok: true, promptScope: scope, raw: expr.raw, returns: expr.returns, returnsRef: expr.returnsRef };
     }
     // Nested (def-local) named prompt: its body interpolates the enclosing scope
     // (params/consts) plus its own params; `use` is its own.
@@ -1794,6 +1796,7 @@ export class NodeWorkflowRuntime {
           promptScope,
           raw: prompt.raw,
           returns: prompt.returns,
+          returnsRef: prompt.returnsRef,
           useEnv: this.buildPromptUseEnv(prompt.use),
         };
       }
@@ -1816,6 +1819,7 @@ export class NodeWorkflowRuntime {
       promptScope,
       raw: resolved.prompt.raw,
       returns: resolved.prompt.returns,
+      returnsRef: resolved.prompt.returnsRef,
       useEnv: this.buildPromptUseEnv(resolved.prompt.use),
     };
   }
@@ -1884,11 +1888,15 @@ export class NodeWorkflowRuntime {
   private async runPromptStep(
     scope: Scope,
     raw: string,
-    returns: string | undefined,
+    returns: string | undefined, returnsRef: TypeRef | undefined,
     captureName: string | undefined,
     io: StepIO | undefined,
     useEnv?: NodeJS.ProcessEnv,
   ): Promise<{ ok: true; output: string } | { ok: false; result: StepResult; output: string }> {
+    // Resolve `returns` (a `"{ … }"` schema or a `<TypeName>` ref) to schema
+    // fields against the prompt's own module; the compiler validated both.
+    const schemaRes = resolveReturnsSchema(returns, returnsRef, scope.filePath, (this._typeWorld ??= buildTypeWorld(this.graph.modules)));
+    if (!schemaRes.ok) return { ok: false, result: { status: 1, output: "", error: schemaRes.error }, output: "" };
     const promptConfig = resolvePromptConfig(scope.env, this.resolveConfigAgentModel(scope, scope.filePath));
     const backend = promptConfig.backend || "cursor";
     const stepName = resolvePromptStepName(promptConfig);
@@ -1911,15 +1919,9 @@ export class NodeWorkflowRuntime {
       if (!promptIr.ok) return { ok: false, result: promptIr.result, output: "" };
       promptText = promptIr.value;
     }
-    let schemaFields: SchemaField[] | undefined;
+    const schemaFields: SchemaField[] | undefined = schemaRes.fields;
     let schemaSuffix = "";
-    if (returns !== undefined) {
-      const parsed = parseReturnsSchema(returns);
-      if (!parsed.ok) {
-        // The compiler already validated the schema, so this is defensive.
-        return { ok: false, result: { status: 1, output: "", error: parsed.message }, output: "" };
-      }
-      schemaFields = parsed.fields;
+    if (schemaFields !== undefined) {
       schemaSuffix = describeSchema(schemaFields);
       // A file source appends the schema after the streamed bytes (see
       // `promptSource.suffix`); every other body appends to the string here.

@@ -267,3 +267,31 @@ export def main() {
 export def deploy() {
   log "deploying"
 }
+
+=== returns imported exported type resolves across modules
+# @expect ok
+--- main.jh
+import "lib.jh" as lib
+export def main() {
+  const r = prompt "x" returns lib.Review
+  log "${r.status}"
+}
+--- lib.jh
+export type Review = { status: "approve" | "reject" }
+def unused() {
+  log "ok"
+}
+
+=== returns a non-exported imported type is rejected
+# @expect error E_VALIDATE "is not exported from module" @3:3
+--- main.jh
+import "lib.jh" as lib
+export def main() {
+  const r = prompt "x" returns lib.Secret
+  log "${r}"
+}
+--- lib.jh
+type Secret = { k: string }
+export def dummy() {
+  log "ok"
+}

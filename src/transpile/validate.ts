@@ -12,7 +12,12 @@ import {
 import { validateDef, type DefScopeModuleCtx } from "./validate-def-scope";
 import { validateConfigInto } from "./validate-config";
 import { validateTestBlocks } from "./validate-tests";
-import { validatePromptDefs } from "./validate-prompt-def";
+import {
+  validatePromptDefs,
+  buildWorld,
+  returnsFieldNames,
+  validateTypeDecls,
+} from "./validate-prompt-def";
 
 export function resolveScriptImportPath(fromFile: string, importPath: string): string {
   return resolve(dirname(fromFile), importPath);
@@ -150,6 +155,8 @@ export function validateModuleInto(
     localPrompts,
   };
 
+  const typeWorld = buildWorld(graph);
+
   const baseCtx = {
     diag,
     ast,
@@ -159,12 +166,21 @@ export function validateModuleInto(
     localDefs,
     importsByAlias,
     importedAstCache,
+    typeWorld,
   };
 
-  const resolvePromptReturns = (ref: string): string | undefined =>
-    resolvePromptDef(ref, ast, refCtx)?.returns;
+  // `r.field` field names for a module-level or imported named prompt: resolved
+  // from its `returns "{ … }"` schema or its `returns <TypeName>` reference in
+  // the prompt's own module scope.
+  const resolvePromptReturnFields = (ref: string): string[] | undefined => {
+    const def = resolvePromptDef(ref, ast, refCtx);
+    if (!def) return undefined;
+    return returnsFieldNames(def, def.modulePath, typeWorld);
+  };
 
-  validatePromptDefs(diag, ast);
+  validateTypeDecls(diag, ast, typeWorld);
+
+  validatePromptDefs(diag, ast, typeWorld);
 
   validateConfigInto(ast, diag);
 
@@ -194,7 +210,7 @@ export function validateModuleInto(
   const modCtx: DefScopeModuleCtx = {
     baseCtx,
     moduleScripts: localScripts,
-    resolvePromptReturns,
+    resolvePromptReturnFields,
   };
 
   for (const workflow of ast.defs) {

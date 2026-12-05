@@ -1,5 +1,6 @@
 import type { Diagnostics } from "../diagnostics";
 import type { jaiphModule, StepDef } from "../types";
+import type { TypeWorld } from "../type-world";
 import {
   RUN_TARGET_REF_EXPECT,
   type RefExpectMessages,
@@ -62,6 +63,8 @@ export interface ValidatorCtx {
   localDefs: Set<string>;
   importsByAlias: Map<string, string>;
   importedAstCache: Map<string, jaiphModule>;
+  /** Flattened named-type view of the module graph (local + imported-exported types). */
+  typeWorld: TypeWorld;
 }
 
 /** Which step introduced an expression — selects the string-content rules. */

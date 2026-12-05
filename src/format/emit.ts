@@ -18,7 +18,7 @@ import {
 } from "./emit-shared";
 import { emitSteps } from "./emit-steps";
 import { emitTestBlock } from "./emit-test";
-import { emitUseClause, emitScriptDecl, emitPromptDecl } from "./emit-decls";
+import { emitUseClause, emitScriptDecl, emitPromptDecl, emitTypeDecl } from "./emit-decls";
 
 // Module + declaration emitters: the `emitModule` entry point and the top-level
 // declaration/config formatters. The step-tree and expression emitters live in
@@ -39,6 +39,9 @@ function legacyTopLevelOrder(mod: jaiphModule): TopLevelEmitOrder[] {
   for (let i = 0; i < mod.scripts.length; i++) o.push({ kind: "script", index: i });
   if (mod.prompts) {
     for (let i = 0; i < mod.prompts.length; i++) o.push({ kind: "prompt", index: i });
+  }
+  if (mod.types) {
+    for (let i = 0; i < mod.types.length; i++) o.push({ kind: "type", index: i });
   }
   for (let i = 0; i < mod.defs.length; i++) o.push({ kind: "def", index: i });
   if (mod.tests) {
@@ -126,6 +129,11 @@ export function emitModule(
     if (item.kind === "prompt") {
       const p = mod.prompts![item.index];
       sections.push(emitPromptDecl(p, "", pad, exportedNames.has(p.name), trivia).join("\n"));
+      continue;
+    }
+    if (item.kind === "type") {
+      const t = mod.types![item.index];
+      sections.push(emitTypeDecl(t, "", pad, exportedNames.has(t.name)).join("\n"));
       continue;
     }
     if (item.kind === "def") {

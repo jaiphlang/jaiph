@@ -1,7 +1,7 @@
 import type { Diagnostics } from "../diagnostics";
 import { isJaiphInterpolationRef, MODULE_FIELDS } from "../parser";
 import { schemaFieldNames } from "../prompt-schema";
-import type { Arg, jaiphModule } from "../types";
+import type { Arg, jaiphModule, TypeRef } from "../types";
 import {
   lookupKind,
   validateRef,
@@ -322,19 +322,21 @@ export function resolvePromptDef(
   ref: string,
   ast: jaiphModule,
   refCtx: RefResolutionContext,
-): { params: string[]; returns?: string } | undefined {
+): { params: string[]; returns?: string; returnsRef?: TypeRef; modulePath: string } | undefined {
   const parts = ref.split(".");
   if (parts.length === 1) {
     const nested = refCtx.localPromptsByName?.get(parts[0]);
-    if (nested) return nested;
-    return ast.prompts?.find((p) => p.name === parts[0]);
+    if (nested) return { ...nested, modulePath: ast.filePath };
+    const found = ast.prompts?.find((p) => p.name === parts[0]);
+    return found ? { ...found, modulePath: ast.filePath } : undefined;
   }
   if (parts.length === 2) {
     const [alias, name] = parts;
     const importedFile = refCtx.importsByAlias.get(alias);
     if (!importedFile) return undefined;
     const importedAst = refCtx.importedAstCache.get(importedFile);
-    return importedAst?.prompts?.find((p) => p.name === name);
+    const found = importedAst?.prompts?.find((p) => p.name === name);
+    return found ? { ...found, modulePath: importedFile } : undefined;
   }
   return undefined;
 }

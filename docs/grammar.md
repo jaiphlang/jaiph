@@ -40,6 +40,7 @@ top_level = config_block
           | channel_decl
           | env_decl
           | script_decl
+          | type_decl
           | def_decl ;
 ```
 
@@ -117,11 +118,12 @@ Crossings (calling a string, `prompt` on a script, `const x = scriptName`, `${sc
 def_decl      = [ "export" ] "def" IDENT "(" [ param_list ] ")" "{" [ config_block ] { def_step } "}" ;
 script_decl   = [ "export" ] "script" IDENT [ use_clause ] "=" script_rhs ;
 prompt_decl   = [ "export" ] "prompt" IDENT "(" [ param_list ] ")" [ use_clause ] "=" prompt_rhs [ returns_schema ] ;
+type_decl     = [ "export" ] "type" TYPE_NAME "=" type_expr ;
 prompt_rhs    = double_quoted_string | triple_quoted_block ;
 param_list    = IDENT { "," IDENT } ;
 ```
 
-Definition parentheses are required even when parameterless (omitting them is `E_PARSE`); `def` parameter names must be unique, non-reserved identifiers (`E_PARSE`); and a def body may open with a `config { … }` block that precedes the first step. See the [Validation catalog](#validation-catalog) and [Language — Module surface](language.md#module-surface).
+Definition parentheses are required even when parameterless (omitting them is `E_PARSE`); `def` parameter names must be unique, non-reserved identifiers (`E_PARSE`); and a def body may open with a `config { … }` block that precedes the first step. `type` is a contextual keyword (not reserved): a declaration only at top level when followed by `TYPE_NAME =`, so `const type = …` and a def parameter named `type` still work. For type resolution, export/import, and recursion, see [Language — Type declarations](language.md#type-declarations). See also the [Validation catalog](#validation-catalog) and [Language — Module surface](language.md#module-surface).
 
 Script RHS:
 
@@ -154,19 +156,9 @@ inline_script = oneline_script_body "(" [ call_args ] ")"
               | fenced_script_block "(" [ call_args ] ")" ;
 ```
 
-`call_ref` may span multiple source lines when the opening `(` is not closed on the same line.
-Each `call_arg` must still be a complete single-line token or a `triple_quoted_block` that
-opens `"""` as the first non-whitespace character on its own line. A `triple_quoted_block` arg is
-normalised to an inline double-quoted string by the formatter (intentional — `Arg` nodes do not
-carry Trivia).
+`call_ref` may span multiple source lines when the opening `(` is not closed on the same line. Each `call_arg` must still be a complete single-line token or a `triple_quoted_block` that opens `"""` as the first non-whitespace character on its own line. A `triple_quoted_block` arg is normalised to an inline double-quoted string by the formatter (intentional — `Arg` nodes do not carry Trivia).
 
-**Hard error contract:** a def-body line whose leading token is a call — an identifier or dotted
-ref (or an inline-script body) immediately followed by `(` — is a call start. If the matching `)` is
-never found (e.g. the file ends or the block closes first), the compiler emits `E_PARSE` and the
-line is **never** silently treated as a def shell step (`sh_line_*`). A leading `run`
-(`run name(args)`, `return run name()`) is the removed keyword form and is `E_PARSE`
-(`'run' is not a keyword`). A line that is not a statement is `E_PARSE`
-(`not a statement; put the command in a script`).
+**Hard error contract:** a def-body line whose leading token is a call — an identifier or dotted ref (or an inline-script body) immediately followed by `(` — is a call start. If the matching `)` is never found (e.g. the file ends or the block closes first), the compiler emits `E_PARSE` and the line is **never** silently treated as a def shell step (`sh_line_*`). A leading `run` (`run name(args)`, `return run name()`) is the removed keyword form and is `E_PARSE` (`'run' is not a keyword`). A line that is not a statement is `E_PARSE` (`not a statement; put the command in a script`).
 
 For per-argument rules — bare identifiers, dotted field access, unquoted interpolation, nested calls, arity, and shell redirection — see [Language — Calls](language.md#run-execute-a-def-or-script) and the [Validation catalog](#validation-catalog).
 
@@ -221,17 +213,19 @@ For the recovery-body binding, the retry loop, mutual exclusion, and where `catc
 prompt_stmt    = "prompt" ( prompt_body | prompt_call ) [ returns_schema ] ;
 prompt_body    = double_quoted_string | IDENT | "${" IDENT [ "." IDENT ] "}" | triple_quoted_block ;
 prompt_call    = REF "(" [ call_args ] ")" ;
-returns_schema = "returns" double_quoted_string ;   (* the string holds a record *)
-schema_type    = scalar | enum | record | array ;
+returns_schema = "returns" ( double_quoted_string | type_ref ) ;   (* string holds a record; or a named type *)
+type_expr      = scalar | enum | record | array | type_ref ;
 scalar         = "string" | "number" | "boolean" ;
 enum           = STRING { "|" STRING } ;
 record         = "{" [ field { sep field } [ sep ] ] "}" ;
-field          = IDENT [ "?" ] ":" schema_type ;
+field          = IDENT [ "?" ] ":" type_expr ;
 sep            = "," | NEWLINE ;
-array          = "[" schema_type "]" ;
+array          = "[" type_expr "]" ;
+type_ref       = TYPE_NAME | IDENT "." TYPE_NAME ;
+TYPE_NAME      = UPPER { ALNUM | "_" } ;
 ```
 
-The schema stays a double-quoted string, and at the top level it is a record: `"{ field: type, … }"`. A field type is `string` / `number` / `boolean`, a string enum (a union of quoted literals, e.g. `status: \"approve\" | \"reject\"`), a nested record (e.g. `meta: { owner: string }`), or an array `[schema_type]` whose element is any schema type (e.g. `tags: [string]`, `grid: [[number]]`, `key_changes: [{ path: string, start: number }]`). Records and arrays nest to any depth. A field written `name?: type` is optional. Fields are separated by `,` or a newline, with an optional trailing separator. A type name is not allowed inside a `returns` string. For the match rules, error codes, canonical JSON, the capture requirement, and named-prompt invocation, see [Language — `prompt`](language.md#prompt-agent-interaction) and [Named prompts](language.md#named-prompts).
+A `returns` schema is a double-quoted string holding a record (`"{ field: type, … }"`), or an unquoted reference to a named `type` (`returns Review`, `returns lib.Review`). A type name is not allowed *inside* a `returns` string. The `type_expr` grammar above — scalar, string enum, nested record, array `[type_expr]` to any depth, and `name?: type` optional fields — is shared by `type` declarations and schema strings. For the match rules, error codes, canonical JSON, the capture requirement, and named-prompt invocation, see [Language — `prompt`](language.md#prompt-agent-interaction), [Named prompts](language.md#named-prompts), and [Type declarations](language.md#type-declarations).
 
 ### `const`
 
@@ -350,9 +344,9 @@ Validator entry points (`src/transpile/validate.ts` for the outer layer; `src/tr
 
 | Code | Triggers |
 |---|---|
-| `E_PARSE` | Duplicate config; duplicate top-level names in the unified namespace; invalid keys/values; `$(…)` in orchestration strings; Jaiph `${identifier}` interpolation in one-line script bodies; `prompt … returns` without `const` capture; malformed `returns` schema shape (empty union, trailing `\|`, an unterminated or empty bracket, postfix `[]`, or a type name inside the string); `name = prompt …` / non-`const` capture; leading `run` (removed keyword — `run name()`, `return run name()`, `const x = run name()`); assignment without `const`; top-level `local`; invalid send RHS; trailing shell redirection after a call; trailing text after a single-line `log` / `logerr` / `logwarn` / `fail` / `return` string (`unexpected content after <keyword> string: '…'`), where a trailing `#` comment is still allowed; arguments after `catch` / `recover`; bare `catch` / `recover` without binding; nested inline captures; removed `wait` keyword; match arm body outside the [arm-body grammar](#match) (`return …`, inline script, unknown verb, any other form); invalid parameter names; missing `{` on definition line. |
+| `E_PARSE` | Duplicate config; duplicate top-level names in the unified namespace; invalid keys/values; `$(…)` in orchestration strings; Jaiph `${identifier}` interpolation in one-line script bodies; `prompt … returns` without `const` capture; malformed `returns` schema shape (empty union, trailing `\|`, an unterminated or empty bracket, postfix `[]`, or a type name inside the string); `name = prompt …` / non-`const` capture; leading `run` (removed keyword — `run name()`, `return run name()`, `const x = run name()`); assignment without `const`; top-level `local`; invalid send RHS; trailing shell redirection after a call; trailing text after a single-line `log` / `logerr` / `logwarn` / `fail` / `return` string (`unexpected content after <keyword> string: '…'`), where a trailing `#` comment is still allowed; arguments after `catch` / `recover`; bare `catch` / `recover` without binding; nested inline captures; removed `wait` keyword; match arm body outside the [arm-body grammar](#match) (`return …`, inline script, unknown verb, any other form); invalid parameter names; missing `{` on definition line; a `type` name that does not start with an uppercase letter; a `type` declaration inside a def body (`type declarations are top-level only`). |
 | `E_SCHEMA` | Invalid `returns` schema — empty, an unsupported scalar type, or a malformed `field: type` entry. A malformed enum or bracket shape (empty union, trailing `\|`, an unterminated or empty bracket, postfix `[]`, or a type name inside the string) is `E_PARSE`. |
-| `E_VALIDATE` | Unknown def / script; duplicate import alias; forbidden Jaiph usage inside `$(…)`; dot notation on non-prompt variable or invalid field name; bare identifier argument referencing an unknown variable; unquoted `${…}` in call-argument position; `${ident}` referencing an unknown variable in orchestration strings; arity mismatch; match arm: unknown bare identifier in a body, invalid regex, wildcard count other than one, no arms; shell redirection (`>`, `>>`, `|`, `&`) inside unquoted call-argument text; `stdin` connect targeting a non-script; type crossings (`prompt` on a script, calling a string, `const x = scriptName`, `${scriptName}`). |
+| `E_VALIDATE` | Unknown def / script; duplicate import alias; forbidden Jaiph usage inside `$(…)`; dot notation on non-prompt variable or invalid field name; bare identifier argument referencing an unknown variable; unquoted `${…}` in call-argument position; `${ident}` referencing an unknown variable in orchestration strings; arity mismatch; match arm: unknown bare identifier in a body, invalid regex, wildcard count other than one, no arms; shell redirection (`>`, `>>`, `|`, `&`) inside unquoted call-argument text; `stdin` connect targeting a non-script; type crossings (`prompt` on a script, calling a string, `const x = scriptName`, `${scriptName}`); an unknown, non-exported, or recursive named type in a `type` declaration or a `returns <TypeName>` reference. |
 | `E_IMPORT_NOT_FOUND` | Import target does not exist (module or script). |
 
 ### Validation rules

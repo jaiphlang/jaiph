@@ -1,6 +1,12 @@
 import type { Diagnostics } from "../diagnostics";
 import type { jaiphModule, PromptDef } from "../types";
+import type { TypeWorld } from "../type-world";
 import { validatePromptReturnsSchema } from "./validate-prompt-schema";
+import { validateReturnsRef } from "./validate-types";
+
+// Re-export the named-type validation helpers so `validate.ts` reaches them
+// through this already-imported module (keeps its import fan-out under the cap).
+export { buildWorld, returnsFieldNames, validateTypeDecls } from "./validate-types";
 import {
   validatePromptString,
   validateSimpleInterpolationIdentifiers,
@@ -18,10 +24,14 @@ export function validatePromptDefBody(
   filePath: string,
   prompt: PromptDef,
   baseKnownVars: Set<string>,
+  world: TypeWorld,
 ): void {
   diag.capture(() => {
     if (prompt.returns !== undefined) {
       validatePromptReturnsSchema(prompt.returns, filePath, prompt.loc.line, prompt.loc.col);
+    }
+    if (prompt.returnsRef !== undefined) {
+      validateReturnsRef(diag, filePath, prompt.returnsRef, prompt.loc, world);
     }
     validatePromptString(prompt.raw, filePath, prompt.loc.line, prompt.loc.col);
     const knownVars = new Set<string>([...baseKnownVars, ...prompt.params]);
@@ -44,9 +54,9 @@ export function validatePromptDefBody(
  * visible inside a named prompt body). Lives in a sibling file so `validate.ts`
  * stays under the import fan-out cap.
  */
-export function validatePromptDefs(diag: Diagnostics, ast: jaiphModule): void {
+export function validatePromptDefs(diag: Diagnostics, ast: jaiphModule, world: TypeWorld): void {
   const envNames = new Set((ast.envDecls ?? []).map((e) => e.name));
   for (const p of ast.prompts ?? []) {
-    validatePromptDefBody(diag, ast.filePath, p, envNames);
+    validatePromptDefBody(diag, ast.filePath, p, envNames, world);
   }
 }

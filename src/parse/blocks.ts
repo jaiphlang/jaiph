@@ -9,3 +9,4 @@ export { parseScriptBlock } from "./scripts";
 export { parseDefBlock } from "./defs";
 export { parseTestBlock } from "./tests";
 export { parseEnvDecl } from "./env";
+export { parseTypeDeclBlock } from "./type-decl";

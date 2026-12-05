@@ -1441,3 +1441,20 @@ def task() {
 def sink(m) {
   log m
 }
+
+=== type declarations and returns TypeName
+# @expect ok
+--- input.jh
+type Change = { path: string, note?: string }
+type Review = {
+  status: "approve" | "reject" | "unsure",
+  summary: string,
+  change: Change,
+}
+
+export type Public = { ok: boolean }
+
+export def main() {
+  const r = prompt "Review it" returns Review
+  log "${r.status}: ${r.summary}"
+}

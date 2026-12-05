@@ -1,0 +1,25 @@
+#!/usr/bin/env jaiph
+# Fixture: named `type` declarations referenced by `prompt … returns Review`.
+
+type Meta = { owner: string, priority: number }
+type Review = {
+  status: "approve" | "reject" | "unsure",
+  summary: string,
+  meta: Meta,
+}
+
+# `returns Review` resolves the named type for the schema + validation; the enum
+# field `r.status` compares in `if`, and `r.summary` is read on the named form.
+export def review(task) {
+  const r = prompt "Review \"${task}\"" returns Review
+  if r.status == "approve" {
+    return "approved: ${r.summary}"
+  }
+  return "rejected: ${r.summary}"
+}
+
+# A nested-record field (`meta`, itself a named type) widens to canonical JSON.
+export def meta(task) {
+  const r = prompt "Describe \"${task}\"" returns Review
+  return "${r.meta}"
+}

@@ -1,10 +1,10 @@
 import type { Def, Expr } from "../types";
 import { validatePromptDefBody } from "./validate-prompt-def";
+import { returnsFieldNames } from "./validate-types";
 import {
   DEF_SCOPE,
   localDeclName,
   localSymFromDecl,
-  parseSchemaFieldNames,
   refCtxWithLocals,
   validateStep,
   type LocalSym,
@@ -26,8 +26,9 @@ import {
  * Per-module immutable context handed to {@link validateDef}. `baseCtx` is a
  * {@link ValidatorCtx} minus the fields that vary per step / per lexical scope.
  * `moduleScripts` is the module-level script set — a nested decl may shadow one,
- * a `const` / capture may not. `resolvePromptReturns` resolves a module-level
- * named prompt's `returns` schema (nested prompts resolve from the scope first).
+ * a `const` / capture may not. `resolvePromptReturnFields` resolves a
+ * module-level named prompt's `returns` field names (nested prompts resolve from
+ * the scope first).
  */
 export type BaseDefCtx = Omit<
   ValidatorCtx,
@@ -37,7 +38,7 @@ export type BaseDefCtx = Omit<
 export interface DefScopeModuleCtx {
   baseCtx: BaseDefCtx;
   moduleScripts: Set<string>;
-  resolvePromptReturns: (ref: string) => string | undefined;
+  resolvePromptReturnFields: (ref: string) => string[] | undefined;
 }
 
 /**
@@ -134,9 +135,10 @@ export function validateDef(
   inheritedKnownVars: Set<string>,
   inheritedLocals: Map<string, LocalSym>,
 ): void {
-  const { baseCtx, moduleScripts, resolvePromptReturns } = mod;
+  const { baseCtx, moduleScripts, resolvePromptReturnFields } = mod;
   const diag = baseCtx.diag;
   const filePath = baseCtx.ast.filePath;
+  const typeWorld = baseCtx.typeWorld;
 
   // Non-throwing rebind report: record the diagnostic but keep validating, so a
   // rebind never suppresses the rest of the def and the collector sees the full
@@ -188,20 +190,20 @@ export function validateDef(
     };
   };
 
-  // The effective `returns` schema of a prompt expr: a nested named prompt
-  // resolves from the visible scope first (so a `returns` prompt declared inside
-  // a branch is typed only there), then the module-level resolver; an inline
-  // prompt carries its own `returns`.
-  const promptReturns = (
+  // The `returns` field names of a prompt expr, for `${capture.field}` checks: a
+  // nested named prompt resolves from the visible scope first (so a `returns`
+  // prompt declared inside a branch is typed only there), then the module-level
+  // resolver; an inline prompt carries its own `returns` / `returnsRef`.
+  const promptFieldNames = (
     expr: Extract<Expr, { kind: "prompt" }>,
     scope: LexScope,
-  ): string | undefined => {
+  ): string[] | undefined => {
     if (expr.name !== undefined) {
       const local = flatLocals(scope).get(expr.name);
-      if (local?.kind === "prompt") return local.prompt.returns;
-      return resolvePromptReturns(expr.name);
+      if (local?.kind === "prompt") return returnsFieldNames(local.prompt, filePath, typeWorld);
+      return resolvePromptReturnFields(expr.name);
     }
-    return expr.returns;
+    return returnsFieldNames(expr, filePath, typeWorld);
   };
 
   const descend = (
@@ -223,8 +225,8 @@ export function validateDef(
         scope.pending.delete(s.name);
         if (s.value.kind === "prompt") {
           scope.promptCaptures.add(s.name);
-          const ret = promptReturns(s.value, scope);
-          if (ret !== undefined) scope.promptSchemas.set(s.name, parseSchemaFieldNames(ret));
+          const fields = promptFieldNames(s.value, scope);
+          if (fields !== undefined) scope.promptSchemas.set(s.name, fields);
         }
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
         continue;
@@ -247,7 +249,7 @@ export function validateDef(
           selfLocals.set(name, localSymFromDecl(s.decl));
           validateDef(s.decl.def, mod, inheritedKnownVars, selfLocals);
         } else if (s.decl.kind === "prompt") {
-          validatePromptDefBody(diag, filePath, s.decl.prompt, inheritedKnownVars);
+          validatePromptDefBody(diag, filePath, s.decl.prompt, inheritedKnownVars, typeWorld);
         }
         // Nested scripts need no body validation (module scripts don't either).
         scope.locals.set(name, localSymFromDecl(s.decl));
@@ -261,8 +263,8 @@ export function validateDef(
           scope.vars.add(s.captureName);
           if (s.body.kind === "prompt") {
             scope.promptCaptures.add(s.captureName);
-            const ret = promptReturns(s.body, scope);
-            if (ret !== undefined) scope.promptSchemas.set(s.captureName, parseSchemaFieldNames(ret));
+            const fields = promptFieldNames(s.body, scope);
+            if (fields !== undefined) scope.promptSchemas.set(s.captureName, fields);
           }
         }
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));

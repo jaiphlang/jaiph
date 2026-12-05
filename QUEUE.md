@@ -19,30 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Typed records 2/11: top-level `type` declarations and `returns TypeName` #dev-ready
-
-Add named, reusable, exportable type declarations and let prompts reference them. The full design is `design/2026-12-05-typed-records.md` ("Type declarations", "Formatter"). This task depends on the shared type grammar in `src/prompt-schema.ts` (recursive type AST with nested records, `[T]`, optional `?` fields and unresolved `type_ref` nodes). If that grammar is not in the tree yet, stop and report it instead of re-implementing it.
-
-### Required behavior
-
-1. **Syntax.** `[export] type TypeName = type_expr` at top level. A record may span lines. Grammar in `docs/grammar.md` gets a `type_decl` production next to `def_decl`.
-2. **Contextual keyword.** `type` is **not** added to the reserved-keyword list. It starts a declaration only at top level when followed by `TYPE_NAME =`. `const type = "x"`, `def f(type)`, and a def named `type` keep working (add tests).
-3. **Names.** `TYPE_NAME` must start with an uppercase letter: `type review = …` is `E_PARSE` (`type names start with an uppercase letter: Review`). Type names share the unified per-module namespace (`type Review` plus `def Review` is `E_PARSE`, same message style as other clashes). `type` inside a def body is `E_PARSE` (`type declarations are top-level only`).
-4. **Resolution** (validator): every `type_ref` resolves to a local type or to `alias.Name` of an imported module's **exported** type. Unknown name is `E_VALIDATE` listing the types in scope. Non-exported is `E_VALIDATE` (`"Review" is not exported from module "lib"`). A cycle (`type A = { b: B }`, `type B = { a: A }`) is `E_VALIDATE` (`recursive type "A": A -> B -> A`).
-5. **`returns TypeName`.** `const r = prompt "…" returns Review`, `returns lib.Review`, and the named-prompt form `prompt name(p) = "…" returns Review` accept an unquoted type reference (or any unquoted `type_expr`) in addition to the existing string. At runtime the resolved type is used for the schema instruction and for validation, exactly as a string schema is. The AST stores either the raw string or a type reference. Keep compile-time field checks working for `r.field` on both forms.
-6. **Formatter** (`src/format/`): emits `type` declarations in source order with the other declarations. A record that fits on one line within the existing width rule stays on one line; otherwise one field per line with trailing commas. `returns Review` is emitted unquoted. The formatter never adds or removes annotations.
-7. **Graph / labels** (`src/graph/`): a `type` declaration is not a node. Make sure graph build ignores it without error.
-
-### Acceptance
-
-- Parser tests (`src/parse/`, new `parse-type-decl.test.ts`): single-line and multi-line records, `export type`, contextual-keyword cases from item 2, and every `E_PARSE` case with exact line and column.
-- Validator tests: unknown type, non-exported import, cycle of length 1 and 2, name clash, `returns lib.Review` across modules (`test-fixtures/compiler-txtar/validate-errors-multi-module.txt`).
-- `test-fixtures/compiler-txtar/valid.txt` gains a module using `type` and `returns Review`. Refresh snapshots with `UPDATE_SNAPSHOTS=1`.
-- `integration/format-roundtrip.test.ts` covers short and long record types (format is idempotent).
-- An e2e test (new `e2e/tests/NNN_type_decl_returns.sh` with `.jh` / `.test.jh`) where a mocked prompt `returns Review` with a nested field binds and a field prints.
-- `docs/grammar.md` (production + validation catalog rows; mind the 380-body-line cap enforced by `integration/docs-grammar-language-split.test.ts`) and `docs/language.md` (new "Type declarations" section; `returns` accepts a type reference) are updated. CHANGELOG entry under Unreleased.
-- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
-
 ## Typed records 3/11: record values with static types, deep field access and enum-literal checks #dev-ready
 
 Make a typed prompt capture a real, statically typed record value instead of JSON text with a field list. The full design is `design/2026-12-05-typed-records.md` ("The record value type", "Runtime representation"). Applies to every typed capture: `prompt … returns "{…}"`, `returns TypeName` if type declarations exist, and the builtin `module` record.

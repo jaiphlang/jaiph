@@ -205,7 +205,7 @@ function emitExprFirstLine(
     if (expr.name !== undefined) {
       return { head: `prompt ${expr.name}(${formatArgs(expr.args)})`, tail: [] };
     }
-    const returns = returnsClause(expr.returns);
+    const returns = returnsClause(expr);
     if (valueTrivia.bodyKind === "identifier" && valueTrivia.bodyIdentifier) {
       return { head: `prompt ${valueTrivia.bodyIdentifier}${returns}`, tail: [] };
     }
@@ -213,8 +213,8 @@ function emitExprFirstLine(
       const inner = decodeTripleQuotedInner(expr.raw);
       const tail = emitFencedScriptBodyLines(inner, `${ci}${pad}`);
       tail.push(`${ci}"""`);
-      if (expr.returns) {
-        tail.push(`${ci}${returnsClause(expr.returns, "")}`);
+      if (expr.returns || expr.returnsRef) {
+        tail.push(`${ci}${returnsClause(expr, "")}`);
       }
       return { head: 'prompt """', tail };
     }
@@ -345,7 +345,7 @@ function emitStep(step: StepDef, pad: string, currentIndent: string, trivia: Tri
         return lines;
       }
       const bodyTrivia = tn(trivia, body);
-      const returns = returnsClause(body.returns);
+      const returns = returnsClause(body);
       if (bodyTrivia.bodyKind === "identifier" && bodyTrivia.bodyIdentifier) {
         lines.push(`${ci}${capture}prompt ${bodyTrivia.bodyIdentifier}${returns}`);
       } else if (bodyTrivia.bodyKind === "triple_quoted") {
@@ -353,7 +353,7 @@ function emitStep(step: StepDef, pad: string, currentIndent: string, trivia: Tri
         lines.push(`${ci}${capture}prompt """`);
         lines.push(...emitFencedScriptBodyLines(inner, `${ci}${pad}`));
         lines.push(`${ci}"""`);
-        if (body.returns) lines.push(`${ci}${returnsClause(body.returns, "")}`);
+        if (body.returns || body.returnsRef) lines.push(`${ci}${returnsClause(body, "")}`);
       } else {
         lines.push(`${ci}${capture}prompt ${body.raw}${returns}`);
       }

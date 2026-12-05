@@ -9,6 +9,7 @@ import {
   parseDefBlock,
   parseTestBlock,
   parseEnvDecl,
+  parseTypeDeclBlock,
 } from "./blocks";
 import { parsePromptDefBlock } from "./prompt-def";
 import { BodyCursor, topLevelKeyword } from "./body-cursor";
@@ -173,6 +174,19 @@ export function parsejaiphWithTrivia(source: string, filePath: string): ParseRes
       continue;
     }
 
+    if (kw === "type") {
+      const { typeDecl, next, exported } = parseTypeDeclBlock(cursor, start, pendingTopLevelComments);
+      pendingTopLevelComments = [];
+      if (exported) {
+        mod.exports.push(typeDecl.name);
+      }
+      if (!mod.types) mod.types = [];
+      mod.types.push(typeDecl);
+      topLevelOrder.push({ kind: "type", index: mod.types.length - 1 });
+      at = next;
+      continue;
+    }
+
     if (kw === "def") {
       const { def, next, exported } = parseDefBlock(cursor, start, pendingTopLevelComments, trivia);
       pendingTopLevelComments = [];
@@ -200,6 +214,7 @@ export function parsejaiphWithTrivia(source: string, filePath: string): ParseRes
     { items: mod.channels.map((c) => ({ name: c.name, loc: c.loc })), kind: "channel" },
     { items: mod.scripts.map((s) => ({ name: s.name, loc: s.loc })), kind: "script" },
     { items: (mod.prompts ?? []).map((p) => ({ name: p.name, loc: p.loc })), kind: "prompt" },
+    { items: (mod.types ?? []).map((t) => ({ name: t.name, loc: t.loc })), kind: "type" },
     { items: mod.defs.map((w) => ({ name: w.name, loc: w.loc })), kind: "def" },
     { items: (mod.envDecls ?? []).map((e) => ({ name: e.name, loc: e.loc })), kind: "const" },
   ];
