@@ -2,7 +2,7 @@
 
 *Named, strictly typed record types (`type Review = { … }`). They are checked at compile time everywhere inside a Jaiph program. Records are written in the program as literals (`const r = { … }`) or produced by a declaration that says what it returns (`prompt … returns T`, `script … returns T`). A string is always a string: there is no conversion from text to a record.*
 
-**Status:** proposed. Implementation is queued as the "Typed records" tasks.
+**Status:** shipped (2026-12-06, commits `c2ae8877`…`65ffa8f0` plus the docs commit). See [Implementation notes](#implementation-notes) for gaps found in review.
 **Date (UTC):** 2026-12-05
 
 ## Problem
@@ -45,7 +45,7 @@ script ci_report = '''
 returns Review
 
 def review(diff): Review {
-  const r = review_diff(diff)        # checked when the prompt finishes
+  const r = prompt review_diff(diff) # checked when the prompt finishes
   return r                           # checked at compile time
 }
 
@@ -60,8 +60,10 @@ def apply(r: Review) {
 }
 
 export def main(diff) {
-  apply(review(diff))
-  apply(ci_report())
+  const r = review(diff)
+  apply(r)
+  const ci = ci_report()
+  apply(ci)
 }
 ```
 
@@ -267,3 +269,16 @@ Each step is a standalone queue task with its own acceptance criteria. Every ste
 - MCP `inputSchema` and `serve` request validation generated from typed entry-def parameters, plus structured MCP output from typed entry-def returns.
 - Optional record fields as typed bindings (needs a narrowing rule).
 - An integer type, if real programs need one.
+
+## Implementation notes
+
+Review on 2026-12-06 against an end-to-end program and the error cases above. Everything in this document works as written, with these differences, each queued as a follow-up task:
+
+- `${r.list[0]}` inside a string compiles and prints the text `${r.list[0]}` unchanged, instead of failing with `E_PARSE` (`indexing is not supported; iterate with for`). The bare form `const v = r.list[0]` is rejected, but with the generic "invalid const value" message.
+- When a typed script's output does not match its type, the `catch` / `recover` binding holds only the script's raw output. The message that says what was wrong reaches the console but not the binding.
+- `async` inside a record literal field fails with a misleading parse error (`expected ':' after field …`) instead of saying `async` is not allowed there.
+- A bad typed entry argument prints the right message, then also "Run failed (exit 1) with no error output", which contradicts it.
+- The unknown-field message still says "not defined in the returns schema" for script captures and literals, not only for prompts.
+
+Two rules that the examples first got wrong, both existing language rules rather than changes: a named prompt is called with `prompt name(args)`, and a call cannot be nested inside another call's arguments, so `apply(review(diff))` is written as two steps. `catch` attaches to a call statement, not to a `const` capture.
+

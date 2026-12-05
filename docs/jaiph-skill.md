@@ -71,6 +71,10 @@ This keeps sequencing and data flow in Jaiph, deterministic inspection in Python
 
 Calls return an output handle. Before capturing, interpolating, passing, or streaming one, follow [Value types](https://jaiph.org/reference/language#value-types) and [Arguments and stdin](https://jaiph.org/reference/language#arguments-and-stdin).
 
+## Type structured data
+
+Declare a shape once (`type Report = { findings: [Finding] }`) and put `returns Report` on the `prompt` or `script` that produces it. Only those and typed entry-def parameters turn text into a record; there is no `as`. Build records with literals (`{ … }`, `[ … ]`; a field may hold a call or a prompt), type defs (`def triage(r: Report): Report`), and loop over arrays with `for`. A record becomes canonical JSON wherever a string is expected. Follow [Type declarations](https://jaiph.org/reference/language#type-declarations) and [Record literals](https://jaiph.org/reference/language#record-literals).
+
 ## Choose how users invoke it
 
 The same `.jh` program can run from the CLI, expose tools over MCP, or serve an HTTP API. Treat exported def names, comments, and parameters as a public interface. In an exported def's leading comment, a `# <param>: text` line documents that parameter in the MCP and OpenAPI schemas; see [MCP server in 30 seconds](https://jaiph.org/how-to/mcp).
@@ -100,9 +104,10 @@ This skill is published independently of the Jaiph repository. Open the absolute
 - Using `while` or `try` (loop with `for <name> in <list>` or `recover`, and handle failure with `call() catch (err) { … }`) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Chaining a call with `||` or `&&` (handle failure with `call() catch (err) { … }` instead) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Single-quoting text (strings use double quotes like `"hello"`, and `'…'` is only an inline-script body) — see [https://jaiph.org/reference/grammar](https://jaiph.org/reference/grammar).
-- Leaving prompt text or a `returns` schema unquoted (both must be a quoted string or `"""` block, like `returns "{ verdict: string }"`) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
+- Leaving prompt text unquoted (it must be a quoted string or `"""` block). A `returns` type is either a type name or inline type (`returns Review`, `returns { verdict: string }`) or a quoted schema string — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Writing `if` without a comparison (use `if x == "value" { … }`, where the right side is a string or regex literal) — see [https://jaiph.org/reference/grammar](https://jaiph.org/reference/grammar).
-- Giving a parameter a default value or a type (parameters are bare names only) — see [https://jaiph.org/reference/grammar](https://jaiph.org/reference/grammar).
+- Giving a parameter a default value (parameters are bare names, optionally typed with a record type like `r: Review`) — see [https://jaiph.org/reference/grammar](https://jaiph.org/reference/grammar).
+- Trying to turn a JSON string into a record in the program (there is no `as`; declare `returns T` on the prompt or script that produced it) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Capturing without `const`, or rebinding an immutable name — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - `$name`, `$(…)`, or `${var:-default}` in an orchestration string instead of a script body — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Interpolating a prompt result into shell code instead of passing it through argv or `stdin` — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
