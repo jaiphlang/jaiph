@@ -29,8 +29,9 @@ import { buildStepDisplayParamPairs } from "./format-params";
 import { resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import type { DefMetadata } from "../../types";
 import { interpolateDefMetadata, resolveModuleMetadata } from "../../config";
-import { extractJson, checkValue, bindTypedCapture, bindRecordConst, describeSchema, resolveReturnsSchema, buildTypeWorld, readRecordText, recordPathResolver, type RecordValue, type TypeWorld } from "./schema";
+import { extractJson, checkValue, bindTypedCapture, bindRecordConst, canonicalText, describeSchema, resolveReturnsSchema, buildTypeWorld, readRecordText, recordPathResolver, type RecordValue, type TypeWorld } from "./schema";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
+import { buildLiteralValue, type LiteralBuildHost, type BuildResult } from "./build-literal";
 import {
   decodeCallArgLiteral,
   interpolate,
@@ -909,6 +910,24 @@ export class NodeWorkflowRuntime {
    * field exports) into a scope binding; pass `undefined` for non-capture
    * positions.
    */
+  /**
+   * Build a record / array literal value. Field-by-field construction, force
+   * sites, and path-prefixed failures live in `build-literal.ts`; this binds the
+   * two runtime callbacks it needs (interpolation and producing-value evaluation).
+   */
+  private buildLiteralValue(
+    scope: Scope,
+    expr: Extract<Expr, { kind: "record_lit" | "array_lit" }>,
+    io: StepIO | undefined,
+    path = "",
+  ): Promise<BuildResult> {
+    const host: LiteralBuildHost<Scope> = {
+      interpolate: (s, text) => this.interpolateWithCaptures(text, s),
+      evaluate: (s, e, captureName, stepIo) => this.evaluateExpr(s, e, captureName, stepIo as StepIO | undefined),
+    };
+    return buildLiteralValue(host, scope, expr, io, path);
+  }
+
   private async evaluateExpr(
     scope: Scope,
     expr: Expr,
@@ -940,6 +959,11 @@ export class NodeWorkflowRuntime {
       const mr = await this.evaluateMatch(scope, expr.match);
       if (!mr.ok) return { ok: false, result: mr.result, output: "" };
       return { ok: true, value: mr.value, output: "" };
+    }
+    if (expr.kind === "record_lit" || expr.kind === "array_lit") {
+      const built = await this.buildLiteralValue(scope, expr, io);
+      if (!built.ok) return { ok: false, result: built.result, output: built.output };
+      return { ok: true, value: canonicalText(built.value), output: built.output, record: built.value };
     }
     if (expr.kind === "prompt") {
       const inv = await this.resolvePromptInvocation(scope, expr);
@@ -1085,7 +1109,12 @@ export class NodeWorkflowRuntime {
         }
         let payload = "";
         const sendValue = step.value;
-        if (sendValue.kind === "literal") {
+        if (sendValue.kind === "record_lit" || sendValue.kind === "array_lit") {
+          const built = await this.buildLiteralValue(scope, sendValue, io);
+          accOut += built.output;
+          if (!built.ok) return this.mergeStepResult(accOut, accErr, built.result);
+          payload = canonicalText(built.value);
+        } else if (sendValue.kind === "literal") {
           const sendIr = await this.interpolateWithCaptures(literalText(sendValue.raw), scope);
           if (!sendIr.ok) return this.mergeStepResult(accOut, accErr, sendIr.result);
           payload = sendIr.value;
@@ -1145,6 +1174,15 @@ export class NodeWorkflowRuntime {
       }
       if (step.type === "const") {
         const v = step.value;
+        if (v.kind === "record_lit" || v.kind === "array_lit") {
+          // Build the value field by field, with the const name as the error path
+          // base (`responses.agent2: …`), and store it canonical in `records`.
+          const built = await this.buildLiteralValue(scope, v, io, step.name);
+          accOut += built.output;
+          if (!built.ok) return this.mergeStepResult(accOut, accErr, built.result);
+          this.bindCapture(scope, step.name, built.value, canonicalText(built.value));
+          continue;
+        }
         if (v.kind === "literal") {
           const decoded = literalText(v.raw);
           if (bindRecordConst(scope.records, scope.vars, step.name, decoded)) continue;
@@ -1512,6 +1550,14 @@ export class NodeWorkflowRuntime {
         const handleErr = await this.resolveHandlesInInput(scope, ref);
         if (handleErr) return handleErr;
         resolved.push(interpolate(ref, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records)));
+        continue;
+      }
+      if (arg.kind === "record_lit") {
+        // A data-only record / array literal argument widens to canonical JSON.
+        const litExpr = arg.value as Extract<Expr, { kind: "record_lit" | "array_lit" }>;
+        const built = await this.buildLiteralValue(scope, litExpr, undefined);
+        if (!built.ok) return built.result;
+        resolved.push(canonicalText(built.value));
         continue;
       }
       // A literal that is a whole nested managed call: run it and capture.

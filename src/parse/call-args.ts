@@ -3,6 +3,7 @@ import { fail, isBareDottedIdentifier, isBareIdentifier, isRef } from "./core";
 import { lex, type Token } from "./lexer";
 import type { BodyCursor } from "./body-cursor";
 import { blockBody, dedentTripleQuotedBody, tripleQuoteBodyToRaw } from "./triple-quote";
+import { parseDataLiteralTokens } from "./data-literal";
 
 /** Thrown when an argument list reaches end of input before its closing `)`. */
 class UnterminatedArgList extends Error {}
@@ -21,6 +22,11 @@ function tripleStringRaw(tok: Token): string {
 /** One argument from its tokens: a bare (dotted) identifier is a variable, anything else a literal. */
 function argFromTokens(filePath: string, source: string, toks: Token[], out: Arg[]): void {
   if (toks.length === 0) return;
+  // A `{ … }` / `[ … ]` argument is a data-only record / array literal.
+  if (toks[0]!.kind === "punct" && (toks[0]!.text === "{" || toks[0]!.text === "[")) {
+    out.push({ kind: "record_lit", value: parseDataLiteralTokens(toks, filePath) });
+    return;
+  }
   const triple = toks.findIndex((t) => t.kind === "triple_string");
   if (triple !== -1) {
     if (triple > 0) fail(filePath, "unexpected content before triple-quoted call argument", toks[triple]!.line);
@@ -52,21 +58,34 @@ function argFromTokens(filePath: string, source: string, toks: Token[], out: Arg
 function parseCallArgs(source: string, start: number, filePath: string): { args: Arg[]; end: number } {
   const args: Arg[] = [];
   let current: Token[] = [];
-  let depth = 1;
+  // Opener stack, outer `(` first. `${…}` pushes a marker so the `}` that closes
+  // it is not counted as a record-literal brace; `{`/`[` are record / array
+  // literal openers so their commas / newlines stay inside the argument.
+  const openers: string[] = ["("];
+  const insideLiteral = (): boolean => openers.some((o) => o === "{" || o === "[");
   for (const tok of lex(source, filePath, { lenient: true, start })) {
-    if (tok.kind === "newline") continue;
-    if (tok.kind === "punct" && tok.text === "(") depth += 1;
-    if (tok.kind === "punct" && tok.text === ")") {
-      depth -= 1;
-      if (depth === 0) {
-        argFromTokens(filePath, source, current, args);
-        return { args, end: tok.offset + 1 };
-      }
-    }
-    if (tok.kind === "punct" && tok.text === "," && depth === 1) {
-      argFromTokens(filePath, source, current, args);
-      current = [];
+    if (tok.kind === "newline") {
+      if (insideLiteral()) current.push(tok);
       continue;
+    }
+    if (tok.kind === "punct") {
+      if (tok.text === "${" || tok.text === "(" || tok.text === "{" || tok.text === "[") {
+        openers.push(tok.text);
+      } else if (tok.text === "}") {
+        if (openers[openers.length - 1] === "${" || openers[openers.length - 1] === "{") openers.pop();
+      } else if (tok.text === "]") {
+        if (openers[openers.length - 1] === "[") openers.pop();
+      } else if (tok.text === ")") {
+        openers.pop();
+        if (openers.length === 0) {
+          argFromTokens(filePath, source, current, args);
+          return { args, end: tok.offset + 1 };
+        }
+      } else if (tok.text === "," && openers.length === 1) {
+        argFromTokens(filePath, source, current, args);
+        current = [];
+        continue;
+      }
     }
     current.push(tok);
   }

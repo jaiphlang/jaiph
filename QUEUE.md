@@ -19,38 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Typed records 5/11: record literals, annotated consts, and one assignability check #dev-ready
-
-Let programs build records directly: `const r = { status: "approve", changes: [] }`, with fields that may hold calls and prompts. A string never becomes a record; literals are how records are made inside a program. The full design is `design/2026-12-05-typed-records.md` ("Record literals", "Assignability"). Requires the recursive type grammar in `src/prompt-schema.ts`, record values with static types in the validator and `Scope.records` at runtime, and canonical JSON. If those are not in the tree, stop and report it.
-
-### Required behavior
-
-1. **Syntax.** Record literal `{ field: value, … }` and array literal `[ value, … ]`, multi-line allowed, fields separated by `,` or newlines, trailing separator allowed. New `Expr` kinds (for example `record_lit` / `array_lit`) in `src/types.ts`. `{` at the start of a const / return value is a literal; make sure this does not collide with any existing `{` use (blocks, `${`, triple-quoted bodies) and add tests for the boundaries.
-2. **Positions.**
-   - `const` right-hand side and `return` value: any literal.
-   - Call argument, `send` payload: **data literals only** (no calls or prompts anywhere inside). A producing field there is `E_PARSE` (`bind the call to a const first; calls cannot be nested inside call arguments`).
-   - Not allowed in `${…}`, `if`, or `match` subjects (`E_PARSE`).
-3. **Field values.**
-   - Data: string literal (with `${…}`), number literal, `true` / `false`, bare identifier, dotted field reference (`r.a.b`), nested record or array literal.
-   - Producing (only in `const` / `return` literals): a def or script call, an inline script, an inline or named prompt with or without `returns`, a `match` expression. `async` in a field is `E_PARSE`. A `prompt … returns T` in a field satisfies the capture rule.
-4. **Annotated const.** `const r: type_expr = value`. Purely a compile-time check: the value must be assignable to the type, and the binding gets that type. Works with any value, not only literals (for example `const r: Review = review_diff(d)`). A string-typed value for a record type is `E_VALIDATE` (`"r" is Review, got string; text becomes a record only through a prompt or script that declares returns Review`).
-5. **Types of literals.** Without an expected type a literal gets its own anonymous type, and plain string literals keep string-literal types (`"approve"`), so they can later fill enum fields. `"${x}"` is `string`. A producing field has the type of what it produces (record for typed defs / scripts / prompts, else `string`). With an expected type (annotated const now; typed def returns, typed params and typed channels when they exist), the literal is checked against it: required fields present, no extra fields, values assignable. Errors name the field path (`changes[1].note: expected string, got number`).
-6. **One assignability check.** Add a single compiler module (for example `src/transpile/type-assign.ts`) implementing the table in the design doc's "Assignability" section: scalars, string-literal types into `string` / enums, enum subset into enum or `string`, exact-field records with optional fields, arrays, and `[]` into any array type. Every typed position uses it; later tasks (def return types, typed params, typed channels) are required to call it, so give it a small, documented API and full unit tests.
-7. **Runtime.** Build the value field by field, in source order, nested literals depth-first. Producing fields force output handles (a field is a force site; a record never holds a handle). If a field fails, later fields do not run and the step fails with the field path prefixed to the error (`responses.agent2: prompt returned invalid JSON`). The finished value is stored in canonical form in `Scope.records`; data fields are not validated again at runtime.
-8. **`catch` / `recover`** on a step whose value is a literal are `E_PARSE` (`bind the call to its own const to handle its failure`).
-9. **Formatter** lays out literals like record types: one line if it fits the existing width rule, otherwise one field per line with trailing commas; `const r: T = …` with single spaces. Round-trip must be idempotent.
-
-### Acceptance
-
-- Parser tests: every position in item 2 (accepted and rejected, with line and column), every field-value form in item 3, multi-line and trailing separators, `{` boundary cases from item 1, `catch` / `recover` rejection.
-- `type-assign` unit tests covering every row of the assignability table, including negatives.
-- Validator tests: annotated const success and failure; unannotated literal later passed into an enum position via `const r2: Review = r`; `"${x}"` into an enum field rejected; extra and missing fields; nested path in messages; untyped call into a record field position rejected under an annotation.
-- Runtime tests: data literal canonical bytes; the `responses` example from the design doc with mocked prompt and def (both fields bound, nested field read); field failure stops later fields (assert a later script did not run) and carries the path; output handle forced in a field.
-- An e2e test (new `e2e/tests/NNN_record_literals.sh` with `.jh` / `.test.jh`) building a literal with a prompt field and a script field, then passing it to a script as canonical JSON.
-- `integration/format-roundtrip.test.ts` covers short and long literals.
-- `docs/language.md` (`const`, `return`, Value types, a "Record literals" section) and `docs/grammar.md` (productions and validation catalog; mind the 380-body-line cap in `integration/docs-grammar-language-split.test.ts`) updated. CHANGELOG entry under Unreleased.
-- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
-
 ## Typed records 6/11: def return types `def name(params): T` #dev-ready
 
 Let a def declare the record type it returns, checked at compile time, so callers get typed values. The full design is `design/2026-12-05-typed-records.md` ("`def name(params): T`"). Requires record values with static types in the validator and `Scope.records` at runtime, typed results from `prompt … returns T` and `script … returns T`, and record literals with the shared assignability module. If those are not in the tree, stop and report it.

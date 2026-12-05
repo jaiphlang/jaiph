@@ -119,3 +119,28 @@ test("jaiph format: script `returns T` round-trips on each declaration form", ()
   assert.equal(format(f.text, "x.jh").text, f.text, "script returns format is idempotent");
   assert.equal(shape(format(f.text, "x.jh").ast), shape(f.ast), "format does not change the program");
 });
+
+test("record / array literals round-trip: short stays one line, long breaks per field", () => {
+  const src = [
+    "export def main(file) {",
+    '  const short = { status: "approve", count: 1, ok: true }',
+    "  const long = {",
+    '    status: "approve",',
+    '    changes: [{ path: "src/a.ts" }, { path: file, note: "needs a second look here" }],',
+    "    reviewer: \"a-very-long-reviewer-name-that-pushes-past-the-width\"",
+    "  }",
+    "  const t: Review = { status: short.status, changes: [] }",
+    '  log "${short}"',
+    '  log "${long}"',
+    '  log "${t}"',
+    "}",
+    "",
+  ].join("\n");
+  const f = format(src, "x.jh");
+  // Short literal fits on one line; the long one is one field per line.
+  assert.match(f.text, /const short = \{ status: "approve", count: 1, ok: true \}/);
+  assert.match(f.text, /const long = \{\n\s+status: "approve",/);
+  assert.match(f.text, /const t: Review = \{ status: short\.status, changes: \[\] \}/);
+  assert.equal(format(f.text, "x.jh").text, f.text, "literal format is idempotent");
+  assert.equal(shape(format(f.text, "x.jh").ast), shape(f.ast), "format does not change the program");
+});

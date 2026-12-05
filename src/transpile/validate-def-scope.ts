@@ -1,5 +1,7 @@
 import type { Def, Expr } from "../types";
 import type { TypeExpr } from "../prompt-schema";
+import { expandType, expandErrorMessage } from "../type-world";
+import { checkLiteralAgainst, inferExprType, inferLiteralType, toTypeExpr, type LiteralTypeCtx } from "./validate-literal";
 import { validatePromptDefBody } from "./validate-prompt-def";
 import { returnsType, validateScriptReturns } from "./validate-types";
 import { constRecordType, wholeInterpolationPath } from "./validate-field-path";
@@ -226,7 +228,33 @@ export function validateDef(
         // A `const` is visible in its own RHS (self-reference behavior unchanged).
         scope.vars.add(s.name);
         scope.pending.delete(s.name);
-        if (s.value.kind === "prompt") {
+        const litCtx = (): LiteralTypeCtx => ({
+          recordTypes: flatRecordTypes(scope),
+          resolveCallType: (ref) => callRecordType(ref, scope),
+          resolvePromptType: (e) => promptRecordType(e, scope),
+        });
+        if (s.annotation !== undefined) {
+          // `const r: T = value` — assignability check; the binding gets type T.
+          // Wrapped so an `E_VALIDATE` here is collected, not a fatal bailout.
+          diag.capture(() => {
+            const bound = checkAnnotatedConst(diag, filePath, s, litCtx(), typeWorld);
+            if (bound !== undefined) scope.recordTypes.set(s.name, bound);
+          });
+        } else if (s.value.kind === "record_lit" || s.value.kind === "array_lit") {
+          // An unannotated literal gets its own anonymous type.
+          diag.capture(() => {
+            const inferred = inferLiteralType(s.value, litCtx());
+            if (!inferred.ok) {
+              const loc = inferred.loc ?? s.loc;
+              diag.error(filePath, loc.line, loc.col, "E_VALIDATE", inferred.message);
+            } else if (inferred.type.kind === "empty_array") {
+              // An unannotated `[]` has no element type to infer.
+              diag.error(filePath, s.loc.line, s.loc.col, "E_VALIDATE", `annotate it: const ${s.name}: [string] = []`);
+            } else {
+              scope.recordTypes.set(s.name, toTypeExpr(inferred.type));
+            }
+          });
+        } else if (s.value.kind === "prompt") {
           const recType = promptRecordType(s.value, scope);
           if (recType !== undefined) scope.recordTypes.set(s.name, recType);
         } else if (s.value.kind === "call") {
@@ -341,6 +369,50 @@ export function validateDef(
     pending: new Set(),
   };
   descend(def.steps, root, undefined);
+}
+
+/** Display name of an annotation type (`Review`, `lib.Review`, or its shape). */
+function annotationName(t: TypeExpr): string {
+  if (t.kind === "type_ref") return t.alias !== undefined ? `${t.alias}.${t.name}` : t.name;
+  if (t.kind === "scalar") return t.type;
+  if (t.kind === "array") return `[${annotationName(t.element)}]`;
+  if (t.kind === "enum") return t.values.map((v) => `"${v}"`).join(" | ");
+  return "the declared type";
+}
+
+/**
+ * Check a `const name: T = value` against its declared type and return the
+ * resolved type to bind under `name`, or `undefined` on an error (already
+ * reported). A string value for a record type carries the "text becomes a record
+ * only through a prompt or script" hint from the design doc.
+ */
+function checkAnnotatedConst(
+  diag: import("../diagnostics").Diagnostics,
+  filePath: string,
+  s: Extract<Def["steps"][number], { type: "const" }>,
+  litCtx: LiteralTypeCtx,
+  typeWorld: import("../type-world").TypeWorld,
+): TypeExpr | undefined {
+  const annotation = s.annotation!;
+  const expanded = expandType(annotation, filePath, typeWorld);
+  if (!expanded.ok) {
+    diag.error(filePath, s.loc.line, s.loc.col, "E_VALIDATE", expandErrorMessage(expanded.error, annotationName(annotation)));
+    return undefined;
+  }
+  const expandedType = expanded.type;
+  const res = checkLiteralAgainst(s.value, expandedType, litCtx);
+  if (!res.ok) {
+    const name = annotationName(annotation);
+    // A plain-string value for a record type gets the "text becomes a record …" hint.
+    const topInfer = inferExprType(s.value, litCtx);
+    const isString =
+      topInfer.ok && ((topInfer.type.kind === "scalar" && topInfer.type.type === "string") || topInfer.type.kind === "string_lit");
+    const message = isString && expandedType.kind === "record"
+      ? `"${s.name}" is ${name}, got string; text becomes a record only through a prompt or script that declares returns ${name}`
+      : `"${s.name}" is not assignable to ${name}: ${res.message}`;
+    diag.error(filePath, s.loc.line, s.loc.col, "E_VALIDATE", message);
+  }
+  return expandedType;
 }
 
 /** Best-effort location for an exec body — used to attribute capture-binding errors. */

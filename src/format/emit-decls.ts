@@ -25,7 +25,7 @@ export function emitUseClause(use: string[] | undefined): string {
 const RECORD_WIDTH = 80;
 
 /** One-line rendering of a type expression (no line breaks). */
-function renderTypeInline(t: TypeExpr): string {
+export function renderTypeInline(t: TypeExpr): string {
   if (t.kind === "scalar") return t.type;
   if (t.kind === "enum") return t.values.map((v) => `"${v.replace(/"/g, '\\"')}"`).join(" | ");
   if (t.kind === "array") return `[${renderTypeInline(t.element)}]`;

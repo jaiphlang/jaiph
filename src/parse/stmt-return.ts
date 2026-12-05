@@ -6,6 +6,7 @@ import { parseCallRefMultiline } from "./call-args";
 import { parseAnonymousInlineScript } from "./inline-script";
 import { parsePromptStep } from "./prompt";
 import { parseMatchAfterKeyword } from "./match";
+import { parseConstReturnLiteral } from "./const-literal";
 import { isCallShaped, isScriptHead } from "./stmt-call";
 import {
   afterKeyword,
@@ -86,6 +87,11 @@ export function tryParseReturn(c: BlockCtx): BlockResult | null {
   const returnValue = after.trim();
   const value = c.tokens[1]!;
   rejectSingleQuotedString(c.filePath, returnValue, c.innerNo, value.col);
+  // Record / array literal: `return { … }` / `return [ … ]`.
+  if (returnValue.startsWith("{") || returnValue.startsWith("[")) {
+    const { value: litValue, next } = parseConstReturnLiteral(c.cursor, c.at, value.col - 1, retLoc, c.trivia);
+    return { step: { type: "return", value: litValue, loc: retLoc }, next };
+  }
   const valueForm = { ...c, tokens: c.tokens.slice(1) };
   if (value.text.startsWith('"""')) {
     const { expr, next } = tripleQuotedArg(c, returnValue);

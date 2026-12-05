@@ -75,7 +75,9 @@ function decodeMockArmResponse(arm: MatchArmDef): string {
   const body = arm.body;
   if (body.kind === "fail") return `fail ${body.message}`;
   if (body.kind === "call") {
-    const args = (body.args ?? []).map((a) => (a.kind === "var" ? a.name : a.raw)).join(", ");
+    const args = (body.args ?? [])
+      .map((a) => (a.kind === "var" ? a.name : a.kind === "record_lit" ? "{…}" : a.raw))
+      .join(", ");
     return `${body.callee.value}(${args})`;
   }
   if (body.kind === "var") return body.name;

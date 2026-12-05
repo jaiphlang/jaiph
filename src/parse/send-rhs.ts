@@ -4,6 +4,8 @@ import { fail, isRef, rejectTrailingContent } from "./core";
 import { SliceLexer } from "./slice-lexer";
 import type { BodyCursor } from "./body-cursor";
 import { parseCallRef } from "./call-args";
+import { parseDataLiteralTokens } from "./data-literal";
+import { lex } from "./lexer";
 import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw } from "./triple-quote";
 
 const SEND_RHS_HINT =
@@ -27,6 +29,13 @@ export function parseSendRhs(
   const defaultNext = cursor.next(at);
   if (t === "") {
     fail(filePath, "use 'send <payload> -> <channel>'", lineNo, col);
+  }
+  // Record / array literal payload: data only (no calls or prompts inside). The
+  // channel arrow was already split off, so parse the payload text from tokens.
+  if (t.startsWith("{") || t.startsWith("[")) {
+    const toks = [...lex(t, filePath, { startAt: { line: lineNo, col } })];
+    const value = parseDataLiteralTokens(toks, filePath);
+    return { value, next: defaultNext };
   }
   if (t.startsWith('"""')) {
     const { body, next, closeLine, afterClose } = readTripleQuoteBlock(cursor, at, t);

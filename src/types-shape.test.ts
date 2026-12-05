@@ -102,7 +102,7 @@ test("AC2: StepDef has exactly 9 variants", () => {
  * fails to compile.
  */
 type ExprKind = Expr["kind"];
-type AllExprKinds = readonly ["literal", "call", "inline_script", "prompt", "match", "shell", "bare_ref"];
+type AllExprKinds = readonly ["literal", "call", "inline_script", "prompt", "match", "shell", "bare_ref", "record_lit", "array_lit"];
 type _ExprKindsExhaustive = ExprKind extends AllExprKinds[number]
   ? AllExprKinds[number] extends ExprKind
     ? true
@@ -119,6 +119,8 @@ function _exhaustiveExprSwitch(e: Expr): void {
     case "match":
     case "shell":
     case "bare_ref":
+    case "record_lit":
+    case "array_lit":
       return;
     default: {
       const _never: never = e;
@@ -127,9 +129,9 @@ function _exhaustiveExprSwitch(e: Expr): void {
   }
 }
 
-test("AC2: Expr has exactly 7 kinds (literal/call/inline_script/prompt/match/shell/bare_ref)", () => {
-  const declaredKinds: AllExprKinds = ["literal", "call", "inline_script", "prompt", "match", "shell", "bare_ref"];
-  assert.equal(declaredKinds.length, 7);
+test("AC2: Expr has exactly 9 kinds (… record_lit/array_lit for typed-record literals)", () => {
+  const declaredKinds: AllExprKinds = ["literal", "call", "inline_script", "prompt", "match", "shell", "bare_ref", "record_lit", "array_lit"];
+  assert.equal(declaredKinds.length, 9);
   assert.equal(_exprExhaustive, true);
   void _exhaustiveExprSwitch;
 });

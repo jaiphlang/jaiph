@@ -27,8 +27,21 @@ export function snippet(text: string): string {
   return cut.replace(/[ ,.;:]+$/, "") + "...";
 }
 
+/** Compact one-line text of a data-only record / array literal, for labels. */
+function literalText(expr: Expr): string {
+  if (expr.kind === "record_lit") {
+    return `{ ${expr.fields.map((f) => `${f.name}: ${literalText(f.value)}`).join(", ")} }`;
+  }
+  if (expr.kind === "array_lit") {
+    return `[${expr.elements.map(literalText).join(", ")}]`;
+  }
+  return expr.kind === "literal" ? expr.raw : "";
+}
+
 export function argsText(args?: Arg[]): string {
-  return (args ?? []).map((a) => (a.kind === "var" ? a.name : a.raw)).join(", ");
+  return (args ?? [])
+    .map((a) => (a.kind === "var" ? a.name : a.kind === "record_lit" ? literalText(a.value) : a.raw))
+    .join(", ");
 }
 
 /**

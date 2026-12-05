@@ -14,7 +14,7 @@ import {
 import { parseCallRef } from "./call-args";
 import { parseAnonymousInlineScript } from "./inline-script";
 import { firstToken, startsScript } from "./slice-lexer";
-import { parseConstRhs } from "./const-rhs";
+import { parseConstValue, tryParseAnnotatedConst } from "./const-literal";
 import { isCallShaped, isScriptHead, parseCallStatement, parseInlineScriptTail } from "./stmt-call";
 import { firstCol, isKeywordForm, makeInlineScriptExpr, type BlockCtx, type BlockResult } from "./block-ctx";
 import {
@@ -249,6 +249,8 @@ export function tryBareCall(c: BlockCtx): BlockResult | null {
 
 export function tryParseConst(c: BlockCtx): BlockResult | null {
   const [constTok, nameTok, eqTok] = c.tokens;
+  const annotated = tryParseAnnotatedConst(c);
+  if (annotated) return annotated;
   if (constTok!.kind !== "ident" || nameTok?.kind !== "ident" || eqTok?.kind !== "punct" || !eqTok.text.startsWith("=")) {
     return null;
   }
@@ -270,7 +272,7 @@ export function tryParseConst(c: BlockCtx): BlockResult | null {
     const after = rhs === "stdin" ? "" : rhs.slice("stdin ".length);
     return parseStdinConnect(c, after, name, stdinCol);
   }
-  const { value, next } = parseConstRhs(c.cursor, c.at, rhs, c.innerNo, firstCol(c, rhs), name, c.trivia);
+  const { value, next } = parseConstValue(c.cursor, c.at, rhs, c.innerNo, firstCol(c, rhs), name, c.trivia);
   return {
     step: { type: "const", name, value, loc: { line: c.innerNo, col: constCol } },
     next,

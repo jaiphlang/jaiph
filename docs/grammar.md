@@ -151,7 +151,8 @@ call_arg      = double_quoted_string
               | triple_quoted_block               (* multiline literal; must start on its own line *)
               | IDENT                            (* bare identifier: in-scope variable *)
               | IDENT "." IDENT                  (* typed-prompt field access *)
-              | call_ref | inline_script ;       (* nested call in argument position: foo(bar()) *)
+              | call_ref | inline_script         (* nested call: foo(bar()) *)
+              | record_lit | array_lit ;         (* data-only literal argument *)
 inline_script = oneline_script_body "(" [ call_args ] ")"
               | fenced_script_block "(" [ call_args ] ")" ;
 ```
@@ -230,15 +231,18 @@ A `returns` schema is a double-quoted string holding a record (`"{ field: type, 
 ### `const`
 
 ```ebnf
-const_decl_step = "const" IDENT "=" const_rhs ;
+const_decl_step = "const" IDENT [ ":" type_expr ] "=" const_rhs ;
 const_rhs       = double_quoted_string | triple_quoted_block | bare_value
                 | call_ref | inline_script | "async" call_ref
                 | "stdin" stdin_producer "->" stdin_stage { "->" stdin_stage }
                 | "prompt" ( prompt_body | prompt_call ) [ returns_schema ]
-                | "match" IDENT "{" { match_arm } "}" ;
+                | "match" IDENT "{" { match_arm } "}" | record_lit | array_lit ;
+record_lit      = "{" [ IDENT ":" lit_value { sep IDENT ":" lit_value } [ sep ] ] "}" ;
+array_lit       = "[" [ lit_value { sep lit_value } [ sep ] ] "]" ;
+lit_value       = STRING | NUMBER | "true" | "false" | REF | record_lit | array_lit | call_ref | inline_script | prompt_stmt | "match" IDENT "{" { match_arm } "}" ;
 ```
 
-For the RHS forms and the immutable-binding rules, see [Language — `const`](language.md#const-bind-a-value).
+For the RHS forms, the immutable-binding rules, the `const name: type_expr = value` annotation (an assignability check over any value), and record / array literals — data vs producing fields, assignability, and the `catch` / `recover` and `async`-in-field rejections — see [Language — `const`](language.md#const-bind-a-value) and [Record literals](language.md#record-literals). The producing `lit_value` forms (`call_ref` / `inline_script` / `prompt_stmt` / `match`) are allowed in a `const` / `return` literal only; a call or prompt inside a call-argument / `send` literal is `E_PARSE`.
 
 ### `return`
 
@@ -247,20 +251,20 @@ return_stmt  = "return" return_value ;
 return_value = double_quoted_string | triple_quoted_block | "$" IDENT | "${" IDENT "}" | IDENT
              | call_ref | inline_script
              | "prompt" ( prompt_body | prompt_call ) [ returns_schema ]
-             | "match" IDENT "{" { match_arm } "}" ;
+             | "match" IDENT "{" { match_arm } "}" | record_lit | array_lit ;
 ```
 
-For the return forms and their desugaring, see [Language — `return`](language.md#return-managed-return-value).
+For the return forms, their desugaring, and record / array literals, see [Language — `return`](language.md#return-managed-return-value) and [Record literals](language.md#record-literals).
 
 ### `send`
 
 ```ebnf
 send_stmt = "send" send_rhs "->" (IDENT | IDENT "." IDENT) ;
 send_rhs  = double_quoted_string | triple_quoted_block | "$" IDENT | "${" … "}"
-          | call_ref | shell_fragment ;
+          | call_ref | shell_fragment | record_lit | array_lit ;   (* literals here are data-only *)
 ```
 
-For payload forms and dispatch, see [Language — `send`](language.md#send-channel-message).
+For payload forms and dispatch, see [Language — `send`](language.md#send-channel-message); a `send` literal is data-only (see [Record literals](language.md#record-literals)).
 
 ### `log` / `logerr` / `logwarn`
 
@@ -344,9 +348,9 @@ Validator entry points (`src/transpile/validate.ts` for the outer layer; `src/tr
 
 | Code | Triggers |
 |---|---|
-| `E_PARSE` | Duplicate config; duplicate top-level names in the unified namespace; invalid keys/values; `$(…)` in orchestration strings; Jaiph `${identifier}` interpolation in one-line script bodies; `prompt … returns` without `const` capture; malformed `returns` schema shape (empty union, trailing `\|`, an unterminated or empty bracket, postfix `[]`, or a type name inside the string); `name = prompt …` / non-`const` capture; leading `run` (removed keyword — `run name()`, `return run name()`, `const x = run name()`); assignment without `const`; top-level `local`; invalid send RHS; trailing shell redirection after a call; trailing text after a single-line `log` / `logerr` / `logwarn` / `fail` / `return` string (`unexpected content after <keyword> string: '…'`), where a trailing `#` comment is still allowed; arguments after `catch` / `recover`; bare `catch` / `recover` without binding; nested inline captures; removed `wait` keyword; match arm body outside the [arm-body grammar](#match) (`return …`, inline script, unknown verb, any other form); invalid parameter names; missing `{` on definition line; a `type` name that does not start with an uppercase letter; a `type` declaration inside a def body (`type declarations are top-level only`). |
+| `E_PARSE` | Duplicate config; duplicate top-level names in the unified namespace; invalid keys/values; `$(…)` in orchestration strings; Jaiph `${identifier}` interpolation in one-line script bodies; `prompt … returns` without `const` capture; malformed `returns` schema shape (empty union, trailing `\|`, an unterminated or empty bracket, postfix `[]`, or a type name inside the string); `name = prompt …` / non-`const` capture; leading `run` (removed keyword — `run name()`, `return run name()`, `const x = run name()`); assignment without `const`; top-level `local`; invalid send RHS; trailing shell redirection after a call; trailing text after a single-line `log` / `logerr` / `logwarn` / `fail` / `return` string (`unexpected content after <keyword> string: '…'`), where a trailing `#` comment is still allowed; arguments after `catch` / `recover`; bare `catch` / `recover` without binding; nested inline captures; removed `wait` keyword; match arm body outside the [arm-body grammar](#match) (`return …`, inline script, unknown verb, any other form); invalid parameter names; missing `{` on definition line; a `type` name that does not start with an uppercase letter; a `type` declaration inside a def body (`type declarations are top-level only`); a producing field (a call or prompt) inside a call-argument or `send` literal, or `async` in a literal field (`bind the call to a const first`); `catch` / `recover` on a record / array literal step (`bind the call to its own const`). |
 | `E_SCHEMA` | Invalid `returns` schema — empty, an unsupported scalar type, or a malformed `field: type` entry. A malformed enum or bracket shape (empty union, trailing `\|`, an unterminated or empty bracket, postfix `[]`, or a type name inside the string) is `E_PARSE`. |
-| `E_VALIDATE` | Unknown def / script; duplicate import alias; forbidden Jaiph usage inside `$(…)`; dot notation on non-prompt variable or invalid field name; bare identifier argument referencing an unknown variable; unquoted `${…}` in call-argument position; `${ident}` referencing an unknown variable in orchestration strings; arity mismatch; match arm: unknown bare identifier in a body, invalid regex, wildcard count other than one, no arms; shell redirection (`>`, `>>`, `|`, `&`) inside unquoted call-argument text; `stdin` connect targeting a non-script; type crossings (`prompt` on a script, calling a string, `const x = scriptName`, `${scriptName}`); an unknown, non-exported, or recursive named type in a `type` declaration or a `returns <TypeName>` reference. |
+| `E_VALIDATE` | Unknown def / script; duplicate import alias; forbidden Jaiph usage inside `$(…)`; dot notation on non-prompt variable or invalid field name; bare identifier argument referencing an unknown variable; unquoted `${…}` in call-argument position; `${ident}` referencing an unknown variable in orchestration strings; arity mismatch; match arm: unknown bare identifier in a body, invalid regex, wildcard count other than one, no arms; shell redirection (`>`, `>>`, `|`, `&`) inside unquoted call-argument text; `stdin` connect targeting a non-script; type crossings (`prompt` on a script, calling a string, `const x = scriptName`, `${scriptName}`); an unknown, non-exported, or recursive named type in a `type` declaration or a `returns <TypeName>` reference; a value not assignable to an annotated `const`'s type (a field-path mismatch, a string for a record type, a missing or extra field); an unannotated `[]`, or an array literal whose elements share no common type. |
 | `E_IMPORT_NOT_FOUND` | Import target does not exist (module or script). |
 
 ### Validation rules
