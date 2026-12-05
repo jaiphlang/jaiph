@@ -14,7 +14,7 @@ Jaiph provides `async` and a value type called `Handle<T>` for overlapping indep
 
 ## What a handle is
 
-`async ref(args)` schedules the same target a synchronous call would have called, either a def or a script, but it does not block the current step list. The return value is a `Handle<T>`, where `T` is whatever a synchronous call would have produced, which is a def's `return` value, or a script's trimmed stdout on success.
+`async ref(args)` schedules the same target a synchronous call would have called, either a def or a script, but it does not block the current step list. The return value is a `Handle<T>`, where `T` is whatever a synchronous call would have produced, which is a def's `return` value, or a script's trimmed stdout on success (a [record](language.md#script) when the script declares `returns T`).
 
 The runtime does not store the handle as the variable's string value. It keeps a separate per-scope map from the variable name to the handle, and a name is a handle only while that map holds it. The variable map holds plain strings, so a captured string is never read as a handle. If a script or an agent prints text that happens to read like a handle id, such as `__JAIPH_HANDLE__1`, and you capture it into a `const`, the variable holds that literal text and interpolates to it.
 

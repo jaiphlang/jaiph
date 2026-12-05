@@ -1,4 +1,4 @@
-import type { Def, LocalDecl, PromptDef } from "../types";
+import type { Def, LocalDecl, PromptDef, ScriptDef } from "../types";
 import type { RefResolutionContext } from "./validate-ref-resolution";
 
 // Helpers for validating nested (def-local) declarations: naming, the resolved
@@ -8,11 +8,12 @@ import type { RefResolutionContext } from "./validate-ref-resolution";
 // `validate-def-scope.ts` and consumes these helpers.
 
 /**
- * A nested declaration in lexical scope, resolved for ref lookups. Scripts carry
- * no params/returns, so only the symbol kind is tracked for them.
+ * A nested declaration in lexical scope, resolved for ref lookups. A script
+ * carries its def so a nested `script … returns T` can resolve its record type
+ * at a call site, the same way module/imported scripts do.
  */
 export type LocalSym =
-  | { kind: "script" }
+  | { kind: "script"; script: ScriptDef }
   | { kind: "def"; def: Def }
   | { kind: "prompt"; prompt: PromptDef };
 
@@ -25,7 +26,7 @@ export function localDeclName(decl: LocalDecl): string {
 export function localSymFromDecl(decl: LocalDecl): LocalSym {
   if (decl.kind === "def") return { kind: "def", def: decl.def };
   if (decl.kind === "prompt") return { kind: "prompt", prompt: decl.prompt };
-  return { kind: "script" };
+  return { kind: "script", script: decl.script };
 }
 
 /**

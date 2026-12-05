@@ -8,6 +8,7 @@ import {
   resolveRouteTargetParams,
   ROUTE_REF_EXPECT,
   resolvePromptDef,
+  resolveScriptDef,
   validateRef,
 } from "./validate-step";
 import { validateDef, type DefScopeModuleCtx } from "./validate-def-scope";
@@ -17,6 +18,7 @@ import {
   validatePromptDefs,
   buildWorld,
   returnsType,
+  validateScriptReturns,
   validateTypeDecls,
 } from "./validate-prompt-def";
 
@@ -179,6 +181,24 @@ export function validateModuleInto(
     return returnsType(def, def.modulePath, typeWorld);
   };
 
+  // The resolved record type of a module-level or imported typed script
+  // (`script … returns T` / `import script … returns T`), for deep `r.a.b`
+  // access on `const c = load()`. Nested scripts resolve from lexical scope.
+  const resolveScriptReturnType = (ref: string): TypeExpr | undefined => {
+    const script = resolveScriptDef(ref, ast, refCtx);
+    if (!script) return undefined;
+    return returnsType(script, script.modulePath, typeWorld);
+  };
+
+  // A typed script's `returns` must resolve and name a record — checked once per
+  // declaration (named scripts and `import script` aliases), like a prompt's.
+  for (const s of ast.scripts) {
+    diag.capture(() => validateScriptReturns(diag, s, ast.filePath, typeWorld));
+  }
+  for (const si of ast.scriptImports ?? []) {
+    diag.capture(() => validateScriptReturns(diag, si, ast.filePath, typeWorld));
+  }
+
   validateTypeDecls(diag, ast, typeWorld);
 
   validatePromptDefs(diag, ast, typeWorld);
@@ -212,6 +232,7 @@ export function validateModuleInto(
     baseCtx,
     moduleScripts: localScripts,
     resolvePromptReturnType,
+    resolveScriptReturnType,
   };
 
   for (const workflow of ast.defs) {

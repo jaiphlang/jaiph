@@ -1,0 +1,12 @@
+#!/usr/bin/env jaiph
+import "script_returns.jh" as s
+
+test "a typed script's nested field reads as text" {
+  const got = s.tag()
+  expect_equal got "prod"
+}
+
+test "a typed script result widens to canonical JSON (ordered, extras dropped)" {
+  const got = s.canonical()
+  expect_equal got "{\"name\":\"api\",\"port\":8080,\"meta\":{\"tag\":\"prod\"}}"
+}

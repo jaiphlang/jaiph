@@ -10,6 +10,9 @@ import {
 } from "../type-world";
 import type { ModuleGraph } from "./module-graph";
 
+/** A declaration's optional `returns` spec, shared by prompts and scripts. */
+export type ReturnsSpec = { returns?: string; returnsRef?: TypeRef };
+
 // Compile-time resolution of named types: the module's `type` declarations and
 // every `returns <TypeName>` reference. The shared grammar + expander live in
 // the leaf `src/type-world.ts`; this file turns an expansion failure into an
@@ -30,6 +33,29 @@ export function validateTypeDecls(diag: Diagnostics, ast: jaiphModule, world: Ty
         diag.error(ast.filePath, t.loc.line, t.loc.col, "E_VALIDATE", expandErrorMessage(res.error, t.name));
       }
     });
+  }
+}
+
+/**
+ * Validate a script declaration's optional `returns` (named script, `import
+ * script`, or nested): a `"{ … }"` schema is checked for shape; a `returns
+ * <TypeName>` reference must resolve and name a record. Mirrors a prompt's
+ * `returns` rules. Errors are reported through `diag`.
+ */
+export function validateScriptReturns(
+  diag: Diagnostics,
+  spec: ReturnsSpec & { loc: { line: number; col: number } },
+  filePath: string,
+  world: TypeWorld,
+): void {
+  if (spec.returns !== undefined) {
+    const parsed = parseReturnsSchema(spec.returns);
+    if (!parsed.ok) {
+      diag.error(filePath, spec.loc.line, spec.loc.col, parsed.code, parsed.message);
+    }
+  }
+  if (spec.returnsRef !== undefined) {
+    validateReturnsRef(diag, filePath, spec.returnsRef, spec.loc, world);
   }
 }
 

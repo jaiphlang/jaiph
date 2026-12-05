@@ -1,4 +1,4 @@
-import { fail } from "./core";
+import { fail, rejectInlineScriptReturns } from "./core";
 import { parseParenArgs } from "./call-args";
 import {
   rejectRemovedOnelineBacktick,
@@ -77,6 +77,7 @@ export function parseAnonymousInlineScript(
       );
     }
     if (!allowTrailing && argsResult.rest.trim()) {
+      rejectInlineScriptReturns(filePath, argsResult.rest, closeLine, col);
       fail(
         filePath,
         `unexpected content after anonymous inline script: '${argsResult.rest.trim()}'`,
@@ -112,6 +113,7 @@ export function parseAnonymousInlineScript(
       );
     }
     if (!allowTrailing && argsResult.rest.trim()) {
+      rejectInlineScriptReturns(filePath, argsResult.rest, lineNo, col);
       fail(
         filePath,
         `unexpected content after anonymous inline script: '${argsResult.rest.trim()}'`,

@@ -82,3 +82,40 @@ test("jaiph format: short record types stay one line, long ones break per field 
   assert.equal(format(lf.text, "x.jh").text, lf.text, "long record type format is idempotent");
   assert.equal(shape(format(lf.text, "x.jh").ast), shape(lf.ast), "format does not change the program");
 });
+
+test("jaiph format: script `returns T` round-trips on each declaration form", () => {
+  // Authored in the formatter's canonical declaration order (script imports,
+  // then imports, then types, then scripts, then defs) so the only thing under
+  // test is the `returns` layout, not declaration reordering.
+  const src = [
+    'import script "./load.py" as load returns lib.Config',
+    'import script "./fetch.py" as fetch use TOKEN returns Config',
+    'import "./lib.jh" as lib',
+    "",
+    "type Config = { name: string, port: number }",
+    "",
+    "script one = 'cat config.json' returns Config",
+    "",
+    "script many = '''",
+    "cat config.json",
+    "'''",
+    "returns Config",
+    "",
+    'script schema = \'cat x\' returns "{ ok: boolean }"',
+    "",
+    "export def main() {",
+    "  const c = one()",
+    '  log "${c.name}"',
+    "}",
+    "",
+  ].join("\n");
+  const f = format(src, "x.jh");
+  // Each form is emitted verbatim: use before the body, returns after it.
+  assert.match(f.text, /import script "\.\/load\.py" as load returns lib\.Config/);
+  assert.match(f.text, /import script "\.\/fetch\.py" as fetch use TOKEN returns Config/);
+  assert.match(f.text, /script one = 'cat config\.json' returns Config/);
+  assert.match(f.text, /'''\nreturns Config/, "fenced returns goes on the line after the closing fence");
+  assert.match(f.text, /script schema = 'cat x' returns "\{ ok: boolean \}"/);
+  assert.equal(format(f.text, "x.jh").text, f.text, "script returns format is idempotent");
+  assert.equal(shape(format(f.text, "x.jh").ast), shape(f.ast), "format does not change the program");
+});

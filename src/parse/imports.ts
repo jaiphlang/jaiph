@@ -1,8 +1,9 @@
-import type { ImportDef, ScriptImportDef } from "../types";
+import type { ImportDef, ScriptImportDef, TypeRef } from "../types";
 import type { Token } from "./lexer";
 import { fail, SINGLE_QUOTE_MESSAGE, stripQuotes } from "./core";
 import { adjacent, tokenizeLine } from "./body-cursor";
 import { parseUseClauseKeys } from "./scripts";
+import { parseScriptReturnsClause } from "./returns-clause";
 
 /** True when `tok` is the identifier `text`. */
 function isWord(tok: Token | undefined, text: string): boolean {
@@ -87,29 +88,52 @@ function useClauseIndex(toks: Token[]): number {
   return -1;
 }
 
-/** `import script "<path>" as <alias> [use KEY …]` on line `raw`. */
+/** `import script "<path>" as <alias> [use KEY …] [returns T]` on line `raw`. */
 export function parseScriptImportLine(
   filePath: string,
   raw: string,
   lineNo: number,
   toks: Token[] = tokenizeLine(filePath, raw, lineNo),
 ): ScriptImportDef {
+  // A trailing `returns T` (type name or quoted schema) comes after the optional
+  // `use` clause. Strip it off the head first so the alias / `use` scan — which
+  // slices `raw` by column — never sees it. `returns` is reserved, so it cannot
+  // be an alias or a `use` key.
+  const retIdx = toks.findIndex((t, i) => i >= 2 && t.kind === "ident" && t.text === "returns");
+  let returns: { returns?: string; returnsRef?: TypeRef } = {};
+  let headToks = toks;
+  let headRaw = raw;
+  if (retIdx !== -1) {
+    const retTok = toks[retIdx]!;
+    returns = parseScriptReturnsClause(filePath, lineNo, retTok.col, raw.slice(retTok.col - 1).trim());
+    headToks = toks.slice(0, retIdx);
+    headRaw = raw.slice(0, retTok.col - 1);
+  }
+
   // `use KEY [KEY ...]` after the alias requests host keys for this script's
   // spawns, same clause as on a named script declaration.
-  const u = useClauseIndex(toks);
+  const u = useClauseIndex(headToks);
   const def = parsePathAlias(
     filePath,
-    raw,
+    headRaw,
     lineNo,
-    toks,
+    headToks,
     2,
-    u === -1 ? toks.length : u,
-    'import script must match: import script "<path>" as <alias> [use KEY ...]',
+    u === -1 ? headToks.length : u,
+    'import script must match: import script "<path>" as <alias> [use KEY ...] [returns T]',
   );
   if (def.alias === "use") {
     fail(filePath, `"use" is reserved and cannot be a script alias`, lineNo);
   }
-  if (u === -1) return def;
-  const useTok = toks[u]!;
-  return { ...def, use: parseUseClauseKeys(filePath, raw.slice(useTok.col - 1 + useTok.text.length), lineNo) };
+  const ret = {
+    ...(returns.returns !== undefined ? { returns: returns.returns } : {}),
+    ...(returns.returnsRef !== undefined ? { returnsRef: returns.returnsRef } : {}),
+  };
+  if (u === -1) return { ...def, ...ret };
+  const useTok = headToks[u]!;
+  return {
+    ...def,
+    use: parseUseClauseKeys(filePath, headRaw.slice(useTok.col - 1 + useTok.text.length), lineNo),
+    ...ret,
+  };
 }

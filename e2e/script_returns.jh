@@ -1,0 +1,34 @@
+#!/usr/bin/env jaiph
+# Fixture: a typed script (`script … returns T`) whose trimmed stdout is strictly
+# parsed and checked, then bound as a record. A nested field reads as text and the
+# whole record widens to canonical JSON (declared key order, extra keys dropped).
+
+type Config = {
+  name: string,
+  port: number,
+  meta: { tag: string },
+}
+
+script load = '''
+printf '%s' '{ "port": 8080, "name": "api", "extra": true, "meta": { "tag": "prod" } }'
+'''
+returns Config
+
+# Logs a nested field read from the parsed record.
+export def main() {
+  const c = load()
+  log "tag=${c.meta.tag}"
+  return "${c}"
+}
+
+# A nested field read as its scalar text.
+export def tag() {
+  const c = load()
+  return "${c.meta.tag}"
+}
+
+# The whole record widens to canonical JSON.
+export def canonical() {
+  const c = load()
+  return "${c}"
+}
