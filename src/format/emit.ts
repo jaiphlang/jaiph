@@ -301,9 +301,10 @@ function emitDef(wf: Def, pad: string, exported: boolean, trivia: Trivia): strin
 }
 
 function emitChannel(ch: ChannelDef): string {
+  const payload = ch.payloadType !== undefined ? `: ${renderTypeInline(ch.payloadType)}` : "";
   if (ch.routes && ch.routes.length > 0) {
     const targets = ch.routes.map((r) => r.value).join(", ");
-    return `channel ${ch.name} -> ${targets}`;
+    return `channel ${ch.name}${payload} -> ${targets}`;
   }
-  return `channel ${ch.name}`;
+  return `channel ${ch.name}${payload}`;
 }

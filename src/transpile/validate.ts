@@ -20,6 +20,7 @@ import {
   buildWorld,
   defReturnRecordType,
   returnsType,
+  validateChannelRoutePayloads,
   validateScriptReturns,
   validateTypeDecls,
 } from "./validate-prompt-def";
@@ -237,6 +238,9 @@ export function validateModuleInto(
         }
       });
     }
+    // A typed channel's route targets must each accept the payload type on their
+    // first parameter (typed with the same type, or untyped → canonical JSON).
+    diag.capture(() => validateChannelRoutePayloads(ch, ast, refCtx, typeWorld, diag));
   }
 
   const modCtx: DefScopeModuleCtx = {

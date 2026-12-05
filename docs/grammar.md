@@ -85,10 +85,10 @@ ENV_KEY            = IDENT ;
 ## Channels
 
 ```ebnf
-channel_decl = "channel" IDENT [ "->" REF { "," REF } ] ;
+channel_decl = "channel" IDENT [ ":" type_expr ] [ "->" REF { "," REF } ] ;
 ```
 
-One channel per line. A `->` route declaration inside a def body is `E_PARSE`. Routes are stored on `ChannelDef`. Route targets must be defs declaring **1 to 3** named parameters (message, channel, sender). Multiple routes drain sequentially.
+One channel per line. A `->` route declaration inside a def body is `E_PARSE`. Routes are stored on `ChannelDef`. Route targets must be defs declaring **1 to 3** named parameters (message, channel, sender). Multiple routes drain sequentially. The optional `: type_expr` declares a typed payload (`channel findings: Finding -> analyst`); `type_expr` is the shared [type grammar](#types). For what a typed channel means — `send` assignability and the route-target first-parameter rule — see [Language — `send`](language.md#send-channel-message).
 
 ## Config blocks
 

@@ -12,7 +12,7 @@ import { validateDotFieldRefs, validateInlineStringCaptures } from "./validate-s
 import { validateSimpleInterpolationIdentifiers } from "./validate-string";
 import type { ValidatorCtx } from "./validate-step-ctx";
 
-export { validateTypedCallArgs } from "./validate-call-params";
+export { validateTypedCallArgs, validateTypedChannelSend } from "./validate-call-params";
 
 /** Validate a record / array literal's field references. */
 export function validateLiteralRefs(

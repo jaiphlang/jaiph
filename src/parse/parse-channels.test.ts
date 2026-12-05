@@ -59,6 +59,39 @@ test("parseChannelLine: parses channel with module-qualified route target", () =
   assert.equal(result.routes![0].value, "lib.analyst");
 });
 
+// === typed channel payload (typed-records 9/11) ===
+
+test("parseChannelLine: parses typed channel with routes", () => {
+  const result = parseChannelLine("test.jh", "channel findings: Finding -> analyst, reviewer", 1);
+  assert.equal(result.name, "findings");
+  assert.deepEqual(result.payloadType, { kind: "type_ref", name: "Finding" });
+  assert.ok(result.routes);
+  assert.equal(result.routes!.length, 2);
+  assert.equal(result.routes![0].value, "analyst");
+  assert.equal(result.routes![1].value, "reviewer");
+});
+
+test("parseChannelLine: parses typed channel without routes", () => {
+  const result = parseChannelLine("test.jh", "channel findings: Finding", 1);
+  assert.equal(result.name, "findings");
+  assert.deepEqual(result.payloadType, { kind: "type_ref", name: "Finding" });
+  assert.equal(result.routes, undefined);
+});
+
+test("parseChannelLine: parses imported-type and inline-record payloads", () => {
+  const imported = parseChannelLine("test.jh", "channel findings: lib.Finding -> analyst", 1);
+  assert.deepEqual(imported.payloadType, { kind: "type_ref", name: "Finding", alias: "lib" });
+  const inline = parseChannelLine("test.jh", "channel notes: { path: string } -> analyst", 1);
+  assert.deepEqual(inline.payloadType, {
+    kind: "record",
+    fields: [{ name: "path", optional: false, type: { kind: "scalar", type: "string" } }],
+  });
+});
+
+test("parseChannelLine: rejects empty payload type", () => {
+  assert.throws(() => parseChannelLine("test.jh", "channel findings:", 1), /E_PARSE/);
+});
+
 test("parseChannelLine: rejects missing channel name", () => {
   assert.throws(
     () => parseChannelLine("test.jh", "channel", 1),

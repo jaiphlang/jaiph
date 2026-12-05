@@ -8,7 +8,6 @@
  * this file re-exports the surface `validate.ts` (and the visitor tests) consume.
  */
 import type { StepDef } from "../types";
-import { validateExpr, validateNamedPromptReturnsCapture } from "./validate-expr";
 import {
   checkSubjectLeaf,
   makeImportedKindLookup,
@@ -19,6 +18,7 @@ import {
   validateInlineStringCaptures,
   validateSubjectForwardConst,
 } from "./validate-step-helpers";
+import { validateExpr, validateNamedPromptReturnsCapture, validateTypedChannelSend } from "./validate-expr";
 import { lookupKind, type RefTargetKind } from "./validate-ref-resolution";
 import { validatePromptStepReturns } from "./validate-prompt-schema";
 import {
@@ -105,6 +105,7 @@ function validateSendStep(s: StepDef, ctx: ValidatorCtx): void {
   if (s.type !== "send") return;
   validateChannelRef(s.channel, s.loc, ctx);
   validateExpr(s.value, s.loc, "send", ctx);
+  validateTypedChannelSend(s.channel, s.value, s.loc, ctx);
 }
 
 function validateSayStep(s: StepDef, ctx: ValidatorCtx): void {

@@ -16,6 +16,7 @@ import {
 } from "./validate-string";
 import { validateMatchExpr } from "./validate-match";
 import { validateLiteralRefs, validateTypedCallArgs } from "./validate-literal-refs";
+export { validateTypedChannelSend } from "./validate-literal-refs";
 import {
   checkSubjectLeaf,
   extractConstScriptName,

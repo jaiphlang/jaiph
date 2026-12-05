@@ -11,9 +11,10 @@
  * (a record widens).
  */
 
-import type { Arg, Def, jaiphModule } from "../types";
+import type { Diagnostics } from "../diagnostics";
+import type { Arg, ChannelDef, Def, Expr, jaiphModule } from "../types";
 import type { TypeExpr } from "../prompt-schema";
-import { expandType } from "../type-world";
+import { expandType, type TypeWorld } from "../type-world";
 import { parseNestedCallArg } from "../parser";
 import { assignable, widen, type InferType } from "./type-assign";
 import {
@@ -144,4 +145,109 @@ function checkOneArg(
     return;
   }
   report(`argument "${pname}" of "${defName}" is not assignable to ${name}: ${res.message}`);
+}
+
+/** Resolve a channel ref (local `name` or imported `alias.name`) to its payload type + owning module. */
+function resolveChannelPayload(
+  channel: string,
+  ast: jaiphModule,
+  refCtx: RefResolutionContext,
+): { declared: TypeExpr; modulePath: string } | undefined {
+  const dot = channel.indexOf(".");
+  if (dot < 0) {
+    const ch = ast.channels.find((c) => c.name === channel);
+    return ch?.payloadType !== undefined ? { declared: ch.payloadType, modulePath: ast.filePath } : undefined;
+  }
+  const importedFile = refCtx.importsByAlias.get(channel.slice(0, dot));
+  if (!importedFile) return undefined;
+  const ch = refCtx.importedAstCache.get(importedFile)?.channels.find((c) => c.name === channel.slice(dot + 1));
+  return ch?.payloadType !== undefined ? { declared: ch.payloadType, modulePath: importedFile } : undefined;
+}
+
+/**
+ * Check a `send <value> -> channel` payload against a typed channel's payload type
+ * (typed-records 9/11). An untyped channel is skipped (the record widens to
+ * canonical JSON, as today). A data record / array literal is checked against the
+ * type field by field; any other value is inferred and run through the shared
+ * {@link assignable} check. A string payload into a record channel is `E_VALIDATE`
+ * with the "text becomes a record only through a prompt or script" hint.
+ */
+export function validateTypedChannelSend(
+  channel: string,
+  value: Expr,
+  loc: { line: number; col: number },
+  ctx: ValidatorCtx,
+): void {
+  if (ctx.resolveCallType === undefined || ctx.resolvePromptType === undefined) return;
+  const resolved = resolveChannelPayload(channel, ctx.ast, ctx.refCtx);
+  if (!resolved) return; // untyped channel (or unknown; reported by validateChannelRef)
+  const expanded = expandType(resolved.declared, resolved.modulePath, ctx.typeWorld);
+  if (!expanded.ok) return; // the channel declaration reports its own resolution error
+  const target = expanded.type;
+  const name = typeName(resolved.declared);
+  const dot = channel.indexOf(".");
+  const bare = dot >= 0 ? channel.slice(dot + 1) : channel;
+  const litCtx: LiteralTypeCtx = {
+    recordTypes: ctx.recordTypes,
+    resolveCallType: ctx.resolveCallType,
+    resolvePromptType: ctx.resolvePromptType,
+  };
+  const report = (message: string) => ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", message);
+
+  if (value.kind === "record_lit" || value.kind === "array_lit") {
+    const res = checkLiteralAgainst(value, target, litCtx);
+    if (!res.ok) report(`channel "${bare}" carries ${name}, but the payload is not assignable: ${res.message}`);
+    return;
+  }
+  const inferred = inferExprType(value, litCtx);
+  if (!inferred.ok) {
+    report(`channel "${bare}" carries ${name}, but the payload is not assignable: ${inferred.message}`);
+    return;
+  }
+  const res = assignable(inferred.type, target);
+  if (res.ok) return;
+  if (isStringSource(inferred.type) && target.kind === "record") {
+    report(
+      `channel "${bare}" carries ${name}, got string; text becomes a record only through a prompt or script that declares returns ${name}`,
+    );
+    return;
+  }
+  report(`channel "${bare}" carries ${name}, but the payload is not assignable: ${res.message}`);
+}
+
+/**
+ * Check each route target of a typed channel (typed-records 9/11): its first
+ * parameter must accept the channel's payload type. An untyped first parameter
+ * receives canonical JSON and is allowed; a typed first parameter of a different
+ * type is `E_VALIDATE`. Unknown targets and route arity are reported elsewhere.
+ */
+export function validateChannelRoutePayloads(
+  ch: ChannelDef,
+  ast: jaiphModule,
+  refCtx: RefResolutionContext,
+  world: TypeWorld,
+  diag: Diagnostics,
+): void {
+  if (ch.payloadType === undefined || !ch.routes) return;
+  const expandedPayload = expandType(ch.payloadType, ast.filePath, world);
+  if (!expandedPayload.ok) return;
+  const payloadSource = widen(expandedPayload.type);
+  const payloadName = typeName(ch.payloadType);
+  for (const route of ch.routes) {
+    const target = resolveCalleeDef(route.value, ast, refCtx);
+    const firstParam = target?.def.params[0];
+    if (!target || firstParam === undefined) continue;
+    const declared = target.def.paramTypes?.[firstParam];
+    if (declared === undefined) continue; // untyped first parameter receives canonical JSON
+    const expandedParam = expandType(declared, target.modulePath, world);
+    if (!expandedParam.ok) continue; // the def's own parameter validation reports it
+    if (assignable(payloadSource, expandedParam.type).ok) continue;
+    diag.error(
+      ast.filePath,
+      route.loc.line,
+      route.loc.col,
+      "E_VALIDATE",
+      `route target "${route.value}" first parameter "${firstParam}" is ${typeName(declared)}, but channel "${ch.name}" carries ${payloadName}`,
+    );
+  }
 }

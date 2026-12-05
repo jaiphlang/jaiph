@@ -188,6 +188,15 @@ export type CatchBody =
 export interface ChannelDef {
   name: string;
   routes?: DefRef[];
+  /**
+   * Optional declared payload type (`channel findings: Finding -> …`,
+   * typed-records 9/11). `type` is the shared grammar (`src/prompt-schema.ts`);
+   * a `type_ref` inside it is resolved by the validator. A `send` to this channel
+   * is checked assignable to the type at compile time, and each route target's
+   * first parameter must accept it. Absent for an untyped channel (payload widens
+   * to canonical JSON, as today).
+   */
+  payloadType?: TypeExpr;
   loc: SourceLoc;
 }
 
