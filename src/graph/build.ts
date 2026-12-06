@@ -230,7 +230,7 @@ function handleIf(step: Extract<StepDef, { type: "if" }>, ctx: Ctx, cur: Incomin
   return [...yes, ...no];
 }
 
-function handleFor(step: Extract<StepDef, { type: "for_lines" }>, ctx: Ctx, cur: Incoming[]): Incoming[] {
+function handleFor(step: Extract<StepDef, { type: "for_each" }>, ctx: Ctx, cur: Incoming[]): Incoming[] {
   const node = newNode(ctx.b, ctx.sub, "loop", { text: `for ${step.iterVar} in ${step.sourceVar}` });
   connect(ctx.b, cur, node);
   connect(ctx.b, walk(step.body, ctx, [{ id: node }]), node, { label: "next" });
@@ -271,7 +271,7 @@ function handleStep(step: StepDef, ctx: Ctx, cur: Incoming[]): Incoming[] {
       return handleSend(step, ctx, cur);
     case "if":
       return handleIf(step, ctx, cur);
-    case "for_lines":
+    case "for_each":
       return handleFor(step, ctx, cur);
   }
 }

@@ -290,7 +290,7 @@ export interface PromptDef {
  * - `say`: was `log` / `logerr` / `fail`. `level: "fail"` aborts the workflow
  *   with the message; otherwise the message is written to the corresponding
  *   stream.
- * - `if` / `for_lines`: control flow (unchanged shape).
+ * - `if` / `for_each`: control flow (unchanged shape).
  * - `trivia`: formatter-only `comment` / `blank_line` slots — they have no
  *   execution semantics and are skipped by the runtime / validator.
  */
@@ -366,15 +366,18 @@ export type StepDef =
     }
   | {
       /**
-       * `for x in <source> { ... }`. When `source` is statically an array (`[T]`)
-       * the loop binds each element in order; otherwise it iterates the lines of a
-       * string variable (newline-delimited). `sourceVar` is a bare identifier or a
-       * dotted field reference (`r.a.b`). Array-vs-string is decided by the runtime
-       * from the bound value (the validator rejects non-iterable sources).
+       * `for x in <source> { ... }`. `source` must be statically an array (`[T]`):
+       * an array field, an array-typed binding or parameter, or a `for` iterator
+       * whose element is itself an array. The loop binds each element in order.
+       * `sourceVar` is a bare identifier or a dotted field reference (`r.a.b`); a
+       * non-array source is rejected by the validator. There is no string/line
+       * iteration — a string is always a string. `sourceLoc` is the source token's
+       * position (the name after `in`), where the non-array error is reported.
        */
-      type: "for_lines";
+      type: "for_each";
       iterVar: string;
       sourceVar: string;
+      sourceLoc: SourceLoc;
       body: StepDef[];
       loc: SourceLoc;
     }

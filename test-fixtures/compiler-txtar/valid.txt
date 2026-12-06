@@ -1408,7 +1408,7 @@ export def main(status) {
 --- input.jh
 channel ch -> sink
 
-export def main(input) {
+export def main(input, rows: [string]) {
   const a = "v"  # literal value
   const b = helper(input)  # managed capture
   const y = 'date +%s'()  # inline script capture
@@ -1424,7 +1424,7 @@ export def main(input) {
   } else {
     log "other"
   }
-  for line in input {  # for block opener
+  for line in rows {  # for block opener
     log line
   }
   return input  # bare return

@@ -185,8 +185,9 @@ export function tryParseFor(c: BlockCtx): BlockResult | null {
   if (!isPunct(toks[i], "{") || toks[i + 1] !== undefined) {
     fail(c.filePath, FOR_SYNTAX, c.innerNo, forLoc.col);
   }
+  const sourceLoc = { line: c.innerNo, col: base.col };
   const { steps: body, next } = c.parse.body(c, c.cursor.next(c.at), c.innerNo, c.opts);
-  return { step: { type: "for_lines", iterVar: iter.text, sourceVar: source, body, loc: forLoc }, next };
+  return { step: { type: "for_each", iterVar: iter.text, sourceVar: source, sourceLoc, body, loc: forLoc }, next };
 }
 
 export function tryParseElseError(c: BlockCtx): BlockResult | null {

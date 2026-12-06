@@ -71,7 +71,7 @@ test("docs-split: grammar.md still carries the EBNF productions (not just prose)
     "async_stmt",
     "stdin_connect",
     "match_stmt",
-    "for_lines_stmt",
+    "for_each_stmt",
     "param_list",
     "return_stmt",
   ]) {

@@ -9,8 +9,8 @@ import { jaiphModule } from "../src/types";
 
 /**
  * Produces a deterministic JSON string from a parsed jaiphModule.
- * Strips `loc` and `filePath` so goldens are not sensitive to line churn
- * or absolute paths. Keys are sorted for stable output.
+ * Strips `loc` / `sourceLoc` and `filePath` so goldens are not sensitive to
+ * line churn or absolute paths. Keys are sorted for stable output.
  */
 export function serializeAstForTest(mod: jaiphModule): string {
   return JSON.stringify(stripLocations(mod), null, 2) + "\n";
@@ -25,7 +25,7 @@ function stripLocations(value: unknown): unknown {
   const out: Record<string, unknown> = {};
   const keys = Object.keys(obj).sort();
   for (const key of keys) {
-    if (key === "loc" || key === "filePath") continue;
+    if (key === "loc" || key === "sourceLoc" || key === "filePath") continue;
     out[key] = stripLocations(obj[key]);
   }
   return out;

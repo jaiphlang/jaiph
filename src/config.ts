@@ -6,7 +6,7 @@ import { configValueHasInterpolation } from "./parser";
  *
  * When `quoteValue` is supplied, every substituted value is passed through it
  * first. Shell-fallthrough lines pass `shellQuote` here so caller-controlled
- * values (params, captures, `for_lines` iterators, channel payloads) are
+ * values (params, captures, `for_each` iterators, channel payloads) are
  * escaped before they reach `sh -c`, and can never introduce command
  * substitution or shell metacharacter breakouts. Non-shell positions
  * (const/return/send/say/prompt) omit it and keep the raw value.

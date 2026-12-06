@@ -169,19 +169,3 @@ test("for over a typed async handle resolves it and iterates the array", async (
   assert.equal(r.status, 0);
   assert.deepEqual(r.logs, ["a", "b"]);
 });
-
-test("for over a plain string variable still iterates its lines", async () => {
-  const r = await runLogs(
-    [
-      "export def main(items) {",
-      "  for line in items {",
-      '    log "item ${line}"',
-      "  }",
-      "}",
-    ],
-    "main",
-    ["a\nb\nc"],
-  );
-  assert.equal(r.status, 0);
-  assert.deepEqual(r.logs, ["item a", "item b", "item c"]);
-});

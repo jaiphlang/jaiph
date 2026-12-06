@@ -361,7 +361,7 @@ export function validateDef(
         continue;
       }
 
-      if (s.type === "for_lines") {
+      if (s.type === "for_each") {
         // Source var resolves in the enclosing scope; the iterator lives only in
         // the loop body.
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));

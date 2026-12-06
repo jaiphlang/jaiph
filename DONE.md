@@ -1742,3 +1742,33 @@ The type language has no null type. In JSON input, a `null` record field means a
 - A timing test for item 5, with a generous bound so it is not flaky.
 - `docs/language.md` (typed returns / record section): add one short "What JSON is accepted" list covering finite numbers, the safe integer range, no NUL, null means absent, unknown keys dropped, and duplicate keys keep the last value. Add one row to the `docs/grammar.md` validation catalog for the reserved field names. CHANGELOG entry under Unreleased.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Breaking: `for` iterates arrays only; remove line iteration over strings
+
+Completed: 2026-12-06
+
+A string is always a string (`design/2026-12-05-typed-records.md`, Model). `for x in <string>` splitting on newlines is the last place the language silently turns text into structure, so it goes. `for` keeps its syntax and iterates **typed arrays only**: an array field (`r.changes`), an array-typed binding or parameter, or a `for` iterator whose element is itself an array. To loop over lines, a script declares `returns { items: [string] }` and prints JSON. There is no compatibility mode, no deprecation warning, and no flag.
+
+### Current behavior
+
+- `for x in s` where `s` is any string (const, untyped param, call capture, env var) iterates lines via `linesOfDelimitedString` (`src/runtime/string-lines.ts`), with `\r\n` normalised and a trailing empty line dropped.
+- The AST kind is `for_lines`. `docs/language.md` section `## for — iterate lines of a string or elements of an array` (anchor `#for-iterate-lines-of-a-string`) documents both. e2e `e2e/tests/135_for_string_lines.sh` covers lines.
+
+### Required behavior
+
+1. The validator rejects a `for` whose source is not statically an array type: `E_VALIDATE for iterates arrays only; "<name>" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that`. The `"<name>" is a string` part reads `is a record` for a record and `is an optional array field` for `x?: [T]`, keeping today's wording for those two if it already exists. Report it at the source token's line and column. Untyped def parameters, untyped call captures, const strings, `${…}` strings, and env refs all count as strings.
+2. Delete the runtime line path: `src/runtime/string-lines.ts`, its import and branch in `node-workflow-runtime.ts`, and its tests. The runtime keeps a defensive error if a non-array source ever reaches it.
+3. Rename the AST kind `for_lines` → `for_each` everywhere (parser, validator, formatter, graph, runtime, tests, docs table).
+4. Migrate every orchestration-level line loop in the repo in the same commit. The running engineer loop imports one of them, so the repo must never be in a state where `.jaiph/*.jh` fails to compile:
+   - `.jaiph/docs_parity.jh`: `list_docs_md_paths` becomes `returns { paths: [string] }` and prints JSON (for example, a `python3'''` body using `json.dumps(sorted(glob.glob("docs/*.md")))` wrapped as `{"paths": …}`). `main` iterates `list.paths`, drops the `if path != ""` guard, and passes `${list.paths}` (or a joined string from a script) to `docs_overview`. `.jaiph/engineer.test.jh` must still pass, so update its mocks if they return the old text shape.
+   - `plugins/vscode/test/fixtures/current.jh` and `plugins/zed/test/fixtures/current.jh`: change `for item in status` to iterate a typed array, and update the plugins' expected tokens or snapshots.
+   - grep all `*.jh`, `*.test.jh`, docs code blocks, `src/**/*.test.ts` jh snippets, `e2e/**`, and `examples/` (if present) for orchestration `for … in` over a non-array, and migrate each. Do not touch `for` inside script bodies (bash or Python loops are fine).
+5. `e2e/tests/135_for_string_lines.sh` becomes a negative test: compiling a `for` over a string fails with the message from item 1. Keep e2e coverage of the array form (`e2e/for_arrays.jh`).
+
+### Acceptance
+
+- Validator tests for each string source kind in item 1 (const string, untyped param, untyped call capture, interpolated string, env ref), plus record and optional-array sources, each with line and column. Add them to `test-fixtures/compiler-txtar/` and refresh the snapshot (`UPDATE_SNAPSHOTS=1`).
+- `jaiph compile .jaiph` succeeds, and `jaiph test .jaiph` passes.
+- `docs/language.md`: the section becomes `## for — iterate the elements of an array`. Keep `{: #for-iterate-lines-of-a-string}` as a second anchor so inbound links still resolve, and show the script `returns { items: [string] }` pattern for line lists. Update the intro sentence at the top of the page ("loops over lines of text or elements of an array"), the AST table row, and `docs/grammar.md` (EBNF comment and validation catalog). Update `docs/jaiph-skill.md` if it mentions line iteration, then run `npm run build` to regenerate `src/runtime/embedded-assets.ts`. In `design/2026-12-05-typed-records.md`, change the `for` row, which says "keeps today's line iteration", and add a dated note.
+- CHANGELOG under Unreleased, marked **Breaking**, with a before/after migration snippet.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

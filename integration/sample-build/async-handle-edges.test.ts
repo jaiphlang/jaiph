@@ -92,7 +92,9 @@ test("handle: failed ${h} read empties the binding so a later catch sees empty",
   }
 });
 
-test("handle: for_lines iterates the token as one line, not the resolved lines", () => {
+test("handle: for over an untyped async handle is rejected (arrays only)", () => {
+  // `for` iterates typed arrays only; an untyped `Handle<string>` is a string,
+  // not an array, so the old "iterate the token as one line" behaviour is gone.
   const root = mkdtempSync(join(tmpdir(), "jaiph-async-for-"));
   try {
     const r = runJh(root, [
@@ -102,21 +104,15 @@ test("handle: for_lines iterates the token as one line, not the resolved lines",
       "def producer() {",
       "  return three()",
       "}",
-      "script bump = 'echo x >> .n'",
-      "script count = '''",
-      "wc -l < .n | tr -d ' '",
-      "'''",
       "export def main() {",
       "  const h = async producer()",
       "  for line in h {",
-      "    bump()",
+      '    log "${line}"',
       "  }",
-      "  const n = count()",
-      "  return n",
       "}",
     ]);
-    assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /\b1\b/, "unresolved handle is one token line, not three result lines");
+    assert.notEqual(r.status, 0, "for over an untyped handle must fail validation");
+    assert.match(r.stderr, /for iterates arrays only/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

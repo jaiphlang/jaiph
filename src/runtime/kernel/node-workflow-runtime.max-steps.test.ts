@@ -6,13 +6,14 @@ import { join } from "node:path";
 import { buildRuntimeGraph } from "./graph";
 import { NodeWorkflowRuntime } from "./node-workflow-runtime";
 
-/** A `for` loop over N lines — a runaway-shaped workflow with many steps. */
+/** A `for` loop over an 8-element array — a runaway-shaped workflow with many steps. */
 function loopWorkflow(root: string): string {
   const jh = join(root, "loop.jh");
   writeFileSync(
     jh,
     [
-      "export def main(items) {",
+      "export def main() {",
+      '  const items = ["a", "b", "c", "d", "e", "f", "g", "h"]',
       "  for line in items {",
       '    log "item ${line}"',
       "  }",
@@ -22,8 +23,6 @@ function loopWorkflow(root: string): string {
   );
   return jh;
 }
-
-const EIGHT_LINES = "a\nb\nc\nd\ne\nf\ng\nh";
 
 /** Distinct loop items (`item a` … `item h`) that appear anywhere in the journal. */
 function distinctItemsLogged(summary: string): number {
@@ -51,7 +50,7 @@ async function runAndReadJournal(
   const prevSummaryEnv = process.env.JAIPH_RUN_SUMMARY_FILE;
   process.env.JAIPH_RUN_SUMMARY_FILE = runtime.getSummaryFile();
   try {
-    const status = await runtime.runMain([EIGHT_LINES]);
+    const status = await runtime.runMain([]);
     const summary = readFileSync(runtime.getSummaryFile(), "utf8");
     return { status, summary, aborted: runtime.isAborted() };
   } finally {

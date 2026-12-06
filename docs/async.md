@@ -62,24 +62,26 @@ export def main() {
 
 `recover` retries inside that one branch. `catch` runs once; a successful catch counts the branch as joined-ok. A `catch` `return` becomes the parent def's return when the join adopts it.
 
-## 3. Resolve a handle before a `for` loop
+## 3. Iterate a typed array handle
 
-`for line in h`, where `h` is an untyped (string) handle, does **not** resolve the handle. The loop iterates the token as one line, so you get one pass over `__JAIPH_HANDLE__…` instead of one pass per result line. Resolve first:
+`for` iterates typed arrays only. A typed `Handle<[T]>` source — `async` on a typed def, or a `returns`-typed script — resolves first, then iterates the array:
 
 ```jaiph
-const text = "${h}"
-for line in text {
-  log line
+export def main() {
+  const h = async review_all()   # review_all(): [Change]
+  for c in h {
+    log "${c.path}"
+  }
 }
 ```
 
-A typed `Handle<[T]>` source (`async` on a typed def, or a `returns`-typed script) does not need this. `for` resolves it first and iterates the array. See [Async handles](spec-async-handles.md#passthrough-versus-reads-that-force-resolution).
+An untyped (string) handle is a string, not an array, so iterating it is `E_VALIDATE` (`for iterates arrays only; "h" is a string`). A string is always a string, so there is no line iteration. To loop over a list, have the producing def, script, or prompt declare an array shape (`returns { items: [string] }`). See [Async handles](spec-async-handles.md#passthrough-versus-reads-that-force-resolution).
 
 ## Verification
 
 1. Run a file that starts two `async` calls and reads the handles only at the end. The live tree prefixes each branch with a subscript (`₁`, `₂`).
 2. Confirm an unread handle still finishes: drop the `log` lines and the run still exits `0` after both branches complete.
-3. Confirm `for line in h` runs once (the token is one line). After `const text = "${h}"`, `for line in text` runs once per result line.
+3. Confirm `for c in h` over a typed `Handle<[T]>` resolves the handle and runs once per element, while `for` over an untyped (string) handle is `E_VALIDATE` (arrays only).
 
 `examples/async.jh` is a two-backend sample of the same pattern.
 

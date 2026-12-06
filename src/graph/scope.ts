@@ -52,7 +52,7 @@ function collectLocalDecls(steps: StepDef[], into: Map<string, LocalDecl>): void
     } else if (step.type === "if") {
       collectLocalDecls(step.body, into);
       if (step.elseBody) collectLocalDecls(step.elseBody, into);
-    } else if (step.type === "for_lines") {
+    } else if (step.type === "for_each") {
       collectLocalDecls(step.body, into);
     }
   }
@@ -145,7 +145,7 @@ function callsIn(steps: StepDef[], out: Array<{ value: string; route: boolean }>
     } else if (step.type === "if") {
       callsIn(step.body, out);
       if (step.elseBody) callsIn(step.elseBody, out);
-    } else if (step.type === "for_lines") {
+    } else if (step.type === "for_each") {
       callsIn(step.body, out);
     }
   }

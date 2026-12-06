@@ -138,7 +138,7 @@ function stepHasPrompt(s: StepDef): boolean {
       return exprIsPrompt(s.message);
     case "if":
       return s.body.some(stepHasPrompt) || (s.elseBody?.some(stepHasPrompt) ?? false);
-    case "for_lines":
+    case "for_each":
       return s.body.some(stepHasPrompt);
     case "local_decl":
       if (s.decl.kind === "prompt") return true;

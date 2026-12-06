@@ -9,7 +9,7 @@ redirect_from:
 
 # Language
 
-Jaiph is a small language for orchestrating scripts and agent calls. The steps go in a `def`, which is a function whose body is a list of steps, and a def is called by its name, e.g. `greet(name)`. A def is not a value, so it can't be stored in a variable or passed as an argument. Each step either runs something (a script, another def, or an agent prompt), binds a value to a name, returns or logs a value, makes a decision with `if` or `match`, loops over lines of text or elements of an array with `for`, or sends a message on a channel.
+Jaiph is a small language for orchestrating scripts and agent calls. The steps go in a `def`, which is a function whose body is a list of steps, and a def is called by its name, e.g. `greet(name)`. A def is not a value, so it can't be stored in a variable or passed as an argument. Each step either runs something (a script, another def, or an agent prompt), binds a value to a name, returns or logs a value, makes a decision with `if` or `match`, loops over the elements of an array with `for`, or sends a message on a channel.
 
 You write a Jaiph program as one or more modules. Each `.jh` module holds top-level definitions: defs, scripts, channels, constants, imports, and an optional `config` block. The rest of this page describes what you can write inside those definitions.
 
@@ -135,7 +135,7 @@ There are nine `StepDef` variants. A body line that is not one of these statemen
 | `send` | `send <expr> -> channel` | Enqueue a payload on a channel for the current def context. |
 | `say` | `log` / `logerr` / `logwarn` / `fail` | `level: "log"` / `"logerr"` / `"logwarn"` / `"fail"`. `level: "fail"` aborts with the message. |
 | `if` | `if <subject> <op> <operand> { … } [ else if … { … } ]* [ else { … } ]` | Conditional block. |
-| `for_lines` | `for <iter> in <source> { … }` | Iterate the elements of an array source (`[T]`) or the lines of a string variable. See [`for`](#for-iterate-lines-of-a-string). |
+| `for_each` | `for <iter> in <source> { … }` | Iterate the elements of an array source (`[T]`). A string source is `E_VALIDATE`. See [`for`](#for-iterate-the-elements-of-an-array). |
 | `local_decl` | nested `script` / `def` / named `prompt` | A [nested declaration](#nested-declarations) local to the enclosing def (sequential, not hoisted). Nested `const` stays a `const` step. |
 | `trivia` | comments, blank lines | Formatter-only. Skipped by the runtime and validator. |
 
@@ -614,37 +614,52 @@ A rejected arm body is `E_PARSE` at the line and column where the body starts:
 
 When a `const x = match …` step contains arms with calls, the progress tree surfaces the called targets as child steps of the `const` row.
 
-## `for` — iterate lines of a string or elements of an array
+## `for` — iterate the elements of an array
+{: #for-iterate-the-elements-of-an-array}
 {: #for-iterate-lines-of-a-string}
 
 ```jaiph
-const paths = """
-docs/a.md
-docs/b.md
-"""
-
-for path in paths {
-  log "${path}"
-}
-
 const r = prompt "Review it" returns Review
 for c in r.changes {        # iterate an array field element by element
   log "${c.path}: ${c.note}"
 }
+
+const paths = ["docs/a.md", "docs/b.md"]
+for path in paths {
+  log "${path}"
+}
 ```
 
-`for <iter> in <source> { … }` iterates either the lines of a string or the
-elements of an array, chosen by the source's static type.
+`for <iter> in <source> { … }` iterates the elements of an array. A string is
+always a string, so `for` does **not** split text into lines. To loop over a
+list of lines, have the producing script or prompt declare the shape and print
+JSON:
+
+```jaiph
+type DocList = { items: [string] }
+
+script list_docs = '''
+  python3 -c "import glob, json; print(json.dumps({'items': sorted(glob.glob('docs/*.md'))}))"
+'''
+returns DocList
+
+export def main() {
+  const list = list_docs()
+  for path in list.items {
+    log "${path}"
+  }
+}
+```
 
 | Aspect | Rule |
 |---|---|
-| Array source | When `<source>` is statically an array (`[T]`) — a record field (`r.changes`), a `const` bound to an array literal or a typed result, a typed parameter, or a typed `Handle<[T]>` — the loop binds each element in order. The source is a bare identifier or a dotted field reference (deep access allowed). |
+| Array source | `<source>` must be statically an array (`[T]`) — a record field (`r.changes`), a `const` bound to an array literal or a typed result, a typed parameter, or a typed `Handle<[T]>`. The loop binds each element in order. The source is a bare identifier or a dotted field reference (deep access allowed). |
 | Element type | The iterator has the element's static type: a record element is a record binding (its field access is checked statically in the body); a scalar or enum element reads as its text, and an enum element keeps its enum type for `if` / `match` literal checks; an array-of-array element is an array binding a nested `for` can iterate. |
 | Empty array | Runs zero iterations. |
-| String source | A bare string variable (`const`, capture, parameter) iterates its lines. Splits on `\n` (normalises `\r\n`); a trailing newline does not yield an empty final line; interior empty lines are yielded. Unknown name is `E_VALIDATE`. |
-| Not iterable | `for` over a whole record is `E_VALIDATE` (`"r" is a record; iterate one of its array fields`); `for` over an optional array field is `E_VALIDATE` (`"opt" is optional; make it required to iterate it`). |
+| String source | `E_VALIDATE` (`for iterates arrays only; "<name>" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that`), reported at the source token. Untyped parameters, untyped call captures, `const` strings, `${…}` strings, and module-level consts all count as strings. |
+| Not iterable | `for` over a whole record is `E_VALIDATE` (`"r" is a record; iterate one of its array fields`); `for` over an optional array field is `E_VALIDATE` (`"opt" is optional; make it required to iterate it`). An unknown name is `E_VALIDATE`. |
 | Indexing | Not supported in any position. `r.list[0]` is `E_PARSE` (`indexing is not supported; iterate with for`), whether it is bare (a `const` value, `return`, call argument, or `if` / `match` subject) or inside a string (`"${r.list[0]}"`, including `log`, `fail`, `prompt`, `send`, and `return` strings). `${r.list}` reads the whole array as canonical JSON. |
-| Async handles | A typed `Handle<[T]>` source is resolved first, then iterated. A bare untyped (string) handle keeps the opaque-token caveat — see [Async handles](spec-async-handles.md#passthrough-versus-reads-that-force-resolution). |
+| Async handles | A typed `Handle<[T]>` source is resolved first, then iterated. A bare untyped (string) handle is a string, so iterating it is `E_VALIDATE`. |
 | Iterator name | Block-scoped to the loop body. After the loop it is out of scope, so naming it is `E_VALIDATE`. An iterator name that collides with an existing binding is `E_VALIDATE` (`for loop iterator "<x>" conflicts with an existing binding`). |
 | Allowed in | Defs. |
 

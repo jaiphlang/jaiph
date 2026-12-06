@@ -1041,7 +1041,7 @@ export def main() {
 === for-loop iterator name collides with const
 # @expect error E_VALIDATE "for loop iterator" @3:3
 --- input.jh
-export def main(items) {
+export def main(items: [string]) {
   const x = "a"
   for x in items {
     log "${x}"
@@ -1101,7 +1101,7 @@ export def Review() {
 }
 
 === for over a whole record is rejected
-# @expect error E_VALIDATE "is a record; iterate one of its array fields" @4:3
+# @expect error E_VALIDATE "is a record; iterate one of its array fields" @4:12
 --- input.jh
 type Review = { status: string }
 export def main() {
@@ -1112,7 +1112,7 @@ export def main() {
 }
 
 === for over an optional array field is rejected
-# @expect error E_VALIDATE "is optional; make it required to iterate it" @5:3
+# @expect error E_VALIDATE "is optional; make it required to iterate it" @5:12
 --- input.jh
 type Change = { path: string }
 type Review = { changes?: [Change] }
@@ -1120,6 +1120,56 @@ export def main() {
   const r = prompt "x" returns Review
   for c in r.changes {
     log "iterating"
+  }
+}
+
+=== for over a def-local const string is rejected (arrays only)
+# @expect error E_VALIDATE "for iterates arrays only; "s" is a string" @3:12
+--- input.jh
+export def main() {
+  const s = "a"
+  for x in s {
+    log "${x}"
+  }
+}
+
+=== for over an untyped parameter is rejected (arrays only)
+# @expect error E_VALIDATE "for iterates arrays only; "s" is a string" @2:12
+--- input.jh
+export def main(s) {
+  for x in s {
+    log "${x}"
+  }
+}
+
+=== for over an untyped call capture is rejected (arrays only)
+# @expect error E_VALIDATE "for iterates arrays only; "out" is a string" @4:12
+--- input.jh
+script gen = 'printf "a\nb\n"'
+export def main() {
+  const out = gen()
+  for x in out {
+    log "${x}"
+  }
+}
+
+=== for over an interpolated string is rejected (arrays only)
+# @expect error E_VALIDATE "for iterates arrays only; "s" is a string" @3:12
+--- input.jh
+export def main(name) {
+  const s = "hi ${name}"
+  for x in s {
+    log "${x}"
+  }
+}
+
+=== for over a module-level const (env ref) is rejected (arrays only)
+# @expect error E_VALIDATE "for iterates arrays only; "PATHS" is a string" @3:12
+--- input.jh
+const PATHS = "a"
+export def main() {
+  for x in PATHS {
+    log "${x}"
   }
 }
 
