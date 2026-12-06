@@ -1,7 +1,7 @@
 // Control-flow statements in a def body: `if` / `else if` / `else`, `for … in`,
 // and a standalone `match`. Bodies recurse through `c.parse.body`.
 
-import { fail } from "./core";
+import { fail, INDEXING_MESSAGE } from "./core";
 import { parseMatchAfterKeyword } from "./match";
 import { adjacent, isPunct, keyOf } from "./body-cursor";
 import { afterKeyword, execStep, isKeywordForm, type BlockCtx, type BlockResult } from "./block-ctx";
@@ -120,6 +120,12 @@ export function tryParseIf(c: BlockCtx): BlockResult | null {
  */
 function diagnoseIf(c: BlockCtx): never {
   const toks = c.tokens;
+  // Indexing a record / array field (`if r.list[0] == …`) is not a grammar form.
+  let j = 2;
+  while (isPunct(toks[j], ".") && toks[j + 1]?.kind === "ident") j += 2;
+  if (toks[1]?.kind === "ident" && isPunct(toks[j], "[")) {
+    fail(c.filePath, INDEXING_MESSAGE, c.innerNo, toks[j]!.col);
+  }
   // Index of the token after the subject (`name` or `name.field`).
   let i = 2;
   if (isPunct(toks[2], ".") && toks[3]?.kind === "ident") i = 4;
@@ -174,7 +180,7 @@ export function tryParseFor(c: BlockCtx): BlockResult | null {
   }
   // Indexing stays out of the language: `for x in r.list[0]` is a parse error.
   if (isPunct(toks[i], "[")) {
-    fail(c.filePath, "indexing is not supported; iterate with for", c.innerNo, toks[i]!.col);
+    fail(c.filePath, INDEXING_MESSAGE, c.innerNo, toks[i]!.col);
   }
   if (!isPunct(toks[i], "{") || toks[i + 1] !== undefined) {
     fail(c.filePath, FOR_SYNTAX, c.innerNo, forLoc.col);

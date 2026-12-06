@@ -24,6 +24,9 @@ export {
   isReservedBuiltinName,
   encodeQuoted,
   literalText,
+  INDEXING_MESSAGE,
+  indexedBareRefBracket,
+  findInterpolationIndexing,
 } from "./parse/core";
 export { createTrivia } from "./parse/trivia";
 export type { NodeTrivia, Trivia } from "./parse/trivia";

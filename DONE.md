@@ -1585,7 +1585,7 @@ Publish user-facing documentation for typed records once the feature tasks have 
 
 1. New explanation page `docs/spec-typed-records.md` (front matter like `docs/spec-async-handles.md`: `title`, `permalink: /spec-typed-records`, `diataxis: explanation`, `redirect_from`). Content: the two-zone model (static inside, checked where text enters: prompts, scripts, entry arguments), why `returns` lives on declarations and there is no conversion operator, canonical JSON when values leave the program, what is deliberately missing (`as` / text-to-record conversion, mutation, `async` literal fields) and why. Summary-first and within the size rules in `integration/docs-structure.test.ts`. Link reference sections instead of restating rules (ADR `design/0003-docs-one-fact-one-owner.md`).
 2. Add it to the Explanation section of the nav in `docs/_layouts/docs.html` (exactly once; `integration/docs-nav-structure-task7.test.ts`).
-3. `docs/jaiph-skill.md`: a short section with one end-to-end example and the rules an agent writing Jaiph needs (`type`, `prompt/script … returns T`, record literals, `const r: T`, `def …: T`, typed params). Run `npm run build` so `src/runtime/kernel/embedded-assets.ts` is regenerated, and commit the regenerated file.
+3. `docs/jaiph-skill.md`: a short section with one end-to-end example and the rules an agent writing Jaiph needs (`type`, `prompt/script … returns T`, record literals, `const r: T`, `def …: T`, typed params). Run `npm run build` so `src/runtime/embedded-assets.ts` is regenerated, and commit the regenerated file.
 4. `docs/why-jaiph.md` "Strict structure around AI steps" mentions named types and typed script results in one or two sentences.
 5. Every code sample compiles (`integration/docs-sample-compile.test.ts`).
 6. Set the design doc's **Status** to `shipped` and list anything that changed during implementation.
@@ -1593,5 +1593,30 @@ Publish user-facing documentation for typed records once the feature tasks have 
 ### Acceptance
 
 - `integration/docs-*.test.ts`, `npm test`, and `npm run lint` pass.
-- `src/runtime/kernel/embedded-assets.ts` matches `docs/jaiph-skill.md` after `npm run build` (no diff).
+- `src/runtime/embedded-assets.ts` matches `docs/jaiph-skill.md` after `npm run build` (no diff).
 - CHANGELOG entry under Unreleased.
+
+## Typed records follow-up: reject indexing inside string interpolation
+
+Completed: 2026-12-06
+
+`${r.list[0]}` inside a string compiles and prints the literal text `${r.list[0]}` at runtime. That is a silent wrong output. The design (`design/2026-12-05-typed-records.md`, "The record value type", row Indexing and length) says indexing is `E_PARSE` with `indexing is not supported; iterate with for`.
+
+### Current behavior
+
+- `log "idx=${r.list[0]}"` where `r.list` is `[string]`: no diagnostic; the run logs `idx=${r.list[0]}`.
+- `const v = r.list[0]`: `E_PARSE invalid const value; expected a string, number, call, prompt, match, or script` (generic message).
+- `for x in r.list[0]` already gives the indexing message (task "for over arrays").
+
+### Required behavior
+
+1. In every orchestration string (`log`, `const` strings, call arguments, prompt bodies, `send` payloads, `return` strings, match arm strings), `${ident[…]}` and `${ident.field[…]}` are `E_PARSE` with `indexing is not supported; iterate with for`, reported at the `${` column.
+2. A bare `r.list[0]` in a `const` value, `return`, call argument, or `if` / `match` subject gets the same message instead of the generic one.
+3. Script bodies are untouched: `${arr[0]}` in a bash script body is bash syntax and must keep working.
+
+### Acceptance
+
+- Parser tests for each position in items 1 and 2 with line and column, and a test that a bash script body with `${arr[0]}` still compiles and runs.
+- Add the cases to `test-fixtures/compiler-txtar/parse-errors.txt` and refresh the snapshot (`UPDATE_SNAPSHOTS=1`).
+- `docs/grammar.md` validation catalog lists the case. CHANGELOG entry under Unreleased.
+- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.

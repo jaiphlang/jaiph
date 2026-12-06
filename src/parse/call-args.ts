@@ -1,5 +1,5 @@
 import type { Arg } from "../types";
-import { fail, isBareDottedIdentifier, isBareIdentifier, isRef } from "./core";
+import { fail, findInterpolationIndexing, indexedBareRefBracket, INDEXING_MESSAGE, isBareDottedIdentifier, isBareIdentifier, isRef } from "./core";
 import { lex, type Token } from "./lexer";
 import type { BodyCursor } from "./body-cursor";
 import { blockBody, dedentTripleQuotedBody, tripleQuoteBodyToRaw } from "./triple-quote";
@@ -36,6 +36,11 @@ function argFromTokens(filePath: string, source: string, toks: Token[], out: Arg
   }
   const last = toks[toks.length - 1]!;
   const text = source.slice(toks[0]!.offset, last.offset + last.text.length);
+  // Indexing is not a grammar form: bare `foo(r.list[0])` or a quoted argument
+  // that embeds `${r.list[0]}`. Report at the `[` / `${`.
+  const idx = indexedBareRefBracket(text);
+  const interpIdx = idx >= 0 ? idx : findInterpolationIndexing(text);
+  if (interpIdx >= 0) fail(filePath, INDEXING_MESSAGE, toks[0]!.line, toks[0]!.col + interpIdx);
   if (isBareIdentifier(text) || isBareDottedIdentifier(text)) {
     out.push({ kind: "var", name: text });
     return;

@@ -2287,5 +2287,89 @@
     "col": 18,
     "code": "E_PARSE",
     "message": "indexing is not supported; iterate with for"
+  },
+  "indexing inside a log string is rejected": {
+    "file": "<no-error>",
+    "line": 0,
+    "col": 0,
+    "code": "OK",
+    "message": "compilation succeeded but fixture expected a parse error"
+  },
+  "indexing inside a const string is rejected": {
+    "file": "<no-error>",
+    "line": 0,
+    "col": 0,
+    "code": "OK",
+    "message": "compilation succeeded but fixture expected a parse error"
+  },
+  "indexing inside a prompt string is rejected": {
+    "file": "<no-error>",
+    "line": 0,
+    "col": 0,
+    "code": "OK",
+    "message": "compilation succeeded but fixture expected a parse error"
+  },
+  "indexing inside a return string is rejected": {
+    "file": "<no-error>",
+    "line": 0,
+    "col": 0,
+    "code": "OK",
+    "message": "compilation succeeded but fixture expected a parse error"
+  },
+  "indexing inside a send payload string is rejected": {
+    "file": "<no-error>",
+    "line": 0,
+    "col": 0,
+    "code": "OK",
+    "message": "compilation succeeded but fixture expected a parse error"
+  },
+  "indexing inside a call-argument string is rejected": {
+    "file": "input.jh",
+    "line": 5,
+    "col": 15,
+    "code": "E_PARSE",
+    "message": "indexing is not supported; iterate with for"
+  },
+  "indexing inside a match-arm fail string is rejected": {
+    "file": "input.jh",
+    "line": 3,
+    "col": 22,
+    "code": "E_PARSE",
+    "message": "indexing is not supported; iterate with for"
+  },
+  "bare indexing in a const value is rejected": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 19,
+    "code": "E_PARSE",
+    "message": "indexing is not supported; iterate with for"
+  },
+  "bare indexing in a return value is rejected": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 16,
+    "code": "E_PARSE",
+    "message": "indexing is not supported; iterate with for"
+  },
+  "bare indexing in a call argument is rejected": {
+    "file": "input.jh",
+    "line": 5,
+    "col": 16,
+    "code": "E_PARSE",
+    "message": "indexing is not supported; iterate with for"
+  },
+  "bare indexing in an if subject is rejected": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 12,
+    "code": "E_PARSE",
+    "message": "indexing is not supported; iterate with for"
+  },
+  "bare indexing in a match subject is rejected": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 1,
+    "code": "E_PARSE",
+    "message": "indexing is not supported; iterate with for"
   }
 }

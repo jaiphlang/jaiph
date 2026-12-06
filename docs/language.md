@@ -632,7 +632,7 @@ elements of an array, chosen by the source's static type.
 | Empty array | Runs zero iterations. |
 | String source | A bare string variable (`const`, capture, parameter) iterates its lines. Splits on `\n` (normalises `\r\n`); a trailing newline does not yield an empty final line; interior empty lines are yielded. Unknown name is `E_VALIDATE`. |
 | Not iterable | `for` over a whole record is `E_VALIDATE` (`"r" is a record; iterate one of its array fields`); `for` over an optional array field is `E_VALIDATE` (`"opt" is optional; make it required to iterate it`). |
-| Indexing | Not supported: `r.list[0]` is `E_PARSE` (`indexing is not supported; iterate with for`). `${r.list}` reads as canonical JSON. |
+| Indexing | Not supported in any position. `r.list[0]` is `E_PARSE` (`indexing is not supported; iterate with for`), whether it is bare (a `const` value, `return`, call argument, or `if` / `match` subject) or inside a string (`"${r.list[0]}"`, including `log`, `fail`, `prompt`, `send`, and `return` strings). `${r.list}` reads the whole array as canonical JSON. |
 | Async handles | A typed `Handle<[T]>` source is resolved first, then iterated. A bare untyped (string) handle keeps the opaque-token caveat — see [Async handles](spec-async-handles.md#passthrough-versus-reads-that-force-resolution). |
 | Iterator name | Block-scoped to the loop body. After the loop it is out of scope, so naming it is `E_VALIDATE`. An iterator name that collides with an existing binding is `E_VALIDATE` (`for loop iterator "<x>" conflicts with an existing binding`). |
 | Allowed in | Defs. |

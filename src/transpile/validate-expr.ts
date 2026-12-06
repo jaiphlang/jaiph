@@ -8,6 +8,8 @@ import { validatePromptReturnsSchema } from "./validate-prompt-schema";
 import { validateReturnsRef } from "./validate-types";
 import { validateManagedWorkflowShell } from "./validate-substitution";
 import {
+  findInterpolationIndexing,
+  INDEXING_MESSAGE,
   stripDoubleQuotes,
   validateJaiphStringContent,
   validatePromptString,
@@ -186,6 +188,12 @@ function validateLiteralExpr(
     );
   }
   const inner = stripDoubleQuotes(expr.raw);
+  // `const v = "…${r.list[0]}…"` — indexing is not a grammar form. (log, fail,
+  // prompt, send, return reject it in `validateJaiphStringContent`.)
+  if (findInterpolationIndexing(inner) >= 0) {
+    ctx.diag.error(ctx.ast.filePath, stepLoc.line, stepLoc.col, "E_PARSE", INDEXING_MESSAGE);
+    return;
+  }
   validateInlineStringCaptures(inner, stepLoc, ctx);
   if (ctx.scope.withPromptSchemas) {
     // `const f = r.meta` desugars to a whole-string interpolation of a dotted

@@ -1,5 +1,5 @@
 import type { MatchArmDef, MatchExprDef, MatchPatternDef } from "../types";
-import { fail } from "./core";
+import { fail, indexedBareRefBracket, INDEXING_MESSAGE } from "./core";
 import { isPunct, type BodyCursor } from "./body-cursor";
 import { compactClose, parseCompactMatchArms, parseMatchArms } from "./match-arms";
 
@@ -16,6 +16,10 @@ const DOT_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/;
 function validateMatchSubject(filePath: string, subject: string, lineNo: number): void {
   if (subject.startsWith("${") || subject.startsWith("$")) {
     fail(filePath, `match subject should be a bare identifier: match varName { ... }`, lineNo);
+  }
+  // Indexing a record / array field (`match r.list[0] { … }`) is not a grammar form.
+  if (indexedBareRefBracket(subject) >= 0) {
+    fail(filePath, INDEXING_MESSAGE, lineNo);
   }
   if (!IDENT_RE.test(subject) && !DOT_IDENT_RE.test(subject)) {
     fail(filePath, `match subject must be a valid identifier, got: ${subject}`, lineNo);
