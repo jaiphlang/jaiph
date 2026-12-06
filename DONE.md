@@ -1985,3 +1985,37 @@ Check `examples/*.jh` (for example, `examples/say_hello.test.jh` calls `hello.ma
 - `def f(x: T?)` already parses: `DefHeader.paramOptional` lists optional names, the MCP/serve schemas leave them out of `required`, and `bindEntryArgs` skips them. But `bindEntryArgs` treats an empty positional arg as absent (`args[i] === "" && optional.has(name)`), which breaks rule 5: an explicit `""` must be a present empty string for `string?`. Carry absence separately from `""` (for example, fewer positional args, or an explicit absent marker from the MCP/serve layer). Test `jaiph run f.jh ""`, MCP `"note": ""`, and serve `{"note": ""}` against a `note: string?` parameter, and check that each one is present and empty.
 - A missing required MCP argument still gives the protocol error `missing or non-string argument(s) for tool "t": item`. "non-string" is stale now that typed arguments take JSON values. Use the rule-5 missing-argument message.
 - Bug: the validator types a scalar-typed parameter as `string`. With `def f(n: number)`, all three of these fail with `expected number, got string`: `const m: number = n`, `const r: Out = { count: n }` where `type Out = { count: number }`, and `return { count: n }` from `def f(n: number): Out`. Record-typed parameters are fine. Give typed parameters their declared static type, including `T?` (which then needs `??`), and add validator tests for `number`, `boolean`, an enum, and an array parameter.
+
+## Typed records: end-to-end tour program, docs consistency pass, CHANGELOG summary
+
+Completed: 2026-12-06
+
+Runs last in the typed-records series. Earlier tasks changed the language several times: the `T?` suffix, `??`, optional parameters, `for` over arrays only, JSON hardening, and MCP schemas. Each task updated docs locally. This task makes the whole consistent and proves the features work together.
+
+### Required
+
+1. **A tour program:** `e2e/typed_records_tour.jh` plus an e2e test script that runs it and asserts the exact output. The program must use, in one flow:
+   - a named `type` used by a typed `script … returns T`
+   - a mocked or scripted prompt `returns T`
+   - a record literal with a call field
+   - `for` over an array field and over `r.tags ?? []`
+   - an optional chain with `??`
+   - a def with an optional parameter, called with and without it
+   - a `: T?` def
+   - a typed channel `send`
+   - canonical JSON output of a record with absent fields
+
+   Use scripts, not live agents, so it is deterministic in CI. Also add `e2e/typed_records_tour.test.jh` with mocked prompts.
+2. **A docs consistency pass:** `docs/language.md`, `docs/grammar.md`, `docs/spec-typed-records.md`, `docs/jaiph-skill.md`, `docs/mcp.md`, `docs/serve.md`, `docs/why-jaiph.md`, and `design/2026-12-05-typed-records.md`.
+   - Every code sample compiles. Extract each `jaiph` fenced block and run `jaiph compile` on it, skipping blocks marked as intentionally invalid.
+   - No old syntax remains: `name?:`, `as`, `for` over a string, bare optional reads, or an unescaped literal `${`.
+   - The grammar EBNF matches the parser.
+   - The validation catalog lists every new error message, word for word.
+   - The design doc's Follow-ups list is reduced to what is truly open: async record literal fields, and array indexing and length.
+   - Keep the skill under its 120 body-line cap, then run `npm run build`.
+3. **CHANGELOG:** in Unreleased, merge the typed-records entries into one coherent group. Write the Summary as 3–5 short bullets on what users gain, in the style of the 0.16.3 entry, and mark the breaking changes clearly with a short migration list (`name?: T` → `name: T?`, `for` over lines → `returns { items: [string] }`, bare optional reads → `??`, a literal `${` → `\${`).
+
+### Acceptance
+
+- The new e2e script passes on macOS and Linux CI. `jaiph test e2e/typed_records_tour.test.jh` passes.
+- `npm test` (including the docs tests), `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

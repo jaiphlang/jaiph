@@ -50,7 +50,8 @@ def review(diff): Review {
 }
 
 def skipped(path): Review {
-  return { status: "unsure", changes: [{ path: path, note: "not reviewed" }] }   # literal, compile time
+  # literal, checked at compile time
+  return { status: "unsure", changes: [{ path: path, note: "not reviewed" }] }
 }
 
 def apply(r: Review) {
@@ -121,7 +122,7 @@ The check is implemented once in the compiler and used by every typed position. 
 | Def parameter | `def name(r: T, other) { … }` | compile time at call sites. At runtime only for the entry def |
 | Channel payload | `channel name: T -> route, …` | compile time at `send` |
 
-`T` is any `type_expr`, so `def tags(): [string]` and `returns { ok: boolean }` are legal. Named types are the recommended style.
+`T` is any `type_expr`, so `def tags(): [string]` and `returns "{ ok: boolean }"` are legal (a `returns` schema is a quoted string or a named type, not an unquoted inline type). Named types are the recommended style.
 
 ### Record literals
 
@@ -134,7 +135,7 @@ const t: Review = { status: verdict.status, changes: [] }
 
 const responses = {
   agent1: call_prompt(),
-  agent2: prompt "hello" returns { hello: string },
+  agent2: prompt "hello" returns "{ hello: string }",
   report: ci_report(),
 }
 ```
@@ -263,22 +264,20 @@ Each step is a standalone queue task with its own acceptance criteria. Every ste
 
 ## Follow-ups (not queued)
 
-- Indexing (`r.list[0]`) and length.
+Everything else from the plan shipped. What is truly still open:
+
 - `async` fields in a record literal (`{ a: async f(), b: async g() }`) to fan out concurrently, joined when the literal is built.
-- `catch` on a record literal step.
-- **Implemented.** MCP `inputSchema` / `outputSchema` and `serve` request validation generated from typed entry-def parameters and returns, plus structured MCP output (`structuredContent`) and a `result_json` field on the serve run object for record-returning defs. One shared helper (`src/type-json-schema.ts`) maps the type grammar to JSON Schema (named types inlined, no `$ref`). See [MCP server](../docs/mcp.md) and [Serve defs over HTTP](../docs/serve.md).
-- Optional record fields as typed bindings (needs a narrowing rule).
-- An integer type, if real programs need one.
+- Array indexing (`r.list[0]`) and length.
 
 ## Implementation notes
 
-Review on 2026-12-06 against an end-to-end program and the error cases above. Everything in this document works as written, with these differences, each queued as a follow-up task:
+Review on 2026-12-06 against an end-to-end program and the error cases above found that everything in this document works as written. The review also caught these diagnostics that pointed the wrong way, and all of them have since been fixed, so the current behaviour matches this document:
 
-- `${r.list[0]}` inside a string compiles and prints the text `${r.list[0]}` unchanged, instead of failing with `E_PARSE` (`indexing is not supported; iterate with for`). The bare form `const v = r.list[0]` is rejected, but with the generic "invalid const value" message.
-- When a typed script's output does not match its type, the `catch` / `recover` binding holds only the script's raw output. The message that says what was wrong reaches the console but not the binding.
-- `async` inside a record literal field fails with a misleading parse error (`expected ':' after field …`) instead of saying `async` is not allowed there.
-- A bad typed entry argument prints the right message, then also "Run failed (exit 1) with no error output", which contradicts it.
-- The unknown-field message still says "not defined in the returns schema" for script captures and literals, not only for prompts.
+- `${r.list[0]}` inside a string used to compile and print the text `${r.list[0]}` unchanged instead of failing with `E_PARSE` (`indexing is not supported; iterate with for`). The bare form `const v = r.list[0]` was rejected, but with the generic "invalid const value" message.
+- When a typed script's output did not match its type, the `catch` / `recover` binding held only the script's raw output. The message that said what was wrong reached the console but not the binding.
+- `async` inside a record literal field failed with a misleading parse error (`expected ':' after field …`) instead of saying `async` is not allowed there.
+- A bad typed entry argument printed the right message, then also "Run failed (exit 1) with no error output", which contradicted it.
+- The unknown-field message still said "not defined in the returns schema" for script captures and literals, not only for prompts.
 
 Two rules that the examples first got wrong, both existing language rules rather than changes: a named prompt is called with `prompt name(args)`, and a call cannot be nested inside another call's arguments, so `apply(review(diff))` is written as two steps. `catch` attaches to a call statement, not to a `const` capture.
 
@@ -289,7 +288,7 @@ Line iteration over strings is removed (breaking). `for x in <string>` was the l
 
 ### 2026-12-06 — optional is a type suffix `T?` {#note-2026-12-06-optional-is-a-type-suffix}
 
-**Breaking.** An optional record field is now spelled `name: T?` — a `?` suffix on the whole field type — instead of `name?: T`. There is one spelling in one place (the type), and it applies everywhere a record field appears: `type` declarations, inline types (`returns { … }`, typed params, typed channels, `const r: T`), and quoted `returns "{ … }"` strings. The suffix binds to the entire type, so `"pass" | "fail"?` is an optional enum and no parentheses are needed or accepted.
+**Breaking.** An optional record field is now spelled `name: T?` — a `?` suffix on the whole field type — instead of `name?: T`. There is one spelling in one place (the type), and it applies everywhere a record field appears: `type` declarations, inline types (typed params, typed channels, `const r: T`, def return / parameter types), and quoted `returns "{ … }"` strings. The suffix binds to the entire type, so `"pass" | "fail"?` is an optional enum and no parentheses are needed or accepted.
 
 The grammar lives in one place, `src/prompt-schema.ts`, so the compiler and runtime share it. The AST is unchanged: `TypeField.optional` still carries optionality, now set from the suffix, and runtime behaviour (absent or `null` means absent, canonical JSON omits absent fields, `describeSchema` still says `(optional)`) is identical. The formatter emits `name: T?`; the old spelling no longer parses. Errors, with line and column:
 
@@ -328,10 +327,17 @@ export def main() {
   const name = r.user.name           # const carries string?
   log "hello ${name ?? "Josh"}"
   const n = pick_name(r)             # string?
-  if r.verdict ?? "pass" == "fail" { … }
-  for t in r.tags ?? [] { … }
-  const m = r.meta ?? { owner: "nobody" }   # m: { owner: string }
-  const copy = { title: r.title, user: r.user }   # optional field of a literal: passed as is
+  if r.verdict ?? "pass" == "fail" {
+    log "failed"
+  }
+  for t in r.tags ?? [] {
+    log "tag ${t}"
+  }
+  # m has the definite type { owner: string }
+  const m = r.meta ?? { owner: "nobody" }
+  # an optional field of a literal is passed as is (absent omits the key)
+  const copy = { title: r.title, user: r.user }
+  log "${copy}"
   log "${r}"                         # whole record: absent fields omitted, no ?? needed
 }
 ```

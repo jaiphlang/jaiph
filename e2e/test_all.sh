@@ -116,6 +116,7 @@ TEST_SCRIPTS=(
   "e2e/tests/160_script_returns.sh"
   "e2e/tests/161_record_literals.sh"
   "e2e/tests/162_typed_def_return.sh"
+  "e2e/tests/165_typed_records_tour.sh"
   "e2e/tests/210_standalone_binary.sh"
 )
 

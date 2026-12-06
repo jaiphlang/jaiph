@@ -740,7 +740,7 @@ No string-RHS site accepts two of these but rejects the third.
 | `${ref(args)}` | Inline capture — executes and inlines stdout / return value. | All orchestration strings. |
 | `\$` | Escape — writes a literal `$`, consumed at runtime. `"\${HOME}"` is the text `${HOME}`, `"cost \$5"` is `cost $5`, `"\$(date)"` is `$(date)`. | All orchestration strings. |
 | any other `${…}` | `E_PARSE` — `invalid interpolation "${…}"; write \${ for a literal ${`, reported at the `${` column. Covers whitespace inside the braces (`${ x }`), an operator or shell expansion (`${var:-x}`, `${var%%x}`, `${#var}`), an empty `${}`, a trailing dot (`${r.}`), a missing `}`, and a space before `[`. | — |
-| `${r.list[0]}` (indexing) | `E_PARSE` — `indexing is not supported; iterate with for` (see [`for`](#for-iterate-lines-of-a-string)). | — |
+| `${r.list[0]}` (indexing) | `E_PARSE` — `indexing is not supported; iterate with for` (see [`for`](#for-iterate-the-elements-of-an-array)). | — |
 | `$ident`, `$1`, `$2`, … (no braces) | `E_PARSE` — `cannot use bare interpolation; use ${ident} instead of $ident, or \$ for a literal $`. Positional `$1`, `$2`, … are valid only in `script` bodies. | — |
 | `$(…)` | `E_PARSE` command substitution — use a `script`, or `\$` for a literal `$`. | — |
 

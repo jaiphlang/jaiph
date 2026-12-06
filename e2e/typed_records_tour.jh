@@ -1,0 +1,90 @@
+#!/usr/bin/env jaiph
+# End-to-end tour of the typed-records series. The deterministic `jaiph run`
+# path (main) uses scripts only, so it needs no backend in CI; the prompt
+# `returns T` path (reviewed) is exercised by typed_records_tour.test.jh with a
+# mocked prompt. In one flow it uses: a named type behind a typed script, a
+# record literal with a call field, `for` over an array field and over
+# `r.tags ?? []`, an optional chain with `??`, a `: T?` def, a def with an
+# optional parameter called with and without it, a typed channel send, and
+# canonical JSON of a record with absent fields.
+
+type Change = { path: string }
+type Meta = { owner: string, note: string? }
+type Report = {
+  status: "pass" | "fail",
+  changes: [Change],
+  tags: [string]?,
+  meta: Meta?,
+}
+
+# (1) a named type (Report) used by a typed `script … returns T`. The stdout
+# carries an unknown key and whitespace; the strict rule drops the key and
+# produces canonical form.
+script load = '''
+printf '%s' '{ "status": "pass", "changes": [{ "path": "a.ts" }, { "path": "b.ts" }], "tags": ["x", "y"], "extra": true, "meta": { "owner": "ci" } }'
+'''
+returns Report
+
+# (2) a prompt `returns T`, mocked in typed_records_tour.test.jh.
+prompt assess(topic) = "Assess ${topic}" returns Report
+
+# A script field for the record literal below.
+script label = 'printf "%s" "built"'
+
+# (8) a typed channel whose route target binds the payload as a record.
+channel reports: Report -> collector
+
+script collect = 'printf "%s" "$1" > collected.txt'
+
+def collector(r: Report, chan, sender) {
+  collect(r.status)
+}
+
+# (6) a def with an optional parameter, called with and without it below. The
+# optional parameter turns definite at its use site with `??`.
+def greet(name: string?) {
+  return "hi ${name ?? "world"}"
+}
+
+# (7) a `: T?` def. `r.meta.owner` is an optional chain (meta is optional), so
+# the path is `string?`; returning it is allowed because the return type is `T?`.
+def owner_of(r: Report): string? {
+  return r.meta.owner
+}
+
+export def main() {
+  const r = load()
+
+  for c in r.changes {          # (4) for over an array field
+    log "change ${c.path}"
+  }
+  for t in r.tags ?? [] {       # (4) for over `r.tags ?? []`
+    log "tag ${t}"
+  }
+
+  # (3) record literal with a call field
+  const bundle = { title: "report", label: label() }
+  log "${bundle.label}"
+
+  const who = owner_of(r)       # (7) carries string?
+  log "owner ${who ?? "nobody"}"
+
+  const note = r.meta.note ?? "none"   # (5) optional chain with ??
+  log "note ${note}"
+
+  const g1 = greet("Ada")      # (6) with the optional argument
+  log "${g1}"
+  const g2 = greet()           # (6) without it
+  log "${g2}"
+
+  # (8) typed channel send (a record-literal payload built from r's fields)
+  send { status: r.status, changes: r.changes } -> reports
+
+  log "${r}"                   # (9) canonical JSON; absent note is omitted
+}
+
+# Exercised by the test file with a mocked prompt.
+export def reviewed(topic) {
+  const r = prompt assess(topic)
+  return "${r.status}"
+}

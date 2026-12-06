@@ -1,0 +1,8 @@
+#!/usr/bin/env jaiph
+import "typed_records_tour.jh" as tour
+
+test "a mocked prompt returns T is validated against the named type and its field reads back" {
+  mock prompt "{\"status\":\"pass\",\"changes\":[{\"path\":\"a.ts\"}],\"meta\":{\"owner\":\"ci\"}}"
+  const got = tour.reviewed("the diff")
+  expect_equal got "pass"
+}
