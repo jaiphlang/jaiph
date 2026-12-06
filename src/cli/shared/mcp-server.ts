@@ -296,12 +296,12 @@ export class McpServer {
         this.writeResult(id, { content: [{ type: "text", text: validated.message }], isError: true });
         return;
       }
-      const list = validated.names.join(", ");
+      const list = validated.names.map((n) => `"${n}"`).join(", ");
       this.writeError(
         id,
         JSONRPC_INVALID_PARAMS,
         validated.kind === "missing"
-          ? `missing or non-string argument(s) for tool "${spec.name}": ${list}`
+          ? `missing argument ${list} for tool "${spec.name}"`
           : `unknown argument(s) for tool "${spec.name}": ${list}`,
       );
       return;

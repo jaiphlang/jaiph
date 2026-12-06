@@ -470,13 +470,14 @@ export function validateDef(
     }
   };
 
-  // Typed parameters are record bindings inside the def (`def apply(r: Review)`
-  // makes `r.status` checkable). Expand each annotation against this module; an
-  // unresolvable type ref is reported once at the def line, and a record / array
-  // type seeds the scope's record-type map so field access is checked. An optional
-  // parameter (`def greet(name: string?)`) is a `T?` source instead: its definite
-  // type seeds `optionalTypes` (any kind), so a bare use in the body needs `??` and
-  // the optional-value helpers treat it exactly like an optional capture (rule 3).
+  // Every typed parameter gets its declared static type inside the def. Expand each
+  // annotation against this module; an unresolvable type ref is reported once at the
+  // def line. A non-optional parameter seeds the scope's definite-type map so a bare
+  // use carries its type: `def apply(r: Review)` makes `r.status` checkable, and
+  // `def f(n: number)` makes `n` a number (so `const m: number = n` is assignable).
+  // An optional parameter (`def greet(name: string?)`) is a `T?` source instead: its
+  // definite type seeds `optionalTypes` (any kind), so a bare use in the body needs
+  // `??` and the optional-value helpers treat it exactly like an optional capture.
   const optionalParams = new Set(def.paramOptional ?? []);
   const paramRecordTypes = new Map<string, TypeExpr>();
   const paramOptionalTypes = new Map<string, TypeExpr>();
@@ -490,7 +491,7 @@ export function validateDef(
     }
     if (optionalParams.has(p)) {
       paramOptionalTypes.set(p, expanded.type);
-    } else if (expanded.type.kind === "record" || expanded.type.kind === "array") {
+    } else {
       paramRecordTypes.set(p, expanded.type);
     }
   }
