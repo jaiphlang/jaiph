@@ -21,7 +21,7 @@ script print_capture = 'echo "out=x=$1"'
 
 export def main() {
   const x = give()
-  print_capture("$x")
+  print_capture("${x}")
 }
 EOF
 

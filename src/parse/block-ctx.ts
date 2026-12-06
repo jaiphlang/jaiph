@@ -11,6 +11,7 @@ import type { BodyCursor } from "./body-cursor";
 import type { InlineScriptParsed } from "./inline-script";
 import { fail, isReservedBuiltinName } from "./core";
 import { consumeTripleQuotedArg, dedentTripleQuotedBody, tripleQuoteBodyToRaw } from "./triple-quote";
+import { validateInterpolation } from "./interpolation-check";
 
 export type BlockParseOpts = {
   /** When true, push `blank_line` trivia steps so the formatter can preserve spacing. */
@@ -159,8 +160,9 @@ export function makeTripleQuotedLiteral(trivia: Trivia, body: string): Expr {
 }
 
 /** A step argument `arg` on the statement's line that opens a `"""` block, as a literal. */
-export function tripleQuotedArg(c: BlockCtx, arg: string): { expr: Expr; next: number } {
-  const { body, next } = consumeTripleQuotedArg(c.cursor, c.at, arg);
+export function tripleQuotedArg(c: BlockCtx, arg: string, context: string): { expr: Expr; next: number } {
+  const { body, next, rawBody, bodyLine } = consumeTripleQuotedArg(c.cursor, c.at, arg);
+  validateInterpolation(rawBody, c.filePath, bodyLine, 1, context);
   return { expr: makeTripleQuotedLiteral(c.trivia, body), next };
 }
 
@@ -172,3 +174,7 @@ export function localDeclStep(filePath: string, decl: LocalDecl, loc: { line: nu
   }
   return { type: "local_decl", decl, loc };
 }
+
+// Re-exported so the statement handlers that already import this module reach
+// the interpolation check without a separate import source.
+export { validateInterpolation } from "./interpolation-check";

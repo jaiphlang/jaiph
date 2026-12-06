@@ -14,6 +14,7 @@ import {
   makeInlineScriptExpr,
   rejectTrailingAfterString,
   tripleQuotedArg,
+  validateInterpolation,
   firstCol,
   type BlockCtx,
   type BlockResult,
@@ -57,6 +58,7 @@ function parseReturnString(c: BlockCtx, returnValue: string, retLoc: { line: num
   }
   if (valueTok.kind === "string") {
     rejectTrailingAfterString(c, "return", valueTok, retLoc.col);
+    validateInterpolation(valueTok.text.slice(1, -1), c.filePath, valueTok.line, valueTok.col + 1, "return");
   }
   const isBareDotted = isBareDottedIdentifierReturn(returnValue);
   const isBare = !isBareDotted && isBareIdentifierReturn(returnValue);
@@ -94,7 +96,7 @@ export function tryParseReturn(c: BlockCtx): BlockResult | null {
   }
   const valueForm = { ...c, tokens: c.tokens.slice(1) };
   if (value.text.startsWith('"""')) {
-    const { expr, next } = tripleQuotedArg(c, returnValue);
+    const { expr, next } = tripleQuotedArg(c, returnValue, "return");
     return { step: { type: "return", value: expr, loc: retLoc }, next };
   }
   if (isKeywordForm(valueForm, "match")) {

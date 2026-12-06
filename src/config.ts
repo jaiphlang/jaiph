@@ -41,9 +41,16 @@ export function interpolate(
 ): string {
   const lookup = (key: string): string => vars.get(key) ?? env?.[key] ?? "";
   const q = quoteValue ?? ((s: string) => s);
+  assertNoUnresolvedInterpolation(input);
+  // One pass resolves `${name}` / `${name.field}` and decodes the `\$` escape to
+  // a literal `$`. The `\$` alternative comes first and the `${…}` alternative
+  // has a `(?<!\\)` guard, so an escaped `\${x}` is never treated as a reference;
+  // a resolved value is returned by the callback and never re-scanned, so a value
+  // that happens to contain `${…}` or `\$` is passed through unchanged.
   return input.replace(
-    /\$\{([a-zA-Z_][a-zA-Z0-9_]*)((?:\.[a-zA-Z_][a-zA-Z0-9_]*)*)\}/g,
-    (_m, base, rest: string) => {
+    /\\\$|(?<!\\)\$\{([a-zA-Z_][a-zA-Z0-9_]*)((?:\.[a-zA-Z_][a-zA-Z0-9_]*)*)\}/g,
+    (m, base: string, rest: string) => {
+      if (m === "\\$") return "$";
       const segments = rest ? rest.split(".").slice(1) : [];
       if (moduleField && base === "module") return q(moduleField(segments[0]));
       if (recordPath) {
@@ -65,6 +72,29 @@ export function interpolate(
       }
     },
   );
+}
+
+/** `${name}` / `${name.field…}` — the only resolvable template reference form. */
+const RESOLVABLE_REF_RE = /^\$\{[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*\}/;
+
+/**
+ * Defensive guard: every unescaped `${` in a template must be a resolvable
+ * reference. The compiler rejects every invalid interpolation, and `\$` escapes
+ * a literal `$`, so a surviving `${…}` here would otherwise be printed verbatim
+ * (silent wrong output). Treat it as an error instead. Only the template is
+ * scanned, never a resolved value, so data that contains `${…}` is unaffected.
+ */
+function assertNoUnresolvedInterpolation(input: string): void {
+  if (!input.includes("${")) return;
+  for (let i = 0; i + 1 < input.length; i += 1) {
+    if (input[i] !== "$" || input[i + 1] !== "{") continue;
+    if (i > 0 && input[i - 1] === "\\") continue; // escaped `\${` is a literal.
+    if (!RESOLVABLE_REF_RE.test(input.slice(i))) {
+      throw new Error(
+        `jaiph: unresolved interpolation "${input.slice(i).split("\n")[0]}" (write \\$ for a literal $)`,
+      );
+    }
+  }
 }
 
 /**

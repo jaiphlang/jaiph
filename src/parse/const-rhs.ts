@@ -2,7 +2,7 @@ import type { Expr, DefRef } from "../types";
 import { createTrivia, type Trivia } from "./trivia";
 import { fail, indexedBareRefBracket, INDEXING_MESSAGE, rejectTrailingContent } from "./core";
 import { parseCallRefMultiline, parseCallRef } from "./call-args";
-import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw } from "./triple-quote";
+import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw, validateInterpolation } from "./triple-quote";
 import { parseAnonymousInlineScript, startsScript } from "./inline-script";
 import type { BodyCursor } from "./body-cursor";
 import { parsePromptStep } from "./prompt";
@@ -133,25 +133,16 @@ export function parseConstRhs(
   }
   // const name = """..."""
   if (head.startsWith('"""')) {
-    const { body, next, closeLine, afterClose } = readTripleQuoteBlock(cursor, at, head);
+    const { body, next, closeLine, afterClose, rawBody, bodyLine } = readTripleQuoteBlock(cursor, at, head);
     if (afterClose) fail(filePath, 'unexpected content after closing """', closeLine);
+    validateInterpolation(rawBody, filePath, bodyLine, 1, "const");
     const value: Expr = { kind: "literal", raw: tripleQuoteBodyToRaw(dedentTripleQuotedBody(body)) };
     trivia.setNode(value, { tripleQuoted: true, rawBody: body });
     return { value, next };
   }
-  // const x = ref(args) — managed call
-  const call = head.includes("(") ? parseCallRefMultiline(cursor, at, head) : null;
-  if (call) {
-    rejectTrailingContent(filePath, lineNo, "const", call.rest);
-    const callee: DefRef = { value: call.ref, loc: { line: lineNo, col } };
-    return {
-      value: { kind: "call", callee, args: call.args },
-      next: call.next,
-    };
-  }
-  validateConstBashExpr(filePath, head, lineNo, col);
-  // A single-line double-quoted string is a literal; reject any trailing text
-  // (a concatenation, redirect, or operator) instead of storing it verbatim.
+  // const name = "…" — a single-line string literal. Validate its interpolation
+  // (and reject trailing text) before the bare-value shell checks so a `${…}` /
+  // `$(` inside the string reports at its own column with the `\$` escape hint.
   if (head.startsWith('"')) {
     const end = closingQuoteIndex(head);
     if (end !== -1) {
@@ -165,9 +156,22 @@ export function parseConstRhs(
           col + offset,
         );
       }
+      const headCol = col + (rhs.length - head.length);
+      validateInterpolation(head.slice(1, end), filePath, lineNo, headCol + 1, "const");
       return { value: { kind: "literal", raw: head }, next: cursor.next(at) };
     }
   }
+  // const x = ref(args) — managed call
+  const call = head.includes("(") ? parseCallRefMultiline(cursor, at, head) : null;
+  if (call) {
+    rejectTrailingContent(filePath, lineNo, "const", call.rest);
+    const callee: DefRef = { value: call.ref, loc: { line: lineNo, col } };
+    return {
+      value: { kind: "call", callee, args: call.args },
+      next: call.next,
+    };
+  }
+  validateConstBashExpr(filePath, head, lineNo, col);
   // Indexing a record / array field (`r.list[0]`) is not a grammar form.
   const idxBracket = indexedBareRefBracket(head);
   if (idxBracket >= 0) {

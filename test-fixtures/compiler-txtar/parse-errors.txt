@@ -68,7 +68,7 @@ export def main() {
 }
 
 === command substitution in prompt
-# @expect error E_PARSE "prompt cannot contain command substitution ($( ... )); use a script instead" @2:3
+# @expect error E_PARSE "prompt cannot contain command substitution ($( ... )); use a script instead" @2:21
 --- input.jh
 export def main() {
   prompt "Show host $(uname)"
@@ -429,63 +429,63 @@ export def main() {
 }
 
 === reject bare $name in log message
-# @expect error E_PARSE "log cannot use bare interpolation; use ${x} instead of $x" @2:3
+# @expect error E_PARSE "log cannot use bare interpolation; use ${x} instead of $x" @2:17
 --- input.jh
 export def main() {
   log "value is $x"
 }
 
 === reject bare $name in prompt
-# @expect error E_PARSE "prompt cannot use bare interpolation; use ${user} instead of $user" @2:3
+# @expect error E_PARSE "prompt cannot use bare interpolation; use ${user} instead of $user" @2:17
 --- input.jh
 export def main() {
   prompt "hello $user"
 }
 
 === reject bare $1 in log message
-# @expect error E_PARSE "log cannot use bare interpolation; use ${arg1} instead of $1" @2:3
+# @expect error E_PARSE "log cannot use bare interpolation; use ${arg1} instead of $1" @2:13
 --- input.jh
 export def main() {
   log "arg: $1"
 }
 
 === reject braced numeric ${1} in log message
-# @expect error E_PARSE "log cannot use numeric interpolation ${N}; use ${arg1} instead of ${1}" @2:3
+# @expect error E_PARSE "invalid interpolation "${1}" @2:13
 --- input.jh
 export def main() {
   log "arg: ${1}"
 }
 
 === reject bare $name in fail message
-# @expect error E_PARSE "fail cannot use bare interpolation; use ${reason} instead of $reason" @2:3
+# @expect error E_PARSE "fail cannot use bare interpolation; use ${reason} instead of $reason" @2:16
 --- input.jh
 export def main() {
   fail "error: $reason"
 }
 
 === reject bare $name in return string
-# @expect error E_PARSE "return cannot use bare interpolation; use ${result} instead of $result" @2:3
+# @expect error E_PARSE "return cannot use bare interpolation; use ${result} instead of $result" @2:11
 --- input.jh
 export def main() {
   return "$result"
 }
 
 === reject shell fallback ${var:-fallback} in log
-# @expect error E_PARSE "log cannot use shell fallback syntax (e.g. ${var:-default}); use conditional log" @2:3
+# @expect error E_PARSE "invalid interpolation "${name:-anonymous}" @2:8
 --- input.jh
 export def main() {
   log "${name:-anonymous}"
 }
 
 === reject shell fallback ${var:-fallback} in fail
-# @expect error E_PARSE "fail cannot use shell fallback syntax (e.g. ${var:-default}); use conditional lo" @2:3
+# @expect error E_PARSE "invalid interpolation "${name:-unknown}" @2:9
 --- input.jh
 export def main() {
   fail "${name:-unknown}"
 }
 
 === reject shell fallback ${var:-fallback} in prompt
-# @expect error E_PARSE "prompt cannot use shell fallback syntax (e.g. ${var:-default}); use conditional " @2:3
+# @expect error E_PARSE "invalid interpolation "${user:-default}" @2:17
 --- input.jh
 export def main() {
   prompt "Hello ${user:-default}"
@@ -499,28 +499,28 @@ export def main() {
 }
 
 === reject shell expansion ${var:+alt} in log
-# @expect error E_PARSE "log cannot use shell fallback syntax (e.g. ${var:-default}); use conditional log" @2:3
+# @expect error E_PARSE "invalid interpolation "${debug:+verbose mode}" @2:8
 --- input.jh
 export def main() {
   log "${debug:+verbose mode}"
 }
 
 === reject command substitution in log
-# @expect error E_PARSE "log cannot contain command substitution ($( ... )); use a script instead" @2:3
+# @expect error E_PARSE "log cannot contain command substitution ($( ... )); use a script instead" @2:16
 --- input.jh
 export def main() {
   log "host is $(uname)"
 }
 
 === reject command substitution in logerr
-# @expect error E_PARSE "logerr cannot contain command substitution ($( ... )); use a script instead" @2:3
+# @expect error E_PARSE "logerr cannot contain command substitution ($( ... )); use a script instead" @2:19
 --- input.jh
 export def main() {
   logerr "host is $(uname)"
 }
 
 === reject shell fallback in rule log
-# @expect error E_PARSE "log cannot use shell fallback syntax (e.g. ${var:-default}); use conditional log" @3:3
+# @expect error E_PARSE "invalid interpolation "${x:-fallback}" @3:8
 --- input.jh
 script noop = 'true'
 def check() {
@@ -531,7 +531,7 @@ export def main() {
 }
 
 === nested inline capture rejected
-# @expect error E_PARSE "log contains invalid inline call reference" @4:3
+# @expect error E_PARSE "invalid inline call reference" @4:3
 --- input.jh
 script foo = 'echo "a"'
 script bar = 'echo "b"'
@@ -3086,14 +3086,14 @@ export def main(r) {
 }
 
 === indexing inside a log string is rejected
-# @expect error E_PARSE "indexing is not supported; iterate with for" @2:3
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:12
 --- input.jh
 export def main(r) {
   log "idx=${r.list[0]}"
 }
 
 === indexing inside a const string is rejected
-# @expect error E_PARSE "indexing is not supported; iterate with for" @2:3
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:18
 --- input.jh
 export def main(r) {
   const v = "idx=${r.list[0]}"
@@ -3101,7 +3101,7 @@ export def main(r) {
 }
 
 === indexing inside a prompt string is rejected
-# @expect error E_PARSE "indexing is not supported; iterate with for" @2:3
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:25
 --- input.jh
 export def main(r) {
   const v = prompt "idx=${r.list[0]}"
@@ -3109,14 +3109,14 @@ export def main(r) {
 }
 
 === indexing inside a return string is rejected
-# @expect error E_PARSE "indexing is not supported; iterate with for" @2:3
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:15
 --- input.jh
 export def main(r) {
   return "idx=${r.list[0]}"
 }
 
 === indexing inside a send payload string is rejected
-# @expect error E_PARSE "indexing is not supported; iterate with for" @6:1
+# @expect error E_PARSE "indexing is not supported; iterate with for" @6:13
 --- input.jh
 def sink(x) {
   log x
@@ -3186,5 +3186,58 @@ export def main(r) {
 export def main(r) {
   match r.list[0] {
     _ => fail "y"
+  }
+}
+
+=== strict interpolation: spaces inside braces in log
+# @expect error E_PARSE "invalid interpolation "${ r.n }" @2:9
+--- input.jh
+export def main(r: R) {
+  log "a${ r.n }b"
+}
+
+=== strict interpolation: empty braces in a triple-quoted prompt body
+# @expect error E_PARSE "invalid interpolation "${}" @3:9
+--- input.jh
+export def main() {
+  prompt """
+  value ${}
+  """
+}
+
+=== strict interpolation: trailing dot in a const string
+# @expect error E_PARSE "invalid interpolation "${r.}" @2:15
+--- input.jh
+export def main(r: R) {
+  const v = "x${r.}"
+}
+
+=== strict interpolation: space before index bracket in a call argument
+# @expect error E_PARSE "invalid interpolation "${r.list [0]}" @5:13
+--- input.jh
+def helper(a) {
+  log a
+}
+export def main(r: R) {
+  helper("v=${r.list [0]}")
+}
+
+=== strict interpolation: operator inside braces in send
+# @expect error E_PARSE "invalid interpolation "${r.n-x}" @6:9
+--- input.jh
+def sink(x) {
+  log x
+}
+channel out -> sink
+export def main(r: R) {
+  send "${r.n-x}" -> out
+}
+
+=== strict interpolation: missing closing brace in a match-arm string
+# @expect error E_PARSE "invalid interpolation "${r.n" @3:11
+--- input.jh
+export def main(r: R) {
+  const v = match r.kind {
+    _ => "${r.n"
   }
 }

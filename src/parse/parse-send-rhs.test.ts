@@ -113,12 +113,9 @@ test("parseSendRhs: braced variable returns Expr.literal", () => {
   }
 });
 
-test("parseSendRhs: nested braced variable", () => {
-  const { value } = send("${outer_${inner}}", 1);
-  assert.equal(value.kind, "literal");
-  if (value.kind === "literal") {
-    assert.equal(value.raw, "${outer_${inner}}");
-  }
+test("parseSendRhs: nested braced interpolation is rejected", () => {
+  // A nested `${…${…}}` is not a valid interpolation form under the strict rule.
+  assert.throws(() => send("${outer_${inner}}", 1), /invalid interpolation/);
 });
 
 test("parseSendRhs: unterminated braced variable throws", () => {
@@ -138,7 +135,7 @@ test("parseSendRhs: braced variable with trailing content throws", () => {
 test("parseSendRhs: braced variable with command substitution throws", () => {
   assert.throws(
     () => send("${$(cmd)}", 1),
-    /send right-hand side must be/,
+    /invalid interpolation/,
   );
 });
 

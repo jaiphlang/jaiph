@@ -651,20 +651,22 @@ elements of an array, chosen by the source's static type.
 
 No string-RHS site accepts two of these but rejects the third.
 
+**Strict rule:** every `${` in an orchestration string must begin a valid interpolation (one of the three forms below) with no whitespace inside the braces, otherwise it is `E_PARSE`. `\$` is the escape for a literal `$`. For the covered positions (and that script bodies keep their own bash `$var` / `${arr[0]}` syntax), see [Grammar — String interpolation](grammar.md#string-interpolation).
+
 | Form | Status | Where |
 |---|---|---|
 | `${ident}` | Primary | All orchestration strings. |
 | `${var.field}` | Typed-prompt field access | All orchestration strings. |
 | `${ref(args)}` | Inline capture — executes and inlines stdout / return value. | All orchestration strings. |
-| `$ident` (no braces) | `E_PARSE` in `log` / `logerr` / `logwarn` / `fail` / `prompt` / `return` / `send` / `config`. Inside a `const` RHS string `$ident` is stored verbatim, not treated as a reference; an unquoted `$ident` as the whole `const` RHS is `E_PARSE` (`invalid const value`). | — |
-| `$1`, `$2`, … | Positional args | `script` bodies only (interpretation depends on the interpreter). |
-| `${var:-fallback}` (and `:+`, `:=`, `:?`) | `E_PARSE` in every orchestration string (`const`, `log`, `logerr`, `logwarn`, `fail`, `prompt`, `return`, `send`, `config`). Passes through unchanged in one-line and fenced scripts. | — |
-| `${var%%…}`, `${var//…}`, `${#var}` | `E_PARSE` in `const` RHS only. In other orchestration strings and in one-line / fenced scripts they pass through unchanged. | — |
-| `$(…)` | `E_PARSE` in orchestration strings. | — |
+| `\$` | Escape — writes a literal `$`, consumed at runtime. `"\${HOME}"` is the text `${HOME}`, `"cost \$5"` is `cost $5`, `"\$(date)"` is `$(date)`. | All orchestration strings. |
+| any other `${…}` | `E_PARSE` — `invalid interpolation "${…}"; write \${ for a literal ${`, reported at the `${` column. Covers whitespace inside the braces (`${ x }`), an operator or shell expansion (`${var:-x}`, `${var%%x}`, `${#var}`), an empty `${}`, a trailing dot (`${r.}`), a missing `}`, and a space before `[`. | — |
+| `${r.list[0]}` (indexing) | `E_PARSE` — `indexing is not supported; iterate with for` (see [`for`](#for-iterate-lines-of-a-string)). | — |
+| `$ident`, `$1`, `$2`, … (no braces) | `E_PARSE` — `cannot use bare interpolation; use ${ident} instead of $ident, or \$ for a literal $`. Positional `$1`, `$2`, … are valid only in `script` bodies. | — |
+| `$(…)` | `E_PARSE` command substitution — use a `script`, or `\$` for a literal `$`. | — |
 
 If an inline capture fails, the enclosing step fails. Nested inline captures (`${foo(${bar()})}`) are `E_PARSE` — extract the inner call to a `const`.
 
-String positions interpolate the raw value.
+String positions interpolate the raw value; the runtime decodes `\$` to `$` after resolving references, so an escaped `${` is never resolved.
 
 ## Subprocess environment
 

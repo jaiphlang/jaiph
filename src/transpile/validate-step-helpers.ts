@@ -1,5 +1,5 @@
 import type { Diagnostics } from "../diagnostics";
-import { findJaiphInterpolation, isJaiphInterpolationRef, jaiphInterpolationInScriptMessage, parseNestedCallArg } from "../parser";
+import { findJaiphInterpolation, isJaiphInterpolationRef, jaiphInterpolationInScriptMessage, parseNestedCallArg, scanInlineCaptures } from "../parser";
 import { schemaFieldNames } from "../prompt-schema";
 import { validateDottedRef, validateFieldAccess } from "./validate-field-path";
 import { classifyLiteralField } from "../literal-field";
@@ -17,7 +17,6 @@ import {
 import type { SubstitutionValidateEnv } from "./validate-substitution";
 import {
   extractDotFieldRefs,
-  extractInlineCaptures,
   stripDoubleQuotes,
 } from "./validate-string";
 import type { ValidatorCtx } from "./validate-step-ctx";
@@ -81,12 +80,15 @@ export function validateInlineStringCaptures(
   loc: { line: number; col: number },
   ctx: ValidatorCtx,
 ): void {
-  for (const cap of extractInlineCaptures(content)) {
-    validateNoShellRedirection(ctx.diag, ctx.ast.filePath, loc, "run", cap.args);
-    validateRef({ value: cap.ref, loc }, ctx.ast, ctx.refCtx, {
-      mode: "expect",
-      expect: ctx.scope.runRefExpect,
-    });
+  // Parse accepts any call-shaped `${ref(args)}`; reject an unparseable call ref
+  // and a nested capture here, then resolve each valid ref.
+  const f = ctx.ast.filePath;
+  for (const cap of scanInlineCaptures(content)) {
+    if (cap.ref === null) ctx.diag.error(f, loc.line, loc.col, "E_PARSE", `invalid inline call reference "${cap.body}"`);
+    const nested = cap.args?.some((a) => a.kind === "literal" && /\$\{[A-Za-z_][A-Za-z0-9_.]*\s*\(/.test(a.raw));
+    if (nested) ctx.diag.error(f, loc.line, loc.col, "E_PARSE", "cannot nest inline captures; extract to a const variable");
+    validateNoShellRedirection(ctx.diag, f, loc, "run", cap.args);
+    validateRef({ value: cap.ref!, loc }, ctx.ast, ctx.refCtx, { mode: "expect", expect: ctx.scope.runRefExpect });
   }
 }
 

@@ -9,7 +9,6 @@ import { validateReturnsRef } from "./validate-types";
 export { buildWorld, defReturnRecordType, returnsFieldNames, returnsType, validateScriptReturns, validateTypeDecls } from "./validate-types";
 export { validateChannelRoutePayloads } from "./validate-call-params";
 import {
-  validatePromptString,
   validateSimpleInterpolationIdentifiers,
   stripDoubleQuotes,
 } from "./validate-string";
@@ -34,7 +33,6 @@ export function validatePromptDefBody(
     if (prompt.returnsRef !== undefined) {
       validateReturnsRef(diag, filePath, prompt.returnsRef, prompt.loc, world);
     }
-    validatePromptString(prompt.raw, filePath, prompt.loc.line, prompt.loc.col);
     const knownVars = new Set<string>([...baseKnownVars, ...prompt.params]);
     validateSimpleInterpolationIdentifiers(
       stripDoubleQuotes(prompt.raw),

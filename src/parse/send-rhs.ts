@@ -6,7 +6,7 @@ import type { BodyCursor } from "./body-cursor";
 import { parseCallRef } from "./call-args";
 import { parseDataLiteralTokens } from "./data-literal";
 import { lex } from "./lexer";
-import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw } from "./triple-quote";
+import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw, validateInterpolation } from "./triple-quote";
 
 const SEND_RHS_HINT =
   'send right-hand side must be a quoted string ("..."), a variable ($name or ${...}), or a call "ref(args)" — not raw shell; use a script or use const';
@@ -53,6 +53,7 @@ export function parseSendRhs(
     if (L.at(L.end(str), { triple: "pair" })) {
       fail(filePath, SEND_RHS_HINT, lineNo, col);
     }
+    validateInterpolation(str.text.slice(1, -1), filePath, lineNo, col + 1, "send");
     return { value: { kind: "literal", raw: str.text }, next: defaultNext };
   }
   if (/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?\s*\(/.test(t)) {
@@ -93,9 +94,7 @@ export function parseSendRhs(
     if (t.slice(i).trim() !== "") {
       fail(filePath, SEND_RHS_HINT, lineNo, col);
     }
-    if (braced.includes("$(")) {
-      fail(filePath, SEND_RHS_HINT, lineNo, col);
-    }
+    validateInterpolation(braced, filePath, lineNo, col, "send");
     return { value: { kind: "literal", raw: braced }, next: defaultNext };
   }
   const bareWord = t.match(/^([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)$/);

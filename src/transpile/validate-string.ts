@@ -12,11 +12,13 @@
 import { jaiphError } from "../errors";
 import type { TypeExpr } from "../prompt-schema";
 import { topFieldNames } from "./validate-field-path";
-// `validateJaiphStringContent` / `extractInlineCaptures` now live in the parse
-// layer (they need `parseCallRef`); imported through the parse public entry and
-// re-exported so compile-time callers keep importing them from this module.
-import { validateJaiphStringContent, extractInlineCaptures, findInterpolationIndexing, INDEXING_MESSAGE } from "../parser";
-export { validateJaiphStringContent, extractInlineCaptures, findInterpolationIndexing, INDEXING_MESSAGE };
+// `extractInlineCaptures` now lives in the parse layer (it needs `parseCallRef`);
+// imported through the parse public entry and re-exported so compile-time callers
+// keep importing it from this module. The strict `${…}` interpolation syntax
+// check runs at parse time (`validateInterpolation`); the validator keeps only
+// the semantic checks below (unknown identifier, dotted-field typing, captures).
+import { extractInlineCaptures, findInterpolationIndexing, INDEXING_MESSAGE } from "../parser";
+export { extractInlineCaptures, findInterpolationIndexing, INDEXING_MESSAGE };
 export type { InlineCapture } from "../parser";
 
 export interface DotFieldRef {
@@ -51,6 +53,7 @@ export function validateSimpleInterpolationIdentifiers(
   const re = new RegExp(SIMPLE_BRACED_IDENT.source, "g");
   let m: RegExpExecArray | null;
   while ((m = re.exec(content)) !== null) {
+    if (m.index > 0 && content[m.index - 1] === "\\") continue; // escaped `\${…}` is literal.
     const name = m[1]!;
     if (recoverBindings?.has(name)) {
       continue;
@@ -99,6 +102,7 @@ export function extractDotFieldRefs(content: string): DotFieldRef[] {
   const re = new RegExp(DOT_FIELD_RE.source, "g");
   let m: RegExpExecArray | null;
   while ((m = re.exec(content)) !== null) {
+    if (m.index > 0 && content[m.index - 1] === "\\") continue; // escaped `\${…}` is literal.
     refs.push({ varName: m[1], segments: m[2].split(".").slice(1) });
   }
   return refs;
@@ -112,60 +116,4 @@ export function stripDoubleQuotes(s: string): string {
     return s.slice(1, -1);
   }
   return s;
-}
-
-/**
- * Validate a prompt raw string (with surrounding quotes).
- */
-export function validatePromptString(
-  raw: string,
-  filePath: string,
-  line: number,
-  col: number,
-): void {
-  const content = stripDoubleQuotes(raw);
-  validateJaiphStringContent(content, filePath, line, col, "prompt");
-}
-
-/**
- * Validate a log/logerr message (inner content without quotes). Triple-quoted
- * messages arrive pre-dedented from the parser, so this validator no longer
- * needs to know about that distinction.
- */
-export function validateLogString(
-  message: string,
-  filePath: string,
-  line: number,
-  col: number,
-  keyword: string,
-): void {
-  validateJaiphStringContent(message, filePath, line, col, keyword);
-}
-
-/**
- * Validate a fail message (with surrounding quotes).
- */
-export function validateFailString(
-  message: string,
-  filePath: string,
-  line: number,
-  col: number,
-): void {
-  const content = stripDoubleQuotes(message);
-  validateJaiphStringContent(content, filePath, line, col, "fail");
-}
-
-/**
- * Validate a return value string. Only validates quoted string forms.
- */
-export function validateReturnString(
-  value: string,
-  filePath: string,
-  line: number,
-  col: number,
-): void {
-  if (value.startsWith('"')) {
-    const content = stripDoubleQuotes(value);
-    validateJaiphStringContent(content, filePath, line, col, "return");
-  }
 }

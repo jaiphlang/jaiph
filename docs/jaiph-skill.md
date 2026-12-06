@@ -109,7 +109,7 @@ This skill is published independently of the Jaiph repository. Open the absolute
 - Giving a parameter a default value (parameters are bare names, optionally typed with a record type like `r: Review`) — see [https://jaiph.org/reference/grammar](https://jaiph.org/reference/grammar).
 - Trying to turn a JSON string into a record in the program (there is no `as`; declare `returns T` on the prompt or script that produced it) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Capturing without `const`, or rebinding an immutable name — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
-- `$name`, `$(…)`, or `${var:-default}` in an orchestration string instead of a script body — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
+- `$name`, `$(…)`, or `${var:-default}` in an orchestration string instead of a script body — use `${name}` for a reference, or `\$` for a literal `$` (`\${HOME}`, `cost \$5`) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Interpolating a prompt result into shell code instead of passing it through argv or `stdin` — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Not forwarding a parameter to a called def (`impl(task)`, not `impl()`) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Requesting a host env key without a `use` clause plus a matching `--env` grant — see [https://jaiph.org/reference/env-vars](https://jaiph.org/reference/env-vars).

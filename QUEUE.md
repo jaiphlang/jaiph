@@ -19,38 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Breaking: strict `${…}` interpolation, and `\$` as the escape for a literal `$` #dev-ready
-
-In an orchestration string, any `${…}` that is not a valid reference is printed as written: `log "a${ r.n }b"` prints `a${ r.n }b`, and the same goes for `${r.n-x}`, `${}`, `${r.}`, and `${r.list [0]}`. That is silent wrong output. There is also no way to write a literal `$` before `{`, `(`, a digit, or a name: `"cost $5"` is `E_PARSE log cannot use bare interpolation`. And `\${r.n}` prints `\x`, because `\"` is the only escape today. New rule: **every `${` must start a valid interpolation, otherwise it is a compile error. `\$` writes a literal `$`.**
-
-### Rules
-
-1. **Strings covered:** every orchestration string that is interpolated, `"…"` and `"""…"""` alike. That includes `log` / `logerr` / `logwarn` / `fail` messages, anonymous and named prompt bodies, `return` and `const` strings, call arguments, `send` payloads, match-arm result strings, and any other interpolated string the parser accepts. Find them all through `validateJaiphStringContent`, `validate-expr.ts`, `call-args.ts`, and `match-arms.ts`. Script bodies are **not** covered: bash `${var:-x}` and `${arr[0]}` stay bash. List the covered positions in `docs/grammar.md`.
-2. **Valid interpolations:**
-   - `${name}`
-   - `${name.field…}`
-   - the existing inline managed call `${ref(args)}`
-   - whatever forms later tasks add (the optional-values task adds `${x ?? default}`)
-
-   No whitespace is allowed inside the braces.
-3. **Anything else after `${`** is `E_PARSE invalid interpolation "${…}"; write \${ for a literal ${`, reported at the `${` column. That covers spaces, operators, an empty `${}`, a trailing dot, a missing `}`, and a space before `[`. Indexing keeps its own message (`indexing is not supported; iterate with for`).
-4. **Escape:** `\$` produces a literal `$` and is consumed, so `"\${HOME}"` gives the text `${HOME}`, `"cost \$5"` gives `cost $5`, and `"\$(date)"` gives `$(date)`. The bare-interpolation, command-substitution, and shell-fallback checks don't fire on an escaped `$`. All other backslashes keep today's rule: they stay as written, and `\"` remains an escape. Update the existing messages to suggest the escape. For example, `log cannot use bare interpolation; use ${n} instead of $n, or \$ for a literal $`.
-5. **Runtime:** `interpolate` decodes `\$` to `$` after resolving references, so an escaped `${` is never resolved. As a defensive check, an unresolved `${` that reaches the runtime is an error, never literal output.
-6. **Formatter:** keeps `\$` exactly as written and round-trips.
-7. **Indexing error column (moved here from the diagnostics task):** the indexing check from commit d95bfefa reports the statement column for `log "v=${r.list[0]}"`, `const v = "${r.list[0]}"`, and `send "${r.list[0]}" -> ch` (column 1). Report the `${` column in every string position, as call arguments already do.
-
-### Migration in the same commit
-
-Fix every string that now fails, in `.jaiph/*.jh`, `e2e/`, `examples/` (if present), `docs/` code blocks, `src/**/*.test.ts` jh snippets, `test-fixtures/`, and `plugins/*/test/fixtures/`. Prompt bodies that show shell snippets are the likely cases. `jaiph compile .jaiph` and `jaiph test .jaiph` must pass, because the engineer loop runs from `.jaiph/`.
-
-### Acceptance
-
-- Parser tests with the exact line and column for each invalid form in rule 3, in at least `log`, a `"""` prompt body, a const string, a call argument, `send`, and a match-arm string, plus the indexing column cases in rule 7. Add them to `test-fixtures/compiler-txtar/` and refresh the snapshot (`UPDATE_SNAPSHOTS=1`).
-- Runtime tests: `\${HOME}`, `\$5`, `\$(date)`, a `\$` next to a real `${n}` in the same string, `\$` inside a `"""` prompt body (the agent sees `${HOME}`), and a bash script body with `${arr[0]}` and `${v:-d}` still compiling and running.
-- Formatter round-trip test for `\$`.
-- Docs: in the `docs/grammar.md` lexical rules, the escapes are now `\"` and `\$`; add the covered positions (rule 1) and validation catalog rows. Also update the `docs/language.md` string and interpolation section, and `docs/jaiph-skill.md`'s `$name` mistake bullet ("…or `\$` for a literal `$`"); then run `npm run build` to regenerate `src/runtime/embedded-assets.ts`. CHANGELOG under Unreleased, marked **Breaking**, with before/after examples.
-- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
-
 ## Typed records follow-up: harden JSON ingress (prototype keys, numbers, NUL, extraction cost) #dev-ready
 
 Text becomes a record in four places: `prompt … returns T` (`extractJson` + `checkValue`), `script … returns T` and typed entry / def arguments (`parseScriptResult` / `checkEntryArg`), and typed `mock def` values (`runtime-mock.ts`). All live in `src/runtime/kernel/schema.ts`. Parsing is native `JSON.parse`, so escapes, `\uXXXX`, deep nesting (1e6 levels: 95 ms, no stack issue) and 50 MB strings are handled correctly. Unknown keys are already dropped at every level, and the stored value is the canonical copy, not the raw text. The audit found five defects in what happens around the parse. Each was reproduced against `dist/`.

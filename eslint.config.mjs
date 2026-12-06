@@ -111,11 +111,14 @@ export default [
     // from 8 to 9. Reaching <= 8 would need the shared return/const value dispatch
     // folded into one helper — deferred as explicit follow-up. The two-line
     // indexing guard (`return r.list[0]` is E_PARSE) moved the line count from
-    // 153 to 155. Maxima pinned to the measured values; lower them on split.
+    // 153 to 155; the strict-interpolation check on `return "…"` strings (one
+    // call, reusing the `validateInterpolation` re-export already imported from
+    // block-ctx) moved it 155 -> 157. Maxima pinned to the measured values; lower
+    // them on split.
     files: ["src/parse/stmt-return.ts"],
     rules: {
       "import/max-dependencies": ["error", { max: 9, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 155, skipBlankLines: true, skipComments: true }],
+      "max-lines": ["error", { max: 157, skipBlankLines: true, skipComments: true }],
     },
   },
 ];

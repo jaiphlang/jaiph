@@ -122,7 +122,7 @@ test("reject braced numeric ${1} in log message", () => {
     ]);
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /E_PARSE.*numeric interpolation.*\$\{arg1\}/,
+      /E_PARSE.*invalid interpolation/,
     );
   });
 });
@@ -168,7 +168,7 @@ test("reject ${var:-fallback} in log message", () => {
     ]);
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /E_PARSE.*shell fallback syntax/,
+      /E_PARSE.*invalid interpolation/,
     );
   });
 });
@@ -182,7 +182,7 @@ test("reject ${var:-fallback} in fail message", () => {
     ]);
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /E_PARSE.*shell fallback syntax/,
+      /E_PARSE.*invalid interpolation/,
     );
   });
 });
@@ -196,7 +196,7 @@ test("reject ${var:-fallback} in prompt string", () => {
     ]);
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /E_PARSE.*shell fallback syntax/,
+      /E_PARSE.*invalid interpolation/,
     );
   });
 });
@@ -224,7 +224,7 @@ test("reject ${var:+alt} shell expansion in log", () => {
     ]);
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /E_PARSE.*shell fallback syntax/,
+      /E_PARSE.*invalid interpolation/,
     );
   });
 });
@@ -278,7 +278,7 @@ test("reject ${var:-fallback} in rule log", () => {
     ]);
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /E_PARSE.*shell fallback syntax/,
+      /E_PARSE.*invalid interpolation/,
     );
   });
 });

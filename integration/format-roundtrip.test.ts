@@ -140,6 +140,24 @@ test("jaiph format: script `returns T` round-trips on each declaration form", ()
   assert.equal(shape(format(f.text, "x.jh").ast), shape(f.ast), "format does not change the program");
 });
 
+test("the \\$ escape round-trips verbatim across string positions", () => {
+  const src = [
+    "export def main(n) {",
+    '  log "cost \\$5 and \\${HOME} and \\$(date)"',
+    '  const c = "price \\$10"',
+    '  return "\\$ then ${n}"',
+    "}",
+    "",
+  ].join("\n");
+  const f = format(src, "x.jh");
+  // `\$` stays exactly as written (not decoded, not re-escaped) and is idempotent.
+  assert.match(f.text, /log "cost \\\$5 and \\\$\{HOME\} and \\\$\(date\)"/);
+  assert.match(f.text, /const c = "price \\\$10"/);
+  assert.match(f.text, /return "\\\$ then \$\{n\}"/);
+  assert.equal(format(f.text, "x.jh").text, f.text, "\\$ escape format is idempotent");
+  assert.equal(shape(format(f.text, "x.jh").ast), shape(f.ast), "format does not change the program");
+});
+
 test("record / array literals round-trip: short stays one line, long breaks per field", () => {
   const src = [
     "export def main(file) {",

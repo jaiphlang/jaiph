@@ -5,6 +5,7 @@ import { firstToken } from "./slice-lexer";
 import { parseCallRef } from "./call-args";
 import { matchReturnsTypeRef } from "./returns-clause";
 import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw } from "./triple-quote";
+import { validateInterpolation } from "./interpolation-check";
 import type { BodyCursor } from "./body-cursor";
 
 /**
@@ -166,7 +167,8 @@ function parsePromptTripleQuoteBlock(
   at: number,
   openText: string,
 ): { body: string; next: number; returns?: string; returnsRef?: TypeRef } {
-  const { body, next, closeLine, afterClose } = readTripleQuoteBlock(cursor, at, openText);
+  const { body, next, closeLine, afterClose, rawBody, bodyLine } = readTripleQuoteBlock(cursor, at, openText);
+  validateInterpolation(rawBody, cursor.filePath, bodyLine, 1, "prompt");
   if (afterClose.length === 0) {
     return { body, next };
   }
@@ -272,6 +274,11 @@ export function parsePromptStep(
       fail(filePath, 'multiline prompt strings are no longer supported; use a triple-quoted block instead: prompt """...""""', lineNo, promptCol);
     }
     const promptRaw = str.text;
+    // Source column of the body: the first `"` at/after the body anchor
+    // (`promptCol` is the `prompt` keyword for a step, the char past `=` for a
+    // named prompt def). The string is the first quoted run after it.
+    const qCol = cursor.text(at).indexOf('"', promptCol - 1);
+    validateInterpolation(promptRaw.slice(1, -1), filePath, lineNo, qCol + 2, "prompt");
     const { returns: returnsSchema, returnsRef, next } = splitPromptAndReturns(filePath, lineNo, promptArg, promptRaw, cursor, at);
     const expr: Expr = {
       kind: "prompt",
