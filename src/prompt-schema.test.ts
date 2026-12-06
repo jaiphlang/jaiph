@@ -8,7 +8,7 @@ function ok(raw: string) {
   return r.fields;
 }
 
-function err(raw: string): { code: "E_PARSE" | "E_SCHEMA"; message: string } {
+function err(raw: string): { code: "E_PARSE" | "E_SCHEMA" | "E_VALIDATE"; message: string } {
   const r = parseReturnsSchema(raw);
   assert.ok(!r.ok, `expected ${raw} to fail`);
   return { code: r.code, message: r.message };

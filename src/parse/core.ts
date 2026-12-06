@@ -1,7 +1,26 @@
 import { jaiphError } from "../errors";
+import { RESERVED_FIELD_NAMES, reservedFieldMessage } from "../prompt-schema";
 
 export function fail(filePath: string, message: string, lineNo: number, col = 1): never {
   throw jaiphError(filePath, lineNo, col, "E_PARSE", message);
+}
+
+/**
+ * Report a failed inline-type parse (`parseTypeExpr`). A reserved-field-name
+ * failure carries `E_VALIDATE` and is reported with that code; every other
+ * grammar failure stays `E_PARSE`, exactly as `fail` has always reported them
+ * (an `E_SCHEMA`-coded grammar error keeps surfacing as `E_PARSE` at these sites).
+ */
+export function failTypeParse(filePath: string, code: string, message: string, lineNo: number, col = 1): never {
+  throw jaiphError(filePath, lineNo, col, code === "E_VALIDATE" ? "E_VALIDATE" : "E_PARSE", message);
+}
+
+/** `E_VALIDATE` if `name` is a reserved record field name (`__proto__` / `constructor`
+ *  / `prototype`); a no-op otherwise. Used by the two record-literal parsers. */
+export function checkReservedFieldName(filePath: string, name: string, lineNo: number, col: number): void {
+  if (RESERVED_FIELD_NAMES.has(name)) {
+    throw jaiphError(filePath, lineNo, col, "E_VALIDATE", reservedFieldMessage(name));
+  }
 }
 
 export const SINGLE_QUOTE_MESSAGE =

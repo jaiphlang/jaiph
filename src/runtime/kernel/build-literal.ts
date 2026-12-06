@@ -59,7 +59,10 @@ export async function buildLiteralValue<S extends LiteralScope>(
       const fr = await buildFieldValue(host, scope, field.value, io, fp);
       output += fr.output;
       if (!fr.ok) return { ok: false, result: fr.result, output };
-      out[field.name] = fr.value;
+      // `defineProperty`, not `out[name] = …`: the compiler rejects a reserved
+      // field name (`__proto__`), but a `--raw` run reloads without validation,
+      // so a literal field named `__proto__` must still not swap the prototype.
+      Object.defineProperty(out, field.name, { value: fr.value, writable: true, enumerable: true, configurable: true });
     }
     return { ok: true, value: out, output };
   }

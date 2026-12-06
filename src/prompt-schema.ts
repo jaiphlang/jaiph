@@ -36,7 +36,22 @@ export type TypeField = { name: string; optional: boolean; type: TypeExpr };
 /** Back-compat alias: a top-level `returns` field is a record field. */
 export type SchemaField = TypeField;
 
-type ParseError = { code: "E_PARSE" | "E_SCHEMA"; message: string };
+type ParseError = { code: "E_PARSE" | "E_SCHEMA" | "E_VALIDATE"; message: string };
+
+/**
+ * Field names that are not allowed in any record type (`type`, inline annotation,
+ * or `returns "{ … }"` string) or record literal. They name members on
+ * `Object.prototype` or the prototype-pollution key, so letting a declared field
+ * carry one would make JSON ingress risk mutating an object's prototype. The
+ * runtime stays defensive regardless (see `schema.ts`); rejecting them here is the
+ * early, legible error.
+ */
+export const RESERVED_FIELD_NAMES: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** The `E_VALIDATE` message for a reserved field name. One source for every site. */
+export function reservedFieldMessage(name: string): string {
+  return `field name "${name}" is reserved`;
+}
 
 export type TypeExprResult = { ok: true; type: TypeExpr } | ({ ok: false } & ParseError);
 export type ParseResult = { ok: true; fields: TypeField[] } | ({ ok: false } & ParseError);
@@ -218,6 +233,9 @@ function parseRecord(p: P): TypeExprResult {
       };
     }
     const name = tok.value;
+    if (RESERVED_FIELD_NAMES.has(name)) {
+      return { ok: false, code: "E_VALIDATE", message: reservedFieldMessage(name) };
+    }
     p.i += 1;
     let optional = false;
     if (peek(p)?.t === "?") {

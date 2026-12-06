@@ -2,7 +2,7 @@ import type { StepDef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import { parseTypeExpr } from "../prompt-schema";
 import type { Token } from "./lexer";
-import { fail, parseParamList } from "./core";
+import { fail, failTypeParse, parseParamList } from "./core";
 import { declHead, isPunct, keyOf } from "./body-cursor";
 
 // Def-header parsing shared by the module-level def parser (`defs.ts`) and the
@@ -85,7 +85,7 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
       }
       const parsed = parseTypeExpr(typeText);
       if (!parsed.ok) {
-        fail(filePath, parsed.message, lineNo, colonCol + 1);
+        failTypeParse(filePath, parsed.code, parsed.message, lineNo, colonCol + 1);
       }
       if (!/^\s*\{/.test(ann.bodyRest)) {
         fail(filePath, `def declarations require braces: def ${name}(): ${typeText} { … }`, lineNo, colonCol);
@@ -136,7 +136,7 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
     (paramName, typeText, typeLineNo, typeCol) => {
       const parsed = parseTypeExpr(typeText);
       if (!parsed.ok) {
-        fail(filePath, parsed.message, typeLineNo, typeCol);
+        failTypeParse(filePath, parsed.code, parsed.message, typeLineNo, typeCol);
       }
       paramTypes[paramName] = parsed.type;
     },
