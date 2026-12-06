@@ -1,0 +1,10 @@
+# Grammar fixture: module imported by current.jh and current.test.jh.
+
+export def scan() {
+  log "scanning"
+}
+
+export def main() {
+  const answer = prompt "answer the question"
+  return "${answer}"
+}

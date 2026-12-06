@@ -1,9 +1,11 @@
 # Grammar fixture: current *.test.jh test-block surface.
 
+import "helpers.jh" as helpers
+
 test "happy path" {
   mock prompt "canned answer"
 
-  const response = run helpers.main() allow_failure
+  const response = helpers.main() allow_failure
 
   expect_contain response "canned answer"
   expect_not_contain response "error"

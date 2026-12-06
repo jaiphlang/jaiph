@@ -23,6 +23,10 @@ Process rules:
 
 Optionality gets one spelling in one place, the type: `name: string?`. Today a record field is written `name?: T`. This task changes only the **spelling** of optional record fields. Optional values flowing through the program, `??`, optional parameters, and optional returns come in the next tasks, which build on this one. Typed records are unreleased, so there is no compatibility form.
 
+### First: guard the loop's own programs
+
+Commit 858b2b58 left `.jaiph/docs_parity.jh` failing to compile (fixed in 5bf521b8), which stops the engineer loop at its next start. `npm test` didn't catch it. Before the syntax change, add an integration test (for example `integration/jaiph-dir-compiles.test.ts`) that runs the built CLI's `compile` on `.jaiph/` and the `.jaiph/*.test.jh` suite, and fails on any diagnostic. Keep it fast by running `compile` only, plus `jaiph test .jaiph` with prompts mocked as they already are. Then run `jaiph compile .jaiph && jaiph test .jaiph` yourself before committing.
+
 ### Rules
 
 1. A record field is optional when its type ends in `?`: `{ name: string?, verdict: "pass" | "fail"?, tags: [string]?, meta: Meta?, inner: { x: string }? }`. This applies in `type` declarations, inline types (`returns { … }`, typed params, typed channels, `const r: T`), and quoted `returns "{ … }"` strings. The shared type grammar lives in `src/prompt-schema.ts`, and the compiler and runtime both use it.
@@ -165,7 +169,7 @@ export def main(target, who: string?) {   # `jaiph run x.jh repo` leaves who abs
 
 ### Migration in the same commit
 
-Check every `.jaiph/*.jh` entry def and e2e program for runs launched with fewer arguments than declared, and mark those parameters optional (with `??` at their uses). `jaiph compile .jaiph` and `jaiph test .jaiph` must pass. The engineer loop runs from `.jaiph/`, so an entry def that starts failing with `missing argument` would stop it.
+Check every `.jaiph/*.jh` entry def, `examples/*.jh` (for example, `examples/say_hello.test.jh` calls `hello.main()` with no argument on purpose: make that parameter `name_arg: string?` and keep the test's intended failure), and every e2e program for runs launched with fewer arguments than declared, and mark those parameters optional (with `??` at their uses). `jaiph compile .jaiph` and `jaiph test .jaiph` must pass. The engineer loop runs from `.jaiph/`, so an entry def that starts failing with `missing argument` would stop it.
 
 ### Acceptance
 

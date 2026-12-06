@@ -2,5 +2,5 @@
 # E2E fixture: prompt with no mock -> selected backend runs (cursor or claude).
 export def main() {
   const result = prompt "e2e-unmatched-prompt-never-mocked"
-  printf '%s' "$result"
+  return "${result}"
 }
