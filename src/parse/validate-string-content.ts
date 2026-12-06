@@ -17,6 +17,7 @@
 
 import { jaiphError } from "../errors";
 import { parseCallRef } from "./call-args";
+import { findInterpolationIndexing, INDEXING_MESSAGE } from "./core";
 import type { Arg } from "../types";
 
 /**
@@ -195,6 +196,10 @@ export function validateJaiphStringContent(
       "E_PARSE",
       `${context} cannot use numeric interpolation \${N}; ${bracedNum.hint}`,
     );
+  }
+
+  if (findInterpolationIndexing(content) >= 0) {
+    throw jaiphError(filePath, line, col, "E_PARSE", INDEXING_MESSAGE);
   }
 
   const bare = findBareInterpolation(content);

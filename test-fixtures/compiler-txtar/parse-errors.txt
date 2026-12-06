@@ -3084,3 +3084,107 @@ export def main(r) {
     log x
   }
 }
+
+=== indexing inside a log string is rejected
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:3
+--- input.jh
+export def main(r) {
+  log "idx=${r.list[0]}"
+}
+
+=== indexing inside a const string is rejected
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:3
+--- input.jh
+export def main(r) {
+  const v = "idx=${r.list[0]}"
+  log v
+}
+
+=== indexing inside a prompt string is rejected
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:3
+--- input.jh
+export def main(r) {
+  const v = prompt "idx=${r.list[0]}"
+  log v
+}
+
+=== indexing inside a return string is rejected
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:3
+--- input.jh
+export def main(r) {
+  return "idx=${r.list[0]}"
+}
+
+=== indexing inside a send payload string is rejected
+# @expect error E_PARSE "indexing is not supported; iterate with for" @6:1
+--- input.jh
+def sink(x) {
+  log x
+}
+channel out -> sink
+export def main(r) {
+  send "idx=${r.list[0]}" -> out
+}
+
+=== indexing inside a call-argument string is rejected
+# @expect error E_PARSE "indexing is not supported; iterate with for" @5:15
+--- input.jh
+def helper(x) {
+  log x
+}
+export def main(r) {
+  helper("idx=${r.list[0]}")
+}
+
+=== indexing inside a match-arm fail string is rejected
+# @expect error E_PARSE "indexing is not supported; iterate with for" @3:22
+--- input.jh
+export def main(r) {
+  match r.status {
+    "a" => fail "idx=${r.list[0]}"
+    _ => fail "b"
+  }
+}
+
+=== bare indexing in a const value is rejected
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:19
+--- input.jh
+export def main(r) {
+  const v = r.list[0]
+  log v
+}
+
+=== bare indexing in a return value is rejected
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:16
+--- input.jh
+export def main(r) {
+  return r.list[0]
+}
+
+=== bare indexing in a call argument is rejected
+# @expect error E_PARSE "indexing is not supported; iterate with for" @5:16
+--- input.jh
+def helper(x) {
+  log x
+}
+export def main(r) {
+  helper(r.list[0])
+}
+
+=== bare indexing in an if subject is rejected
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:12
+--- input.jh
+export def main(r) {
+  if r.list[0] == "x" {
+    log "y"
+  }
+}
+
+=== bare indexing in a match subject is rejected
+# @expect error E_PARSE "indexing is not supported; iterate with for" @2:1
+--- input.jh
+export def main(r) {
+  match r.list[0] {
+    _ => fail "y"
+  }
+}

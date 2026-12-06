@@ -7,7 +7,7 @@
 
 import type { MatchArmBody, MatchArmDef, MatchPatternDef } from "../types";
 import type { Token } from "./lexer";
-import { decodeQuotedInner, fail, rejectRemovedEscapes, SINGLE_QUOTE_MESSAGE } from "./core";
+import { decodeQuotedInner, fail, findInterpolationIndexing, INDEXING_MESSAGE, rejectRemovedEscapes, SINGLE_QUOTE_MESSAGE } from "./core";
 import { adjacent, isPunct, type BodyCursor } from "./body-cursor";
 import { parseCallRef } from "./call-args";
 import { SliceLexer, splitStatements, type SliceMode } from "./slice-lexer";
@@ -142,10 +142,15 @@ function armBody(
   col: number,
 ): { body: MatchArmBody; rest: Token | undefined } {
   const err = (message: string): never => fail(L.filePath, message, lineNo, col);
+  const rejectIndexing = (tok: Token): void => {
+    const idx = findInterpolationIndexing(tok.text);
+    if (idx >= 0) fail(L.filePath, INDEXING_MESSAGE, lineNo, tok.col + idx);
+  };
   const first = L.at(from, BODY);
   if (!first) err("match arm body cannot be empty");
   if (first!.text.startsWith('"')) {
     if (first!.kind !== "string") err("unterminated string in match arm body");
+    rejectIndexing(first!);
     return { body: { kind: "literal", raw: first!.text }, rest: L.at(L.end(first!), BODY) };
   }
   const body = L.text.slice(L.rel(first!));
@@ -176,7 +181,10 @@ function armBody(
       const hint = head.text === "error" ? ' did you mean "fail"?' : "";
       err(`unknown match arm verb "${head.text}"; allowed: fail "...", ref(...).${hint}`);
     }
-    if (toks.length === 2 && second!.kind === "string") return { body: { kind: "fail", message: second!.text }, rest: undefined };
+    if (toks.length === 2 && second!.kind === "string") {
+      rejectIndexing(second!);
+      return { body: { kind: "fail", message: second!.text }, rest: undefined };
+    }
   }
   return err(invalidArmBodyMessage(body));
 }

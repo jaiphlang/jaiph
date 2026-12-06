@@ -1,6 +1,6 @@
 import type { Expr, DefRef } from "../types";
 import { createTrivia, type Trivia } from "./trivia";
-import { fail, rejectTrailingContent } from "./core";
+import { fail, indexedBareRefBracket, INDEXING_MESSAGE, rejectTrailingContent } from "./core";
 import { parseCallRefMultiline, parseCallRef } from "./call-args";
 import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw } from "./triple-quote";
 import { parseAnonymousInlineScript, startsScript } from "./inline-script";
@@ -167,6 +167,11 @@ export function parseConstRhs(
       }
       return { value: { kind: "literal", raw: head }, next: cursor.next(at) };
     }
+  }
+  // Indexing a record / array field (`r.list[0]`) is not a grammar form.
+  const idxBracket = indexedBareRefBracket(head);
+  if (idxBracket >= 0) {
+    fail(filePath, INDEXING_MESSAGE, lineNo, col + idxBracket);
   }
   // Bare identifier / dotted identifier desugar to an interpolated literal.
   if (isBareDottedIdentifierReturn(head)) {

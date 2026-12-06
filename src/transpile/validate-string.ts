@@ -15,8 +15,8 @@ import { topFieldNames } from "./validate-field-path";
 // `validateJaiphStringContent` / `extractInlineCaptures` now live in the parse
 // layer (they need `parseCallRef`); imported through the parse public entry and
 // re-exported so compile-time callers keep importing them from this module.
-import { validateJaiphStringContent, extractInlineCaptures } from "../parser";
-export { validateJaiphStringContent, extractInlineCaptures };
+import { validateJaiphStringContent, extractInlineCaptures, findInterpolationIndexing, INDEXING_MESSAGE } from "../parser";
+export { validateJaiphStringContent, extractInlineCaptures, findInterpolationIndexing, INDEXING_MESSAGE };
 export type { InlineCapture } from "../parser";
 
 export interface DotFieldRef {

@@ -171,6 +171,29 @@ export function isJaiphInterpolationRef(token: string): boolean {
   return /^\$\{[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\}$/.test(token);
 }
 
+/** Indexing (`r.list[0]`) is not a grammar form; the one message for every site. */
+export const INDEXING_MESSAGE = "indexing is not supported; iterate with for";
+
+/**
+ * A bare value that indexes a record / array field — `list[`, `r.list[`,
+ * `r.a.b[` — at the start of `s` (which must be left-trimmed). Returns the
+ * offset of the `[`, or -1 when `s` does not start with an indexed reference.
+ */
+export function indexedBareRefBracket(s: string): number {
+  const m = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\[/.exec(s);
+  return m ? m[0].length - 1 : -1;
+}
+
+/**
+ * The same indexing (`${r.list[0]}` / `${list[0]}`) inside string content.
+ * Returns the offset of the `${`, or -1. A `[` after a braced field reference
+ * is not a grammar form (iterate with `for` instead).
+ */
+export function findInterpolationIndexing(content: string): number {
+  const m = /\$\{[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\[/.exec(content);
+  return m ? m.index : -1;
+}
+
 /**
  * Parse an unquoted `log` / `logerr` / `logwarn` RHS (the caller reads a
  * quoted string from its token): a single bare identifier, or a bare
