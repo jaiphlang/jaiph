@@ -1,7 +1,7 @@
 import type { McpToolSpec } from "./mcp-tools";
 import type { TypeExpr } from "../../prompt-schema";
 import { buildTypeWorld } from "../../type-world";
-import { checkEntryArg, canonicalJson } from "../../runtime";
+import { checkEntryArg, entryWireArg, ABSENT_ARG } from "../../runtime";
 
 /**
  * Outcome of validating a raw argument object against a tool's declared params.
@@ -71,21 +71,25 @@ export function validateToolArgs(spec: McpToolSpec, raw: Record<string, unknown>
     if (v == null) continue;
     const res = checkEntryArg(EMPTY_WORLD, "", p, declared, entryArgText(declared, v));
     if (!res.ok) return { ok: false, kind: "type", message: res.error };
-    args[p] = canonicalJson(res.value, res.type);
+    // The positional wire form the run binds: a string / enum value is raw text,
+    // any other value is canonical JSON (matching `jaiph run` and `bindEntryArgs`).
+    args[p] = entryWireArg(res.type, res.value);
   }
   return { ok: true, args };
 }
 
 /**
  * The positional argv a validated argument map produces for the run. Parameters
- * are passed by position; a trailing omitted optional parameter is dropped so the
- * entry binds it as absent (a non-trailing omitted optional stays an empty slot,
- * which the entry binder also reads as absent).
+ * are passed by position; an omitted optional parameter is the explicit
+ * {@link ABSENT_ARG} marker (never `""`, which is now a present empty string for a
+ * `string?`). A trailing absent marker is dropped so the entry binds it as absent
+ * by a short argv; a non-trailing one stays an {@link ABSENT_ARG} slot, which the
+ * entry binder also reads as absent.
  */
 export function positionalToolArgs(spec: McpToolSpec, args: Record<string, string>): string[] {
   const optional = new Set(spec.optionalParams ?? []);
-  const out = spec.params.map((p) => args[p] ?? "");
-  while (out.length > 0 && out[out.length - 1] === "" && optional.has(spec.params[out.length - 1]!)) {
+  const out = spec.params.map((p) => (p in args ? args[p]! : ABSENT_ARG));
+  while (out.length > 0 && out[out.length - 1] === ABSENT_ARG && optional.has(spec.params[out.length - 1]!)) {
     out.pop();
   }
   return out;

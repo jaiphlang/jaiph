@@ -228,15 +228,35 @@ export function parseScriptResult(
   return checked;
 }
 
+/** True for parameter types whose positional argument is raw command-line text,
+ *  not a JSON value: `string` / `string?` and string-literal enums. Adding such a
+ *  type to a parameter never changes how it is quoted on a `jaiph run` line. */
+function isRawTextEntryType(type: TypeExpr): boolean {
+  return type.kind === "enum" || (type.kind === "scalar" && type.type === "string");
+}
+
+/** Short phrase naming what a typed entry argument should have been, so a
+ *  malformed-JSON argument says what was expected (`expected number, got "x"`)
+ *  instead of leaking the engine's JSON-parser text. */
+function expectedTypePhrase(type: TypeExpr): string {
+  if (type.kind === "scalar") return type.type;
+  if (type.kind === "enum") return `one of ${type.values.map((v) => `"${v}"`).join(" | ")}`;
+  if (type.kind === "array") return "an array";
+  if (type.kind === "record") return "an object";
+  return "a value";
+}
+
 /**
- * Parse and check one entry-def argument that arrived as text from outside the
- * program (`jaiph run` / `serve` / `jaiph mcp`) against its declared parameter
- * type (typed-records 7/11). This is the one place outside prompts and scripts
- * where text becomes a record, because the text comes from outside: the trimmed
- * argument must be exactly one JSON value matching `type` — the strict
- * script-result rule, no prose extraction. `type_ref`s are expanded against
- * `modulePath` / `world`. Returns the canonical value, or a message prefixed
- * `argument "<name>": …`.
+ * Parse and check one entry-def argument that arrived as a JSON value from outside
+ * the program (`jaiph run` for a `number` / `boolean` / record / array parameter,
+ * or any typed `serve` / `jaiph mcp` value) against its declared parameter type
+ * (typed-records 7/11). This is the one place outside prompts and scripts where
+ * text becomes a record, because the text comes from outside: the trimmed argument
+ * must be exactly one JSON value matching `type` — the strict script-result rule,
+ * no prose extraction. A `string` / enum `jaiph run` argument is raw text and does
+ * not pass through here (see {@link bindEntryArgs}). `type_ref`s are expanded
+ * against `modulePath` / `world`. Returns the canonical value, or a message
+ * prefixed `argument "<name>": …`.
  */
 export function checkEntryArg(
   world: TypeWorld,
@@ -251,8 +271,40 @@ export function checkEntryArg(
     const name = type.kind === "type_ref" ? type.name : "the declared type";
     return { ok: false, error: `${label}: ${expandErrorMessage(expanded.error, name)}` };
   }
-  const parsed = parseScriptResult(text, expanded.type, label);
-  return parsed.ok ? { ok: true, value: parsed.value, type: expanded.type } : { ok: false, error: parsed.message };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.trim());
+  } catch {
+    return { ok: false, error: `${label}: expected ${expectedTypePhrase(expanded.type)}, got ${JSON.stringify(text)}` };
+  }
+  const checked = checkValue(parsed, expanded.type, "script");
+  // `checkValue` names the top level "root" (meaningful for a nested script path);
+  // an entry argument is a single value, so the `argument "<name>"` label already
+  // names it — drop the redundant "root " prefix.
+  return checked.ok
+    ? { ok: true, value: checked.value, type: expanded.type }
+    : { ok: false, error: `${label}: ${checked.message.replace(/^root /, "")}` };
+}
+
+/**
+ * The explicit "argument omitted" marker the MCP / serve argv builder places in a
+ * non-trailing optional parameter's slot (named arguments become positional, so a
+ * middle hole cannot simply be dropped the way a trailing one is).
+ * {@link bindEntryArgs} reads it as absent. It is generated only by the argv
+ * builder, never typed on a `jaiph run` command line, and `""` is a present empty
+ * string — so an omitted argument is never confused with a present one.
+ */
+export const ABSENT_ARG = "__JAIPH_ARG_ABSENT__";
+
+/**
+ * The positional-argv wire form of a checked entry value, matching what
+ * {@link bindEntryArgs} decodes: a `string` / enum value is its raw text (never
+ * JSON-quoted); any other value is canonical JSON. The MCP / serve layer uses this
+ * so a JSON string field reaches the run as the same raw text a `jaiph run`
+ * command-line argument would, and binds identically.
+ */
+export function entryWireArg(type: TypeExpr, value: RecordValue): string {
+  return isRawTextEntryType(type) ? (value as string) : canonicalJson(value, type);
 }
 
 /** The subset of the runtime `Scope` the typed-parameter binders mutate. */
@@ -275,10 +327,12 @@ function bindCheckedParam(scope: EntryBindScope, name: string, value: RecordValu
 
 /**
  * Bind entry-def arguments (from `jaiph run` / `serve` / `jaiph mcp`) to the
- * declared parameters by position. A typed parameter's text is parsed and checked
- * against its type via {@link checkEntryArg}, binding a record / array into
- * `records` (field access reads it) or a scalar into `vars`; a failure names the
- * parameter and the caller runs no step. An untyped parameter binds text verbatim.
+ * declared parameters by position. A `string` / `string?` / string-enum parameter
+ * takes its argument as raw text, so adding a type to a parameter never changes how
+ * it is quoted on a `jaiph run` command line; every other typed parameter takes one
+ * JSON value (see {@link bindTypedEntryArg}). A record / array binds into `records`
+ * (field access reads it), a scalar into `vars`; a failure names the parameter and
+ * the caller runs no step. An untyped parameter binds text verbatim.
  */
 export function bindEntryArgs(
   scope: EntryBindScope,
@@ -290,27 +344,64 @@ export function bindEntryArgs(
   const optional = new Set(def.paramOptional ?? []);
   for (let i = 0; i < def.params.length; i += 1) {
     const name = def.params[i]!;
-    // A positional argument left off the entry (`jaiph run x.jh repo` with `who`
-    // undeclared past the end) is omitted. A missing optional parameter is absent
-    // (left unbound); a missing required one fails before any step runs — the same
-    // path and exit behaviour as a typed-argument error (rule 5).
-    if (i >= args.length) {
+    // An omitted parameter: a trailing argument left off the entry (fewer args than
+    // params) or the explicit {@link ABSENT_ARG} marker the MCP / serve argv builder
+    // leaves in a non-trailing optional's slot. A missing optional is absent (left
+    // unbound); a missing required one fails before any step runs. An explicit `""`
+    // is a present empty string, not absent (rule 5).
+    if (i >= args.length || args[i] === ABSENT_ARG) {
       if (optional.has(name)) continue;
       return { ok: false, error: `missing argument "${name}"` };
     }
-    // An empty positional slot (a non-trailing omitted optional, which the MCP /
-    // serve argv builder leaves as "") is absent. An explicit JSON value — `""`
-    // for a `string?`, or any record / array JSON — is present and checked below.
-    if (args[i] === "" && optional.has(name)) continue;
     const declared = def.paramTypes?.[name];
     if (declared === undefined) {
       scope.vars.set(name, args[i]!);
       continue;
     }
-    const res = checkEntryArg(world, filePath, name, declared, args[i]!);
-    if (!res.ok) return { ok: false, error: res.error };
-    bindCheckedParam(scope, name, res.value, res.type);
+    const bound = bindTypedEntryArg(scope, world, filePath, name, declared, args[i]!);
+    if (!bound.ok) return bound;
   }
+  return { ok: true };
+}
+
+/**
+ * Bind one typed positional entry argument. A `string` / `string?` / string-enum
+ * parameter takes `text` as the raw argument, never JSON-decoded (`jaiph run f.jh
+ * hello` binds `hello`; `jaiph run f.jh '"hi"'` binds `"hi"` with its quotes); an
+ * enum checks the raw text against its members. A `number`, `boolean`, record, or
+ * array parameter takes one JSON value through the strict {@link checkEntryArg}, as
+ * a typed script result does.
+ */
+function bindTypedEntryArg(
+  scope: EntryBindScope,
+  world: TypeWorld,
+  filePath: string,
+  name: string,
+  declared: TypeExpr,
+  text: string,
+): { ok: true } | { ok: false; error: string } {
+  const label = `argument "${name}"`;
+  const expanded = expandType(declared, filePath, world);
+  if (!expanded.ok) {
+    const tn = declared.kind === "type_ref" ? declared.name : "the declared type";
+    return { ok: false, error: `${label}: ${expandErrorMessage(expanded.error, tn)}` };
+  }
+  const type = expanded.type;
+  if (type.kind === "enum") {
+    if (!type.values.includes(text)) {
+      const allowed = type.values.map((v) => `"${v}"`).join(" | ");
+      return { ok: false, error: `${label}: must be one of ${allowed}, got "${text}"` };
+    }
+    scope.vars.set(name, text);
+    return { ok: true };
+  }
+  if (type.kind === "scalar" && type.type === "string") {
+    scope.vars.set(name, text);
+    return { ok: true };
+  }
+  const res = checkEntryArg(world, filePath, name, declared, text);
+  if (!res.ok) return { ok: false, error: res.error };
+  bindCheckedParam(scope, name, res.value, res.type);
   return { ok: true };
 }
 
@@ -329,6 +420,10 @@ export function materializeTypedParams(scope: EntryBindScope, def: Def, filePath
     if (declared === undefined) continue;
     const text = scope.vars.get(name);
     if (text === undefined) continue;
+    const expanded = expandType(declared, filePath, world);
+    // A `string` / enum parameter is raw text, never a JSON value, so it is left as
+    // bound — re-parsing it would strip the quotes off a literal `"hi"` entry arg.
+    if (expanded.ok && isRawTextEntryType(expanded.type)) continue;
     const res = checkEntryArg(world, filePath, name, declared, text);
     if (res.ok) bindCheckedParam(scope, name, res.value, res.type);
   }

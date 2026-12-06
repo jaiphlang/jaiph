@@ -77,7 +77,8 @@ test("optional parameter: absent at the call yields the default, present yields 
       "",
     ].join("\n");
     assert.equal((await runProgram(root, src)).returned, "hello world", "absent");
-    assert.equal((await runProgram(root, src, ['"Alice"'])).returned, "hello Alice", "present");
+    // A string? argument is raw text on the command line (not JSON-decoded).
+    assert.equal((await runProgram(root, src, ["Alice"])).returned, "hello Alice", "present");
   });
 });
 
@@ -107,8 +108,8 @@ test("optional parameter: present-empty string passes through as a present value
       "}",
       "",
     ].join("\n");
-    // Explicit JSON "" is a present empty string, so `??` keeps it (never the default).
-    assert.equal((await runProgram(root, src, ['""'])).returned, "[]");
+    // An explicit empty string is a present empty string, so `??` keeps it (never the default).
+    assert.equal((await runProgram(root, src, [""])).returned, "[]");
   });
 });
 
@@ -127,7 +128,7 @@ test("optional parameter: absence passes through two def calls", async () => {
       "",
     ].join("\n");
     assert.equal((await runProgram(root, src)).returned, "inner:D", "absent through both");
-    assert.equal((await runProgram(root, src, ['"X"'])).returned, "inner:X", "present through both");
+    assert.equal((await runProgram(root, src, ["X"])).returned, "inner:X", "present through both");
   });
 });
 
@@ -162,8 +163,8 @@ test("entry: a missing required argument fails before any step with the message"
     assert.match(missing.error, /missing argument "target"/);
     // A missing optional argument is absent; a present required one binds.
     assert.equal((await runNamed(root, src, ["repo"])).returnValue, "repo|d");
-    // An explicit JSON "" for the string? is a present empty string (rule 5).
-    assert.equal((await runNamed(root, src, ["repo", '""'])).returnValue, "repo|");
+    // An explicit "" for the string? is a present empty string (rule 5).
+    assert.equal((await runNamed(root, src, ["repo", ""])).returnValue, "repo|");
   });
 });
 
@@ -177,7 +178,8 @@ test("entry: an explicit empty string for a record-typed optional is a parse err
       "}",
       "",
     ].join("\n");
-    const r = await runNamed(root, src, ['""']);
+    // For a record parameter `""` stays a JSON value and is a parse error (rule 5).
+    const r = await runNamed(root, src, [""]);
     assert.notEqual(r.status, 0);
     assert.match(r.error, /argument "r"/);
   });

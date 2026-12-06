@@ -102,7 +102,9 @@ export default [
       // 2127 -> 2156: optional parameters (`name: T?`) thread absence through def
       // calls — the resolveArgs absence check and the executeDef / executeLocalDef
       // param binders that bind an absent arg as absent instead of "".
-      "max-lines": ["error", { max: 2156, skipBlankLines: true, skipComments: true }],
+      // 2156 -> 2151: raw-text string parameters — the entry absence check now reads
+      // the explicit ABSENT_ARG marker instead of recomputing the optional/"" case.
+      "max-lines": ["error", { max: 2151, skipBlankLines: true, skipComments: true }],
     },
   },
   {

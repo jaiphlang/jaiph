@@ -155,12 +155,12 @@ async function handleInvoke(ctx: ServeContext, req: ServeRequest, params: string
   const validated = validateToolArgs(spec, raw);
   if (!validated.ok) {
     if (validated.kind === "type") return errorResponse(400, "E_BAD_ARGS", validated.message);
-    const list = validated.names.join(", ");
+    const list = validated.names.map((n) => `"${n}"`).join(", ");
     return errorResponse(
       400,
       "E_BAD_ARGS",
       validated.kind === "missing"
-        ? `missing or non-string argument(s) for "${spec.name}": ${list}`
+        ? `missing argument ${list} for "${spec.name}"`
         : `unexpected argument(s) for "${spec.name}": ${list}`,
     );
   }

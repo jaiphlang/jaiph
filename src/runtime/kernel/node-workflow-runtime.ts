@@ -29,7 +29,7 @@ import { buildStepDisplayParamPairs } from "./format-params";
 import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import type { DefMetadata } from "../../types";
 import { interpolateDefMetadata, resolveModuleMetadata } from "../../config";
-import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, bindRecordConst, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, type RecordValue, type TypeWorld } from "./schema";
+import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, bindRecordConst, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, ABSENT_ARG, type RecordValue, type TypeWorld } from "./schema";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, type LiteralBuildHost, type BuildResult } from "./build-literal";
 import {
@@ -846,18 +846,15 @@ export class NodeWorkflowRuntime {
     const crossModuleNested = callerModulePath !== calleeModulePath;
     return this.executeManagedStep("def", `${defName}`, args, async (io) => {
       const metadataVars = this.newScopeVars(resolved.filePath, scope.vars, scope.env);
-      // Bind parameters by position, carrying optional-value absence instead of ""
-      // (optional values, rule 7). An absent arg (a nested call that resolved an
-      // optional source to absent), a trailing omitted optional, or — at the entry —
-      // an empty optional slot, binds the parameter as absent rather than present "".
-      const optionalParams = new Set(resolved.def.paramOptional ?? []);
-      const entryMode = !inheritCallerMetadataScope;
+      // Bind parameters by position, carrying optional-value absence rather than ""
+      // (optional values, rule 7). A parameter is absent when its arg is omitted (a
+      // trailing argument left off), when a nested call resolved an optional source to
+      // absent (`absentArgs`), or when the MCP / serve argv builder marked a
+      // non-trailing optional hole with {@link ABSENT_ARG}. An explicit `""` is a
+      // present empty string, never absent (rule 5).
       const absentParams = new Set<string>();
       resolved.def.params.forEach((name, i) => {
-        const absent =
-          i >= args.length ||
-          absentArgs?.has(i) ||
-          (entryMode && optionalParams.has(name) && args[i] === "");
+        const absent = i >= args.length || absentArgs?.has(i) || args[i] === ABSENT_ARG;
         if (absent) {
           metadataVars.delete(name);
           absentParams.add(name);

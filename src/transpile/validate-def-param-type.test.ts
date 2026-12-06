@@ -161,3 +161,65 @@ test("arity still reported independently of typed-argument checks", () => {
     /expects 1 argument/,
   );
 });
+
+// Item 3: a scalar-typed parameter carries its declared static type inside the def
+// (it was statically typed `string` before, so a same-type assignment failed with
+// "expected <T>, got string"). One case per scalar kind, plus an optional scalar.
+
+test("a number parameter is assignable to a number const and record field", () => {
+  expectOk([
+    "type Out = { count: number }",
+    "export def main(n: number): Out {",
+    "  const m: number = n",
+    "  return { count: m }",
+    "}",
+  ]);
+});
+
+test("a boolean parameter is a boolean, not a string", () => {
+  expectOk(["export def main(b: boolean) {", "  const m: boolean = b", '  log "${m}"', "}"]);
+});
+
+test("an enum parameter keeps its enum type", () => {
+  expectOk([
+    'type Choice = "a" | "b"',
+    "export def main(c: Choice) {",
+    "  const m: Choice = c",
+    '  log "${m}"',
+    "}",
+  ]);
+});
+
+test("an array parameter keeps its array type", () => {
+  expectOk(["export def main(xs: [string]) {", "  const m: [string] = xs", '  log "${m}"', "}"]);
+});
+
+test("a typed def can return a scalar parameter in a record", () => {
+  expectOk([
+    "type Out = { count: number }",
+    "def f(n: number): Out {",
+    "  return { count: n }",
+    "}",
+    "export def main(n: number): Out {",
+    "  return f(n)",
+    "}",
+  ]);
+});
+
+test("a number parameter is not assignable to a string const (the type is enforced)", () => {
+  expectError(
+    ["export def main(n: number) {", "  const m: string = n", '  log "${m}"', "}"],
+    /"m" is not assignable to string: expected string, got number/,
+  );
+});
+
+test("an optional scalar parameter needs ?? before use", () => {
+  expectError(
+    ["export def main(n: number?) {", "  const m: number = n", '  log "${m}"', "}"],
+    /"n" is optional; write n \?\? <default>/,
+  );
+});
+
+test("an optional scalar parameter is usable with ??", () => {
+  expectOk(["export def main(n: number?) {", "  const m: number = n ?? 0", '  log "${m}"', "}"]);
+});

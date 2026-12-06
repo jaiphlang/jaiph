@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { validateToolArgs, positionalToolArgs } from "./tool-args";
+import { ABSENT_ARG } from "../../runtime";
 import type { McpToolSpec } from "./mcp-tools";
 import type { TypeExpr } from "../../prompt-schema";
 
@@ -46,7 +47,8 @@ test("a string/enum parameter takes a plain string as the value, not as JSON tex
   });
   const r = validateToolArgs(s, { label: "hi", status: "ok" });
   assert.ok(r.ok);
-  assert.deepEqual(r.args, { label: '"hi"', status: '"ok"' });
+  // The wire form of a string / enum value is the raw text, matching `jaiph run`.
+  assert.deepEqual(r.args, { label: "hi", status: "ok" });
 });
 
 test("a number/boolean parameter accepts a native value", () => {
@@ -86,16 +88,28 @@ test("a declared-type mismatch is a type error carrying the argument message", (
 test("positionalToolArgs drops a trailing omitted optional (so the entry binds it absent)", () => {
   const s = spec({ params: ["p", "note"], paramTypes: { p: POINT, note: { kind: "scalar", type: "string" } }, optionalParams: ["note"] });
   assert.deepEqual(positionalToolArgs(s, { p: '{"x":1}' }), ['{"x":1}']);
-  assert.deepEqual(positionalToolArgs(s, { p: '{"x":1}', note: '"hi"' }), ['{"x":1}', '"hi"']);
+  assert.deepEqual(positionalToolArgs(s, { p: '{"x":1}', note: "hi" }), ['{"x":1}', "hi"]);
+});
+
+test("positionalToolArgs marks a non-trailing omitted optional absent, never \"\"", () => {
+  const s = spec({
+    params: ["note", "target"],
+    paramTypes: { note: { kind: "scalar", type: "string" }, target: { kind: "scalar", type: "string" } },
+    optionalParams: ["note"],
+  });
+  // `note` omitted but `target` present: the middle hole is the explicit absent
+  // marker, never "" (which is now a present empty string the entry would bind).
+  assert.deepEqual(positionalToolArgs(s, { target: "x" }), [ABSENT_ARG, "x"]);
 });
 
 test("an optional string? parameter given \"\" is a present empty string, not absent (rule 5)", () => {
   const s = spec({ params: ["p", "note"], paramTypes: { p: POINT, note: { kind: "scalar", type: "string" } }, optionalParams: ["note"] });
   const r = validateToolArgs(s, { p: { x: 1 }, note: "" });
   assert.ok(r.ok);
-  assert.deepEqual(r.args, { p: '{"x":1}', note: '""' });
-  // The present-empty slot is canonical "" (not empty), so the positional is kept, not dropped.
-  assert.deepEqual(positionalToolArgs(s, r.args), ['{"x":1}', '""']);
+  // A string value wires as raw text, so a present empty string is the empty slot.
+  assert.deepEqual(r.args, { p: '{"x":1}', note: "" });
+  // `note` is present (in the args map), so the positional is kept, not dropped.
+  assert.deepEqual(positionalToolArgs(s, r.args), ['{"x":1}', ""]);
 });
 
 test("an optional record parameter given \"\" is a type error (strict JSON, rule 5)", () => {
