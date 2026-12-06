@@ -17,6 +17,7 @@ Typed records were unreleased, so these replace the earlier syntax outright. Mig
 - a bare optional read → `<expr> ?? <default>`.
 - a literal `${` in an orchestration string → `\${`.
 - a JSON-quoted `string` argument on `jaiph run` → the raw text (`jaiph run f.jh hello`, not `'"hello"'`).
+- an entry argument callers may leave off → declare it `name: string?` and read it with `name ?? ""`. This one also affects released programs: `jaiph run`, `jaiph mcp`, and `jaiph serve` now fail a missing argument with `missing argument "<name>"` before any step, even for an untyped parameter, which used to be left unbound.
 
 ## All changes
 

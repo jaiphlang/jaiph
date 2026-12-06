@@ -265,7 +265,8 @@ def dispatch_review(mode, scope, report_file) {
   }
 }
 
-export def main(scope) {
+export def main(scope_arg: string?) {
+  const scope = scope_arg ?? ""
   git.in_git_repo()
 
   const mode = match scope {
