@@ -19,40 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Typed records follow-up: harden JSON ingress (prototype keys, numbers, NUL, extraction cost) #dev-ready
-
-Text becomes a record in four places: `prompt … returns T` (`extractJson` + `checkValue`), `script … returns T` and typed entry / def arguments (`parseScriptResult` / `checkEntryArg`), and typed `mock def` values (`runtime-mock.ts`). All live in `src/runtime/kernel/schema.ts`. Parsing is native `JSON.parse`, so escapes, `\uXXXX`, deep nesting (1e6 levels: 95 ms, no stack issue) and 50 MB strings are handled correctly. Unknown keys are already dropped at every level, and the stored value is the canonical copy, not the raw text. The audit found five defects in what happens around the parse. Each was reproduced against `dist/`.
-
-### Current behavior
-
-1. **Inherited keys are treated as present.** `checkAt`, `canonicalize`, and `walkRecord` test fields with `name in obj`, which follows the prototype chain. `type T = { a: string, toString?: string }` compiles. A script printing `{"a":"x"}` then fails with `script "load" returns T: toString expected string, got function`, although the field is optional and absent. A required `constructor` gives the same wrong message instead of `missing required field`. Through `walkRecord`, an absent optional `toString` would read as the function's source text.
-2. **A `__proto__` field silently vanishes.** `type T = { __proto__: { x: string } }` is accepted. The checked value comes out as `{}`, and `out.__proto__ = …` swaps that object's prototype. This only affects the local object, not `Object.prototype`, but the data is lost without an error.
-3. **Overflowing numbers become `null`.** `{"n":1e400}` parses to `Infinity`, passes `typeof === "number"`, and canonical JSON emits `{"n":null}` for a required `number`. The spec says canonical JSON never contains `null`. `9007199254740993` silently becomes `9007199254740992`, which corrupts large IDs. `-0` becomes `0`, which is fine.
-4. **NUL bytes fail late, with an internal message.** `{"a":"x\u0000y"}` is accepted. Passing `r.a` to a script then fails with Node's `The argument 'args[1]' must be a string without null bytes`. Lone surrogates (`"\ud800"`) are accepted and turn into U+FFFD when written as UTF-8, a silent change.
-5. **`extractJson` is quadratic in line length.** For each `{` on a line, `balancedObjectEnd` scans to the end of the line. Timings on a line of N `{`: 8,000 takes 107 ms and 32,000 takes 1.7 s, so 1 MB would take about 30 minutes. A prompt-injected agent reply can hang the run.
-
-### Required behavior
-
-1. Use `Object.hasOwn` (or an equivalent own-property check) for every field lookup in `schema.ts`, `build-literal.ts`, and `runtime-mock.ts`. A grep for `" in "` on record values in `src/runtime/kernel/` and `src/type-world.ts` should find none left.
-2. The compiler rejects the field names `__proto__`, `constructor`, and `prototype` in `type` declarations, inline types, `returns "{ … }"` strings, and record literals, with `E_VALIDATE field name "<name>" is reserved`. Even so, JSON input carrying those keys must not change any object's prototype (build checked records with `Object.defineProperty`, or with `Object.create(null)` objects converted at the end; pick one and test it).
-3. A `number` field accepts only finite values: `Number.isFinite`, else `<where> expected a finite number`. An integer outside ±(2^53−1) is rejected with `<where> number <text> is outside the safe integer range; declare the field as string`. Detect that by checking `Number.isInteger(v) && !Number.isSafeInteger(v)`.
-4. A `string` value or enum value containing U+0000 is rejected with `<where> contains a NUL character`. A value that is not well-formed UTF-16 (`!v.isWellFormed()`) is rejected with `<where> contains an unpaired surrogate`. Object keys are not checked, because unknown keys are dropped anyway.
-5. `extractJson` runs in linear time per line, or caps its work. A 1 MB line of `{` and a 1 MB line of `{"a":` must finish in under 1 s, and the existing extraction tests must still pass. Acceptable approaches: one string-aware pass that records matching close positions, or a cap on the starting `{` positions tried per line (for example, the last 64), documented in a comment.
-6. Every check above applies on all four ingress paths, through the shared `checkAt`. Prompt messages keep the `prompt response field "…"` wording, and script, entry, and mock messages keep the bare-path wording.
-
-### Null (pin current behavior, no change)
-
-The type language has no null type. In JSON input, a `null` record field means absent: allowed for `name?:`, and `missing required field` for a required field. A `null` array element or root is a type error (`expected string, got null`). Canonical JSON never emits `null`, because absent optionals are omitted. Add tests that pin each of these on the script path and the prompt path.
-
-### Acceptance
-
-- Unit tests in `src/runtime/kernel/schema.test.ts` (or a new `schema-hardening.test.ts`) for every item in Current behavior, each failing before the fix.
-- A runtime test that a typed script with an absent optional `toString`-like field, but under an allowed name, still binds correctly. Also compile-error tests for the reserved names, with line and column, added to `test-fixtures/compiler-txtar/` and the snapshot refreshed.
-- An e2e or runtime test: a typed script that prints `{"a":"x\u0000y"}` fails at the script step with the NUL message, not at a later call.
-- A timing test for item 5, with a generous bound so it is not flaky.
-- `docs/language.md` (typed returns / record section): add one short "What JSON is accepted" list covering finite numbers, the safe integer range, no NUL, null means absent, unknown keys dropped, and duplicate keys keep the last value. Add one row to the `docs/grammar.md` validation catalog for the reserved field names. CHANGELOG entry under Unreleased.
-- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
-
 ## Breaking: `for` iterates arrays only; remove line iteration over strings #dev-ready
 
 A string is always a string (`design/2026-12-05-typed-records.md`, Model). `for x in <string>` splitting on newlines is the last place the language silently turns text into structure, so it goes. `for` keeps its syntax and iterates **typed arrays only**: an array field (`r.changes`), an array-typed binding or parameter, or a `for` iterator whose element is itself an array. To loop over lines, a script declares `returns { items: [string] }` and prints JSON. There is no compatibility mode, no deprecation warning, and no flag.

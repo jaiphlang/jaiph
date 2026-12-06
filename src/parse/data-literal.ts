@@ -8,7 +8,7 @@
 // can reach it without the two forming an import cycle.
 
 import type { Expr, RecordLitField, SourceLoc } from "../types";
-import { fail } from "./core";
+import { checkReservedFieldName, fail } from "./core";
 import type { Token } from "./lexer";
 import { blockBody, dedentTripleQuotedBody, tripleQuoteBodyToRaw, validateInterpolation } from "./triple-quote";
 
@@ -90,6 +90,7 @@ function parseRecordTok(p: TokParser, loc: SourceLoc): Expr {
     if (t.kind !== "ident") failTok(p, t, "expected a field name in record literal");
     const name = t.text;
     const fieldLoc: SourceLoc = { line: t.line, col: t.col };
+    checkReservedFieldName(p.filePath, name, fieldLoc.line, fieldLoc.col);
     p.i += 1;
     if (!isPunctTok(p.toks[p.i], ":")) failTok(p, p.toks[p.i], `expected ':' after field "${name}"`);
     p.i += 1;

@@ -1,7 +1,7 @@
 import type { ChannelDef, DefRef } from "../types";
 import type { Token } from "./lexer";
 import { parseTypeExpr } from "../prompt-schema";
-import { fail, isRef } from "./core";
+import { fail, failTypeParse, isRef } from "./core";
 import { adjacent, isPunct, tokenizeLine } from "./body-cursor";
 
 const INVALID_CHANNEL =
@@ -76,7 +76,7 @@ export function parseChannelLine(
     }
     const parsed = parseTypeExpr(typeText);
     if (!parsed.ok) {
-      fail(filePath, parsed.message, lineNo, colonTok.col + 1);
+      failTypeParse(filePath, parsed.code, parsed.message, lineNo, colonTok.col + 1);
     }
     payloadType = parsed.type;
     afterIdx = arrowIdx >= 0 ? arrowIdx : toks.length;

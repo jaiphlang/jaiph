@@ -14,7 +14,7 @@
 
 import type { Expr, RecordLitField, SourceLoc } from "../types";
 import { createTrivia, type Trivia } from "./trivia";
-import { fail } from "./core";
+import { checkReservedFieldName, fail } from "./core";
 import type { BodyCursor } from "./body-cursor";
 import { parseCallRef, parseCallRefMultiline } from "./call-args";
 import { parseAnonymousInlineScript, startsScript } from "./inline-script";
@@ -282,6 +282,7 @@ export function parseRecordLit(
       fail(cursor.filePath, "expected a field name in record literal (e.g. { name: value })", fieldLoc.line, fieldLoc.col);
     }
     const name = nameMatch[0];
+    checkReservedFieldName(cursor.filePath, name, fieldLoc.line, fieldLoc.col);
     r.pos += name.length;
     skipInlineWs(r);
     if (r.line[r.pos] !== ":") {

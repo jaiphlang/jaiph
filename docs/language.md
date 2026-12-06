@@ -111,6 +111,17 @@ export def main(diff) {
 | Resolution | Every type reference must resolve to a local `type` or to `alias.Name` of an imported module's **exported** type. An unknown name is `E_VALIDATE` (listing the types in scope); a non-exported import is `E_VALIDATE` (`"Review" is not exported from module "lib"`). |
 | Recursion | A type that refers to itself, directly or through other types, is `E_VALIDATE` (`recursive type "A": A -> B -> A`). |
 | Export / import | `export type` makes a type reachable as `alias.Name` from importing modules, the same rule as `export def`. |
+| Reserved field names | A record field may not be named `__proto__`, `constructor`, or `prototype` (`E_VALIDATE field name "<name>" is reserved`), in a `type`, an inline type, a `returns "{ … }"` string, or a [record literal](#record-literals). See the [validation catalog](grammar.md#validation-catalog). |
+
+#### What JSON is accepted
+{: #what-json-is-accepted}
+
+The same rules apply everywhere text becomes a record, whether it comes from a [prompt](#prompt-agent-interaction) or [script](#script) `returns T`, a typed entry argument, or a typed `mock`:
+
+- A `number` must be **finite** and, if an integer, within the safe range ±(2⁵³−1). `1e400` parses to `Infinity`, and a 17-digit id past that range is `E_VALIDATE`, so declare an out-of-range id as a `string`.
+- A `string` or enum value may not contain a **NUL** character or an **unpaired surrogate**.
+- `null` means **absent**: allowed for an optional `name?:` field, a `missing required field` error for a required one, and a type error as an array element or the root. Canonical JSON never contains `null` (absent optionals are omitted).
+- **Unknown keys are dropped** (object keys are not themselves validated), and **duplicate keys keep the last value** (`JSON.parse` semantics). The stored value is the canonical copy, not the raw text.
 
 ## Def body — step types
 

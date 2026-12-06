@@ -1148,3 +1148,51 @@ export def main() {
     }
   }
 }
+
+=== reserved field name in a type declaration
+# @expect error E_VALIDATE "field name "constructor" is reserved"
+--- input.jh
+type T = { constructor: string }
+export def main() {
+  log "done"
+}
+
+=== reserved field name in an inline def return type
+# @expect error E_VALIDATE "field name "prototype" is reserved"
+--- input.jh
+export def main(): { prototype: string } {
+  return { x: "y" }
+}
+
+=== reserved field name in an inline def parameter type
+# @expect error E_VALIDATE "field name "__proto__" is reserved"
+--- input.jh
+export def main(r: { __proto__: string }) {
+  log "done"
+}
+
+=== reserved field name in a returns schema string
+# @expect error E_VALIDATE "field name "constructor" is reserved"
+--- input.jh
+export def main() {
+  const r = prompt "hi" returns "{ constructor: string }"
+  log "done"
+}
+
+=== reserved field name in a const record literal
+# @expect error E_VALIDATE "field name "__proto__" is reserved"
+--- input.jh
+export def main() {
+  const r = { __proto__: "x" }
+  log "done"
+}
+
+=== reserved field name in a data record literal argument
+# @expect error E_VALIDATE "field name "prototype" is reserved"
+--- input.jh
+def sink(x) {
+  log "${x}"
+}
+export def main() {
+  sink({ prototype: "x" })
+}

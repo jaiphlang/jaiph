@@ -208,3 +208,72 @@ test("async load() resolves to the record", async () => {
     assert.equal(r.returned, "prod");
   });
 });
+
+/** Build + run a program with a custom `returns T` type and script body. */
+async function runTyped(
+  root: string,
+  typeDecl: string,
+  scriptBody: string,
+  mainLines: string[],
+): Promise<{ status: number; err: string; returned: string }> {
+  const jh = join(root, "m.jh");
+  writeFileSync(
+    jh,
+    [
+      typeDecl,
+      "script load = '''",
+      ...scriptBody.split("\n").map((l) => `  ${l}`),
+      "'''",
+      "returns T",
+      "export def main() {",
+      ...mainLines.map((l) => `  ${l}`),
+      "}",
+      "",
+    ].join("\n"),
+  );
+  const { scriptsDir } = buildScripts(jh, root);
+  const runtime = new NodeWorkflowRuntime(buildRuntimeGraph(jh), {
+    env: { ...process.env, JAIPH_RUNS_DIR: join(root, ".jaiph", "runs"), JAIPH_SCRIPTS: scriptsDir, JAIPH_WORKSPACE: root },
+    cwd: root,
+    suppressLiveEvents: true,
+  });
+  const status = await runtime.runMain([]);
+  const runDir = runtime.getRunDir();
+  let returned = "";
+  try {
+    returned = status === 0 ? readFileSync(join(runDir, "return_value.txt"), "utf8") : "";
+  } catch { /* no return */ }
+  return { status, err: mainErr(runtime), returned };
+}
+
+test("an absent optional field (allowed name) binds, reads as empty, and is omitted", async () => {
+  await withTempDir(async (root) => {
+    // `summary?` is an allowed name. Before the own-property fix, an optional
+    // field sharing an Object.prototype name read the inherited member; here the
+    // allowed optional simply reads as "" and is dropped from canonical output.
+    const r = await runTyped(
+      root,
+      "type T = { name: string, summary?: string }",
+      `printf '%s' '{"name":"api"}'`,
+      ["const c = load()", 'log "[${c.summary}]"', "return c"],
+    );
+    assert.equal(r.status, 0, r.err);
+    assert.equal(r.returned, '{"name":"api"}');
+  });
+});
+
+test("a NUL byte in a typed script value fails at the script step with the NUL message", async () => {
+  await withTempDir(async (root) => {
+    // The script prints the JSON escape `\u0000`, which parses to a real NUL in
+    // the string value. It must fail here (at `load`) with the NUL message, not
+    // later when `r.a` is handed to a subprocess as a null-byte-bearing argument.
+    const r = await runTyped(
+      root,
+      "type T = { a: string }",
+      String.raw`printf '%s' '{"a":"x\u0000y"}'`,
+      ["const c = load()", "return c"],
+    );
+    assert.notEqual(r.status, 0);
+    assert.match(r.err, /script "load" returns T: a contains a NUL character/);
+  });
+});

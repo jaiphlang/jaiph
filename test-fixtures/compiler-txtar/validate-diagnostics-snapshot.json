@@ -890,6 +890,60 @@
       "message": "enum field \"v\" allows \"approve\" | \"reject\"; got \"maybe\""
     }
   ],
+  "validate-errors.txt > reserved field name in a type declaration": [
+    {
+      "file": "input.jh",
+      "line": 1,
+      "col": 10,
+      "code": "E_VALIDATE",
+      "message": "field name \"constructor\" is reserved"
+    }
+  ],
+  "validate-errors.txt > reserved field name in an inline def return type": [
+    {
+      "file": "input.jh",
+      "line": 1,
+      "col": 19,
+      "code": "E_VALIDATE",
+      "message": "field name \"prototype\" is reserved"
+    }
+  ],
+  "validate-errors.txt > reserved field name in an inline def parameter type": [
+    {
+      "file": "input.jh",
+      "line": 1,
+      "col": 17,
+      "code": "E_VALIDATE",
+      "message": "field name \"__proto__\" is reserved"
+    }
+  ],
+  "validate-errors.txt > reserved field name in a returns schema string": [
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "field name \"constructor\" is reserved"
+    }
+  ],
+  "validate-errors.txt > reserved field name in a const record literal": [
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 15,
+      "code": "E_VALIDATE",
+      "message": "field name \"__proto__\" is reserved"
+    }
+  ],
+  "validate-errors.txt > reserved field name in a data record literal argument": [
+    {
+      "file": "input.jh",
+      "line": 5,
+      "col": 10,
+      "code": "E_VALIDATE",
+      "message": "field name \"prototype\" is reserved"
+    }
+  ],
   "validate-errors-multi-module.txt > duplicate import alias": [
     {
       "file": "main.jh",

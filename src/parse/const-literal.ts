@@ -7,7 +7,7 @@ import type { Expr, SourceLoc, StepDef } from "../types";
 import type { Trivia } from "./trivia";
 import type { BodyCursor } from "./body-cursor";
 import { parseTypeExpr } from "../prompt-schema";
-import { CONST_DECL_SHAPE_MESSAGE, fail, isReservedBuiltinName } from "./core";
+import { CONST_DECL_SHAPE_MESSAGE, fail, failTypeParse, isReservedBuiltinName } from "./core";
 import { isPunct } from "./body-cursor";
 import { parseLiteralValue } from "./record-literal";
 import { parseConstRhs } from "./const-rhs";
@@ -102,7 +102,7 @@ export function tryParseAnnotatedConst(c: BlockCtx): BlockResult | null {
   const annotationText = c.innerRaw.slice(colonTok!.col, eqTok.col - 1).trim();
   const parsedType = parseTypeExpr(annotationText);
   if (!parsedType.ok) {
-    fail(c.filePath, parsedType.message, c.innerNo, colonTok!.col + 1);
+    failTypeParse(c.filePath, parsedType.code, parsedType.message, c.innerNo, colonTok!.col + 1);
   }
   const rhs = c.innerRaw.trimEnd().slice(eqTok.col).trim();
   if (rhs === "") {

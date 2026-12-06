@@ -45,91 +45,44 @@ export type RecordValue =
   | RecordValue[]
   | { [key: string]: RecordValue };
 
-/**
- * Index just past the `}` that closes the `{` at `from`, ignoring braces inside
- * JSON string literals (`"…"` with backslash escapes); -1 if it never closes.
- */
-function balancedObjectEnd(text: string, from: number): number {
-  let depth = 0;
-  let inString = false;
-  for (let i = from; i < text.length; i++) {
-    const c = text[i];
-    if (inString) {
-      if (c === "\\") i++;
-      else if (c === '"') inString = false;
-      continue;
-    }
-    if (c === '"') inString = true;
-    else if (c === "{") depth++;
-    else if (c === "}" && --depth === 0) return i + 1;
-  }
-  return -1;
+/** Own-property check that never walks the prototype chain (`"toString" in obj`
+ *  would follow it and read an inherited member as if the field were present). */
+function hasOwn(obj: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
 }
 
-/** Try to extract a JSON object from the raw prompt response using multiple strategies. */
-export function extractJson(raw: string): { obj: Record<string, unknown>; source: string } | null {
-  const lines = raw.split(/\n/).filter((l) => l.trim().length > 0);
-  const lastLine = lines.length > 0 ? lines[lines.length - 1].trim() : "";
-  const fence = "```";
-  const fencedPattern = new RegExp(fence + "(?:json)?\\s*([\\s\\S]*?)" + fence, "gi");
-  const fencedMatches = [...raw.matchAll(fencedPattern)];
-  const fencedJson = fencedMatches.length > 0 ? String(fencedMatches[fencedMatches.length - 1][1] || "").trim() : "";
-  const objectLine = [...lines].reverse().map((l) => l.trim()).find((l) => l.startsWith("{") && l.endsWith("}")) || "";
-  const embeddedJson = (() => {
-    for (const line of [...lines].reverse()) {
-      const trimmed = line.trim();
-      const startIdx = trimmed.indexOf("{");
-      if (startIdx > 0) {
-        const endIdx = trimmed.lastIndexOf("}");
-        if (endIdx > startIdx) return trimmed.slice(startIdx, endIdx + 1);
-      }
-    }
-    return "";
-  })();
-  // Scan lines from the end; on the first line holding a JSON object, take the
-  // LONGEST object that parses. Prose before the answer can contain a small
-  // parseable object (`{ }`, `{"a":1}`), and the answer itself can contain braces
-  // inside string values, so: count braces outside JSON strings only, and prefer
-  // the largest object on the line over the first one found.
-  const balancedObject = (() => {
-    for (const line of [...lines].reverse()) {
-      const trimmed = line.trim();
-      let best = "";
-      for (let from = trimmed.indexOf("{"); from >= 0; from = trimmed.indexOf("{", from + 1)) {
-        const end = balancedObjectEnd(trimmed, from);
-        if (end < 0 || end - from <= best.length) continue;
-        const slice = trimmed.slice(from, end);
-        try {
-          const o = JSON.parse(slice);
-          if (typeof o === "object" && o !== null && !Array.isArray(o)) best = slice;
-        } catch { /* not JSON; try the next "{" */ }
-      }
-      if (best) return best;
-    }
-    return "";
-  })();
+/**
+ * Assign `value` as an own data property, bypassing any setter. A field named
+ * `__proto__` assigned with `out[name] = …` would run the prototype setter and
+ * swap the object's prototype; `defineProperty` cannot. The compiler rejects
+ * reserved field names, but a `--raw` run reloads without validation, so the
+ * runtime stays defensive here.
+ */
+function setField(out: { [key: string]: RecordValue }, name: string, value: RecordValue): void {
+  Object.defineProperty(out, name, { value, writable: true, enumerable: true, configurable: true });
+}
 
-  const candidates = [balancedObject, lastLine, fencedJson, objectLine, embeddedJson]
-    .filter((v, i, arr) => v.length > 0 && arr.indexOf(v) === i);
+/** True when `s` is well-formed UTF-16 (no unpaired surrogate). Uses the ES2024
+ *  `String.prototype.isWellFormed` (present on Node ≥ 20) through a cast, since the
+ *  project's TS lib target predates it. */
+function isWellFormedString(s: string): boolean {
+  return (s as unknown as { isWellFormed(): boolean }).isWellFormed();
+}
 
-  let parseError: Error | null = null;
-  for (const candidate of candidates) {
-    try {
-      const obj = JSON.parse(candidate) as unknown;
-      if (typeof obj === "object" && obj !== null && !Array.isArray(obj)) {
-        return { obj: obj as Record<string, unknown>, source: candidate };
-      }
-    } catch (e) {
-      parseError = e as Error;
-    }
-  }
+// `extractJson` (prompt-only recovery of a `{ … }` object from raw text, which
+// may wrap it in prose or a fenced block) lives in the sibling
+// `schema-extract.ts`; re-exported so callers keep one import site.
+export { extractJson } from "./schema-extract";
 
-  if (parseError) {
-    process.stderr.write(`jaiph: prompt returned invalid JSON (parse error): ${parseError.message}\n`);
-    process.stderr.write(`Last line: ${lastLine.slice(0, 200)}${lastLine.length > 200 ? "..." : ""}\n`);
-  } else {
-    process.stderr.write("jaiph: prompt returned invalid JSON: root must be an object\n");
-  }
+/**
+ * A message if `s` is not a safe string value: a NUL byte would make Node reject
+ * it later as a subprocess argument ("must be a string without null bytes"), and
+ * an unpaired surrogate silently turns into U+FFFD when written as UTF-8. Keys
+ * are not checked (unknown keys are dropped anyway). `null` when the string is ok.
+ */
+function stringContentError(s: string, lead: string, where: string): string | null {
+  if (s.includes("\u0000")) return `${lead}${where} contains a NUL character`;
+  if (!isWellFormedString(s)) return `${lead}${where} contains an unpaired surrogate`;
   return null;
 }
 
@@ -167,14 +120,32 @@ function checkAt(path: string, v: unknown, type: TypeExpr, style: CheckStyle): C
   const lead = style === "script" ? "" : "prompt response ";
   const where = whereAt(style, path);
   if (type.kind === "scalar") {
-    if (typeof v === type.type) return { ok: true, value: v as RecordValue };
-    return { ok: false, message: `${lead}${where} expected ${type.type}, got ${typeName(v)}` };
+    if (typeof v !== type.type) {
+      return { ok: false, message: `${lead}${where} expected ${type.type}, got ${typeName(v)}` };
+    }
+    if (type.type === "number") {
+      // `1e400` parses to `Infinity` (would emit `null` in canonical JSON); a
+      // 17+ digit integer silently loses precision past 2^53-1 (corrupts IDs).
+      if (!Number.isFinite(v)) return { ok: false, message: `${lead}${where} expected a finite number` };
+      if (Number.isInteger(v as number) && !Number.isSafeInteger(v as number)) {
+        return {
+          ok: false,
+          message: `${lead}${where} number ${String(v)} is outside the safe integer range; declare the field as string`,
+        };
+      }
+    } else if (type.type === "string") {
+      const strErr = stringContentError(v as string, lead, where);
+      if (strErr) return { ok: false, message: strErr };
+    }
+    return { ok: true, value: v as RecordValue };
   }
   if (type.kind === "enum") {
     const allowed = type.values.map((x) => `"${x}"`).join(" | ");
     if (typeof v !== "string") {
       return { ok: false, message: `${lead}${where} expected one of ${allowed}, got ${typeName(v)}` };
     }
+    const strErr = stringContentError(v, lead, where);
+    if (strErr) return { ok: false, message: strErr };
     if (!type.values.includes(v)) {
       return { ok: false, message: `${lead}${where} must be one of ${allowed}, got "${v}"` };
     }
@@ -200,8 +171,10 @@ function checkAt(path: string, v: unknown, type: TypeExpr, style: CheckStyle): C
     const out: { [key: string]: RecordValue } = {};
     for (const f of type.fields) {
       const fp = path ? `${path}.${f.name}` : f.name;
-      // A key that is absent or `null` means absent; an absent required field is an error.
-      if (!(f.name in rec) || rec[f.name] === null) {
+      // A key that is absent or `null` means absent; an absent required field is an
+      // error. `hasOwn` (not `f.name in rec`) so an inherited member — `toString`,
+      // `constructor` — never reads as a present field.
+      if (!hasOwn(rec, f.name) || rec[f.name] === null) {
         if (f.optional) continue;
         return {
           ok: false,
@@ -212,7 +185,7 @@ function checkAt(path: string, v: unknown, type: TypeExpr, style: CheckStyle): C
       }
       const fv = checkAt(fp, rec[f.name], f.type, style);
       if (!fv.ok) return fv;
-      out[f.name] = fv.value;
+      setField(out, f.name, fv.value);
     }
     // Unknown keys are dropped (not copied into `out`).
     return { ok: true, value: out };
@@ -383,8 +356,8 @@ function canonicalize(value: unknown, type: TypeExpr): RecordValue {
     const rec = (value ?? {}) as Record<string, unknown>;
     const out: { [key: string]: RecordValue } = {};
     for (const f of type.fields) {
-      if (!(f.name in rec) || rec[f.name] === null || rec[f.name] === undefined) continue;
-      out[f.name] = canonicalize(rec[f.name], f.type);
+      if (!hasOwn(rec, f.name) || rec[f.name] === null || rec[f.name] === undefined) continue;
+      setField(out, f.name, canonicalize(rec[f.name], f.type));
     }
     return out;
   }
@@ -432,7 +405,7 @@ export function bindTypedCapture(
 function walkRecord(value: RecordValue, segments: string[]): RecordValue | undefined {
   let cur: RecordValue = value;
   for (const seg of segments) {
-    if (cur !== null && typeof cur === "object" && !Array.isArray(cur) && seg in cur) {
+    if (cur !== null && typeof cur === "object" && !Array.isArray(cur) && hasOwn(cur, seg)) {
       cur = (cur as { [key: string]: RecordValue })[seg];
     } else {
       return undefined;

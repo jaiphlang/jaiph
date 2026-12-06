@@ -1,6 +1,6 @@
 import type { TypeDeclDef } from "../types";
 import { parseTypeExpr } from "../prompt-schema";
-import { fail } from "./core";
+import { fail, failTypeParse } from "./core";
 import { declHead, isPunct, type BodyCursor } from "./body-cursor";
 
 // Parse a top-level `[export] type Name = <type_expr>` declaration. `type` is a
@@ -62,7 +62,7 @@ export function parseTypeDeclBlock(
   const typeStartCol = afterEq + (source.length - source.trimStart().length) + 1;
   const parsed = parseTypeExpr(source);
   if (!parsed.ok) {
-    fail(filePath, parsed.message, lineNo, typeStartCol);
+    failTypeParse(filePath, parsed.code, parsed.message, lineNo, typeStartCol);
   }
 
   const typeDecl: TypeDeclDef = {
