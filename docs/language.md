@@ -337,7 +337,7 @@ Sends text to the configured agent backend. The body can take one of these forms
 | Typed `returns` | A record schema `{ field: type, … }`; fields are separated by `,` or a newline, and a trailing separator is allowed. A field type is `string` / `number` / `boolean`, a **string enum** — a union of quoted literals (`status: "approve" \| "reject" \| "unsure"`), a **nested record** (`meta: { owner: string }`), or an **array** `[type]` whose element is any type: a scalar, an enum, a record, or another array (`tags: [string]`, `grid: [[number]]`, `key_changes: [{ path: string, start: number, note: string }]`). Records and arrays nest to any depth. A field written `name: type?` is **optional** (the `?` is a suffix on the whole field type): a key that is absent or `null` counts as absent. The agent's value must match or the step fails deterministically (not a transport retry): an enum value must be exactly one of the literals, an array must be a JSON array of matching elements (an empty array is allowed), and a required field that is absent or `null` fails. Unknown keys are dropped. The checked value is stored as canonical JSON — compact, keys in declared order, absent optional fields omitted — so `${result}` prints the same bytes on every run. A malformed schema — an empty union, a trailing `\|`, an unterminated or empty bracket, postfix `[]`, or a type name (type names are not allowed inside a `returns` string) — is a compile-time error (`E_PARSE`). |
 | Named-type `returns` | Instead of a quoted schema, `returns` accepts an unquoted reference to a [named type](#type-declarations): `returns Review` or `returns lib.Review`. The resolved type is used for the schema instruction and validation exactly like a string schema, and must be a record. Compile-time `${r.field}` checks work on both forms. |
 | Capture required when `returns` | `prompt … returns "…"` or `returns TypeName` without `const` is `E_PARSE`. |
-| Dot notation | Deep field access `result.a.b.c` (any depth), checked segment by segment wherever `IDENT.IDENT` is accepted: `${…}` inside strings, bare in `return`, call arguments, and `if` / `match` subjects. The base must be a record binding (a typed-prompt capture, a [record literal](#record-literals), a `const r2 = r` copy, or a required record / array field of one). An unknown segment, access through an array (`r.list.x`), or reaching through / binding / passing an **optional** record / array field is `E_VALIDATE`. Unquoted `${result.field}` in call-argument position is `E_VALIDATE`. A scalar or enum field reads as its text (`number` as JSON number text, `boolean` as `true` / `false`); an absent optional field reads `""`; a record or array field reads as **canonical JSON** in a string context. `const r2 = r` and `const f = r.meta` (a required record field) keep the record type, so later field access stays legal. In `if s == "x"` / `!=` and in `match s { … }` where `s` is an **enum-typed field**, every string literal must be one of the enum's values (`E_VALIDATE` lists them); regex comparisons and regex arms are not checked. Comparing the whole record or array (`if r == …`, `match r { … }`) is `E_VALIDATE` — compare a field. |
+| Dot notation | Deep field access `result.a.b.c` (any depth), checked segment by segment wherever `IDENT.IDENT` is accepted: `${…}` inside strings, bare in `return`, call arguments, and `if` / `match` subjects. The base must be a record binding (a typed-prompt capture, a [record literal](#record-literals), a `const r2 = r` copy, or a required record / array field of one). An unknown segment or access through an array (`r.list.x`) is `E_VALIDATE`. Reaching through an **optional** segment keeps the whole path optional (`T?`, map semantics): an optional field path reads to `T?` and needs `?? <default>` to become a definite `T` — see [Optional values](#optional-values), whose full rule is owned by the [design doc](https://github.com/jaiphlang/jaiph/blob/main/design/2026-12-05-typed-records.md). Unquoted `${result.field}` in call-argument position is `E_VALIDATE`. A scalar or enum field reads as its text (`number` as JSON number text, `boolean` as `true` / `false`); a record or array field reads as **canonical JSON** in a string context. `const r2 = r` and `const f = r.meta` (a required record field) keep the record type, so later field access stays legal. In `if s == "x"` / `!=` and in `match s { … }` where `s` is an **enum-typed field**, every string literal must be one of the enum's values (`E_VALIDATE` lists them); regex comparisons and regex arms are not checked. Comparing the whole record or array (`if r == …`, `match r { … }`) is `E_VALIDATE` — compare a field. |
 | Transport retry | Transport failures retry on a backoff schedule; deterministic post-processing failures do not. See [Configuration — Prompt retry on transport failure](configuration.md#prompt-retry-on-transport-failure). |
 
 The schema is a double-quoted string, so enum literals inside it are written with escaped quotes:
@@ -502,6 +502,59 @@ const responses = {
 
 There is no field assignment, spread, or arithmetic — a literal is a value. To change a field, write a new literal.
 
+## Optional values
+{: #optional-values}
+
+`T?` is a **static type** that flows through the program. An optional value can be stored in a `const` or returned from a `def … : T?` as-is; every other use reads it to a definite `T` with `<optional expr> ?? <default>`. There is no `.?` operator, no null, no narrowing, no `exists`, and no implicit `""`.
+
+```jaiph
+type User = { name: string? }
+type R = { title: string, user: User?, verdict: "pass" | "fail"?, tags: [string]?, meta: { owner: string }? }
+
+script load = '''
+  printf '%s' '{"title":"t"}'
+'''
+returns R
+
+def pick_name(r: R): string? {
+  return r.user.name                 # optional chain → string?; allowed because the return type is optional
+}
+
+export def main() {
+  const r = load()
+  const name = r.user.name           # const carries string?
+  log "hello ${name ?? "Josh"}"
+  const n = pick_name(r)             # string?
+  log "picked ${n ?? "none"}"
+  if r.verdict ?? "pass" == "fail" {
+    log "failed"
+  }
+  for t in r.tags ?? [] {
+    log "tag ${t}"
+  }
+  # m has the definite type { owner: string }
+  const m = r.meta ?? { owner: "nobody" }
+  log "owner ${m.owner}"
+  # an optional field of a record literal is passed as is (absent omits the key)
+  const copy = { title: r.title, user: r.user }
+  log "${copy}"
+  log "${r}"                         # whole record: absent fields omitted, no ?? needed
+}
+```
+
+| Aspect | Rule |
+|---|---|
+| Optional as-is | An optional value flows unchanged through a `const`, a `def … : T?` return, and an optional field of a record literal (`{ user: r.user }`). Optionality propagates through field paths with **map semantics**: `r.user.name` is `string?` when `user` **or** `name` is optional, and is absent when any segment along the way is absent. |
+| Every other use needs `??` | A bare optional is `E_VALIDATE` (`"<path>" is optional; write <path> ?? <default>`) in `${…}`, an `if` / `match` subject, a `for` source, a call argument, `send`, a `return` in a def **without** `?`, `stdin`, and a required record-literal field. |
+| `?? <default>` type | `<optional expr> ?? <default>` has the **definite** type `T` — the source's declared type, not the default's. `r.verdict ?? "pass"` keeps the enum type; `r.meta ?? { … }` is a record. A `??` whose left side is already definite is `E_VALIDATE` at the `??` column (`"<path>" is never missing; remove ?? and its default`). |
+| Defaults | A literal (`""`, `"pass"`, a number, `true` / `false`, `[]`, `[ … ]`, `{ … }`) or a bare name of a definite binding. A call, prompt, inline script, nested `??`, or parenthesised form is `E_PARSE` (`?? default must be a literal or a name`). The default must be assignable to `T` (an enum default must be a member, `[]` fits any array, a record literal has exactly the declared fields); a mismatch uses the usual assignability message prefixed `default for "<path>": `. |
+| Precedence | `??` binds tighter than `==`, `!=`, `=~`, `!~`, so `if r.verdict ?? "pass" == "fail"` means `(r.verdict ?? "pass") == "fail"`. |
+| Inside `${…}` | A string-literal default parses — `"hi ${r.name ?? "anon"}"`, `"${name ?? ""}"` — with `\$` escapes and a `}` inside the default string working. The valid `${…}` forms are `${name}`, `${name.field…}`, `${ref(args)}`, and `${<optional expr> ?? <default>}` (single spaces around `??`). |
+| Returns | `def f(): T?` is allowed; a `return` in the body may give a `T?` or a `T`. |
+| Tooling | The formatter emits `a ?? b` and `): T?` with single spaces and round-trips. `jaiph graph` shows the expression text unchanged. Canonical JSON (`${r}`) still omits absent / null fields and keeps present-empty ones (`{"f":""}`, `{"f":[]}`, `{"f":{}}`). |
+
+For the design rationale — why use-site `??` beats a null value or flow-narrowing — see [Spec: Typed Records](spec-typed-records.md) and the [design doc](https://github.com/jaiphlang/jaiph/blob/main/design/2026-12-05-typed-records.md).
+
 ## `send` — channel message
 
 ```jaiph
@@ -657,7 +710,7 @@ export def main() {
 | Element type | The iterator has the element's static type: a record element is a record binding (its field access is checked statically in the body); a scalar or enum element reads as its text, and an enum element keeps its enum type for `if` / `match` literal checks; an array-of-array element is an array binding a nested `for` can iterate. |
 | Empty array | Runs zero iterations. |
 | String source | `E_VALIDATE` (`for iterates arrays only; "<name>" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that`), reported at the source token. Untyped parameters, untyped call captures, `const` strings, `${…}` strings, and module-level consts all count as strings. |
-| Not iterable | `for` over a whole record is `E_VALIDATE` (`"r" is a record; iterate one of its array fields`); `for` over an optional array field is `E_VALIDATE` (`"opt" is optional; make it required to iterate it`). An unknown name is `E_VALIDATE`. |
+| Not iterable | `for` over a whole record is `E_VALIDATE` (`"r" is a record; iterate one of its array fields`); `for` over an optional array field is `E_VALIDATE` (`"<source>" is optional; write <source> ?? <default>`) — iterate `source ?? []`. An unknown name is `E_VALIDATE`. |
 | Indexing | Not supported in any position. `r.list[0]` is `E_PARSE` (`indexing is not supported; iterate with for`), whether it is bare (a `const` value, `return`, call argument, or `if` / `match` subject) or inside a string (`"${r.list[0]}"`, including `log`, `fail`, `prompt`, `send`, and `return` strings). `${r.list}` reads the whole array as canonical JSON. |
 | Async handles | A typed `Handle<[T]>` source is resolved first, then iterated. A bare untyped (string) handle is a string, so iterating it is `E_VALIDATE`. |
 | Iterator name | Block-scoped to the loop body. After the loop it is out of scope, so naming it is `E_VALIDATE`. An iterator name that collides with an existing binding is `E_VALIDATE` (`for loop iterator "<x>" conflicts with an existing binding`). |

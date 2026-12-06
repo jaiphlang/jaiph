@@ -49,6 +49,13 @@ export type StepResult = {
    */
   returnRecord?: RecordValue;
   /**
+   * True when a `def … : T?` (optional values) returned an absent optional value
+   * (`return r.user.name` where the value is absent). The caller binds the
+   * capture as absent (into `scope.absent`) so a later `name ?? default` yields
+   * the default. Absent (false/undefined) for a present value.
+   */
+  returnAbsent?: boolean;
+  /**
    * The file whose bytes are this result's forced value when `returnValue` is
    * unset — the "output handle" byte source. For a leaf script it is the
    * step's own stdout capture; for a def that did `return <call>()` it is the

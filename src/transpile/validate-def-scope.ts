@@ -4,7 +4,7 @@ import { expandType, expandErrorMessage } from "../type-world";
 import { checkLiteralAgainst, inferExprType, inferLiteralType, toTypeExpr, type LiteralTypeCtx } from "./validate-literal";
 import { validatePromptDefBody } from "./validate-prompt-def";
 import { defReturnRecordType, returnsType, validateScriptReturns } from "./validate-types";
-import { constRecordType, resolveForSource, wholeInterpolationPath } from "./validate-field-path";
+import { constRecordType, optionalUseMessage, resolveForSource, resolveSourceInfo, wholeInterpolationPath } from "./validate-field-path";
 import {
   DEF_SCOPE,
   localDeclName,
@@ -45,6 +45,8 @@ export interface DefScopeModuleCtx {
   resolvePromptReturnType: (ref: string) => TypeExpr | undefined;
   resolveScriptReturnType: (ref: string) => TypeExpr | undefined;
   resolveDefReturnType: (ref: string) => TypeExpr | undefined;
+  /** The definite type a `: T?` def returns (optional values), else `undefined`. */
+  resolveDefReturnOptional: (ref: string) => TypeExpr | undefined;
 }
 
 /**
@@ -61,6 +63,8 @@ interface LexScope {
   locals: Map<string, LocalSym>;
   /** Record-typed bindings (name → resolved record/array type) declared so far in this scope. */
   recordTypes: Map<string, TypeExpr>;
+  /** Optional-valued bindings (name → definite type `T`, optional values) declared so far. */
+  optionalTypes: Map<string, TypeExpr>;
   /** Rebind-conflict bindings introduced in this scope (params, consts, captures, decls, iterators). */
   bindings: Map<string, { kind: string; line: number }>;
   /** `const`s declared later in this scope, not yet reached (forward-reference set). */
@@ -73,6 +77,7 @@ function childScope(parent: LexScope): LexScope {
     vars: new Set(),
     locals: new Map(),
     recordTypes: new Map(),
+    optionalTypes: new Map(),
     bindings: new Map(),
     pending: new Set(),
   };
@@ -112,6 +117,14 @@ function flatRecordTypes(scope: LexScope): Map<string, TypeExpr> {
   return out;
 }
 
+function flatOptionalTypes(scope: LexScope): Map<string, TypeExpr> {
+  const out = new Map<string, TypeExpr>();
+  for (let c: LexScope | undefined = scope; c; c = c.parent) {
+    for (const [k, v] of c.optionalTypes) if (!out.has(k)) out.set(k, v);
+  }
+  return out;
+}
+
 function bindingInChain(scope: LexScope, name: string): boolean {
   for (let c: LexScope | undefined = scope; c; c = c.parent) {
     if (c.bindings.has(name)) return true;
@@ -130,7 +143,7 @@ export function validateDef(
   inheritedKnownVars: Set<string>,
   inheritedLocals: Map<string, LocalSym>,
 ): void {
-  const { baseCtx, moduleScripts, resolvePromptReturnType, resolveScriptReturnType, resolveDefReturnType } = mod;
+  const { baseCtx, moduleScripts, resolvePromptReturnType, resolveScriptReturnType, resolveDefReturnType, resolveDefReturnOptional } = mod;
   const diag = baseCtx.diag;
   const filePath = baseCtx.ast.filePath;
   const typeWorld = baseCtx.typeWorld;
@@ -193,6 +206,7 @@ export function validateDef(
       scope: DEF_SCOPE,
       knownVars: flatVars(scope),
       recordTypes: flatRecordTypes(scope),
+      optionalTypes: flatOptionalTypes(scope),
       resolveCallType: (ref) => callRecordType(ref, scope),
       resolvePromptType: (e) => promptRecordType(e, scope),
       forwardConsts: flatPending(scope),
@@ -234,6 +248,20 @@ export function validateDef(
       return undefined;
     }
     return resolveScriptReturnType(ref) ?? resolveDefReturnType(ref);
+  };
+
+  // The definite type a `: T?` def call yields (optional values): a nested def
+  // resolves from the visible scope, then the module-level / imported resolver.
+  const callReturnOptional = (ref: string, scope: LexScope): TypeExpr | undefined => {
+    const local = flatLocals(scope).get(ref);
+    if (local) {
+      if (local.kind === "def" && local.def.returnTypeOptional && local.def.returnType !== undefined) {
+        const exp = expandType(local.def.returnType, filePath, typeWorld);
+        return exp.ok ? exp.type : undefined;
+      }
+      return undefined;
+    }
+    return resolveDefReturnOptional(ref);
   };
 
   const litCtxFor = (scope: LexScope): LiteralTypeCtx => ({
@@ -285,15 +313,35 @@ export function validateDef(
           const recType = promptRecordType(s.value, scope);
           if (recType !== undefined) scope.recordTypes.set(s.name, recType);
         } else if (s.value.kind === "call") {
-          // `const c = load()` / `const c = async load()` of a typed script
-          // carries that script's record type to `c` so `c.field` is checked.
-          const recType = callRecordType(s.value.callee.value, scope);
-          if (recType !== undefined) scope.recordTypes.set(s.name, recType);
+          // `const n = pick_name(r)` of a `: T?` def binds `n` as optional (optional
+          // values); otherwise a typed script / def call carries its record type.
+          const optType = callReturnOptional(s.value.callee.value, scope);
+          if (optType !== undefined) {
+            scope.optionalTypes.set(s.name, optType);
+          } else {
+            const recType = callRecordType(s.value.callee.value, scope);
+            if (recType !== undefined) scope.recordTypes.set(s.name, recType);
+          }
+        } else if (s.value.kind === "coalesce") {
+          // `const m = r.meta ?? { … }` binds a definite value of the source's type.
+          const srcCtx = { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope) };
+          const info = resolveSourceInfo(s.value.coalesce.source, srcCtx);
+          if (info.kind === "typed" && (info.type.kind === "record" || info.type.kind === "array")) {
+            scope.recordTypes.set(s.name, info.type);
+          }
         } else if (s.value.kind === "literal") {
-          // `const r2 = r` / `const f = r.meta`: a whole-string interpolation of
-          // a record path carries the record / array type to the new binding.
-          const recType = constRecordType(flatRecordTypes(scope), wholeInterpolationPath(s.value.raw));
-          if (recType !== undefined) scope.recordTypes.set(s.name, recType);
+          // `const r2 = r` / `const f = r.meta`: a whole-string interpolation of a
+          // record path carries the record / array type. An optional source
+          // (`const name = r.user.name`) binds `name` as optional (optional values).
+          const path = wholeInterpolationPath(s.value.raw);
+          const srcCtx = { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope) };
+          const info = path !== undefined ? resolveSourceInfo(path, srcCtx) : undefined;
+          if (info?.kind === "typed" && info.optional) {
+            scope.optionalTypes.set(s.name, info.type);
+          } else {
+            const recType = constRecordType(flatRecordTypes(scope), path);
+            if (recType !== undefined) scope.recordTypes.set(s.name, recType);
+          }
         }
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
         continue;
@@ -381,13 +429,19 @@ export function validateDef(
         // An array source types the iterator with the element type: a record or
         // array element is a record binding (field access / nested `for` checked),
         // and an enum element keeps its enum type for `if` / `match` literal
-        // checks. A scalar element stays a plain string binding.
-        const src = resolveForSource(s.sourceVar, flatRecordTypes(scope), flatVars(scope));
-        if (src.kind === "array") {
-          const el = src.element;
-          if (el.kind === "record" || el.kind === "array" || el.kind === "enum") {
-            body.recordTypes.set(s.iterVar, el);
-          }
+        // checks. A scalar element stays a plain string binding. A `?? []` coalesce
+        // source (optional values) is a definite array of the source's element type.
+        const forCtx = { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope) };
+        let el: TypeExpr | undefined;
+        if (s.coalesce) {
+          const info = resolveSourceInfo(s.coalesce.source, forCtx);
+          if (info.kind === "typed" && info.type.kind === "array") el = info.type.element;
+        } else {
+          const src = resolveForSource(s.sourceVar, forCtx, flatVars(scope));
+          if (src.kind === "array") el = src.element;
+        }
+        if (el && (el.kind === "record" || el.kind === "array" || el.kind === "enum")) {
+          body.recordTypes.set(s.iterVar, el);
         }
         descend(s.body, body, recoverBindings);
         continue;
@@ -395,6 +449,17 @@ export function validateDef(
 
       // return / send / say
       diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
+      // Returning a bare optional value is only allowed in a `: T?` def (optional
+      // values); a definite / untyped def needs `return <expr> ?? <default>`.
+      if (s.type === "return" && s.value.kind === "literal" && !def.returnTypeOptional) {
+        const path = wholeInterpolationPath(s.value.raw);
+        if (path !== undefined) {
+          const info = resolveSourceInfo(path, { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope) });
+          if (info.kind === "typed" && info.optional) {
+            diag.capture(() => diag.error(filePath, s.loc.line, s.loc.col, "E_VALIDATE", optionalUseMessage(path)));
+          }
+        }
+      }
       // A typed def checks every `return` — including one inside a `catch` /
       // `recover` body, reached here through the recursive descent — against the
       // declared return type.
@@ -427,6 +492,7 @@ export function validateDef(
     vars: new Set<string>([...inheritedKnownVars, ...envNames, ...def.params]),
     locals: new Map(inheritedLocals),
     recordTypes: paramRecordTypes,
+    optionalTypes: new Map(),
     bindings: new Map(def.params.map((p) => [p, { kind: "parameter", line: def.loc.line }])),
     pending: new Set(),
   };

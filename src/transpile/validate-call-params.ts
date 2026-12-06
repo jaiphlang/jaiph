@@ -67,6 +67,7 @@ function isStringSource(t: InferType): boolean {
 /** Infer a call argument's static type the way the shared assignability check sees it. */
 function inferArgType(arg: Arg, litCtx: LiteralTypeCtx): InferResult {
   if (arg.kind === "record_lit") return inferLiteralType(arg.value, litCtx);
+  if (arg.kind === "coalesce") return inferExprType({ kind: "coalesce", coalesce: arg.coalesce }, litCtx);
   if (arg.kind === "var") return inferExprType({ kind: "literal", raw: arg.name }, litCtx);
   // A literal arg that is itself a nested call resolves to that call's declared
   // result type (`apply(review(diff))`); otherwise it is classified as literal text.

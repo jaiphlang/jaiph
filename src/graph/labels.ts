@@ -40,8 +40,23 @@ function literalText(expr: Expr): string {
 
 export function argsText(args?: Arg[]): string {
   return (args ?? [])
-    .map((a) => (a.kind === "var" ? a.name : a.kind === "record_lit" ? literalText(a.value) : a.raw))
+    .map((a) =>
+      a.kind === "var"
+        ? a.name
+        : a.kind === "record_lit"
+          ? literalText(a.value)
+          : a.kind === "coalesce"
+            ? coalesceText(a.coalesce)
+            : a.raw,
+    )
     .join(", ");
+}
+
+/** Compact one-line text of a coalesce `source ?? default`, for labels. */
+export function coalesceText(c: import("../types").Coalesce): string {
+  const d = c.default;
+  const def = d.kind === "literal" ? d.raw : d.kind === "name" ? d.name : literalText(d.value);
+  return `${c.source} ?? ${def}`;
 }
 
 /**

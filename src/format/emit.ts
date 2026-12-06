@@ -284,7 +284,9 @@ function emitDef(wf: Def, pad: string, exported: boolean, trivia: Trivia): strin
 
   const paramStr = `(${renderDefParams(wf)})`;
   const prefix = exported ? "export " : "";
-  const ret = wf.returnType !== undefined ? `: ${renderTypeInline(wf.returnType)}` : "";
+  const ret = wf.returnType !== undefined
+    ? `: ${renderTypeInline(wf.returnType)}${wf.returnTypeOptional ? "?" : ""}`
+    : "";
   lines.push(`${prefix}def ${wf.name}${paramStr}${ret} {`);
 
   if (wf.metadata) {

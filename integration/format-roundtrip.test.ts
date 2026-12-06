@@ -18,7 +18,7 @@ import { collectSources } from "./jaiph-corpus";
 /** AST with source positions removed, so only program meaning is compared. */
 function shape(ast: unknown): string {
   return JSON.stringify(ast, (key, value) =>
-    key === "loc" || key === "sourceLoc" || key === "filePath" ? undefined : value,
+    key === "loc" || key === "sourceLoc" || key === "opLoc" || key === "filePath" ? undefined : value,
   );
 }
 

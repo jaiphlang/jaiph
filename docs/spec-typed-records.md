@@ -84,6 +84,10 @@ Without it, the rule is short. Text from outside becomes a record only where the
 
 `returns` sits on the declaration rather than on each call for the same reason. The declaration is the one place that knows what the outside work prints, and putting the type there gives it to every caller.
 
+## Why optionals read through a default
+
+An optional value has type `T?`, and it is read to a definite `T` by supplying a default at the use site, as in `r.verdict ?? "pass"`. The default sits at the use site on purpose, rather than being a null value or a narrowing rule where the compiler would track that a prior `if` proved a field present. A use-site default makes absence explicit at every read, so a missing field is never read as if it held a value, and there is no null to forget to check. The read keeps the source's **declared** type — `r.verdict ?? "pass"` is still the enum, not the string literal of the default — so a read never loses the field's own type. The default also composes with map-semantics field paths: `r.user.name` stays `string?` when any segment along the way is optional, and one `?? <default>` at the end turns the whole path definite, with no per-segment `.?` operator or special narrowing. For the syntax and the exact error cases, see [Optional values](language.md#optional-values); the full design record is in the repository at `design/2026-12-05-typed-records.md`.
+
 ## Leaving the program
 
 Going from a record to text cannot fail, so it happens on its own. Wherever a string is expected (`${r}` in a string, a script argument, `stdin`, a `send` on an untyped channel, a string parameter, artifacts, the run log) a record becomes **canonical JSON**. Canonical JSON is compact, keeps keys in the order the type declares them, leaves out absent optional fields, and drops keys the type does not know. Two runs that read the same data print the same bytes, which keeps logs, diffs, and test assertions stable.

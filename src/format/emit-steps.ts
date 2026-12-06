@@ -9,6 +9,7 @@ import type {
 import { encodeQuoted, type Trivia } from "../parser";
 import {
   decodeTripleQuotedInner,
+  emitCoalesce,
   emitComments,
   emitFencedScriptBodyLines,
   emitLiteralLines,
@@ -227,7 +228,7 @@ function emitExprFirstLine(
       tail.push(...emitMatchArm(arm, `${ci}${pad}`, ci));
     }
     tail.push(`${ci}}`);
-    return { head: `match ${expr.match.subject} {`, tail };
+    return { head: `match ${matchSubject(expr.match)} {`, tail };
   }
   if (expr.kind === "shell") {
     return { head: expr.command, tail: [] };
@@ -235,8 +236,16 @@ function emitExprFirstLine(
   if (expr.kind === "record_lit" || expr.kind === "array_lit") {
     return emitLiteralLines(expr, (e, ci2, pad2) => emitExprFirstLine(e, trivia, ci2, pad2), ci, pad);
   }
+  if (expr.kind === "coalesce") {
+    return { head: emitCoalesce(expr.coalesce), tail: [] };
+  }
   // bare_ref
   return { head: expr.ref.value, tail: [] };
+}
+
+/** A match subject, including an optional `?? default` coalesce. */
+function matchSubject(m: { subject: string; coalesce?: import("../types").Coalesce }): string {
+  return m.coalesce ? emitCoalesce(m.coalesce) : m.subject;
 }
 
 /** Render the `<subject> <op> <operand>` head shared by `if` and `else if`. */
@@ -244,7 +253,8 @@ function ifHead(step: Extract<StepDef, { type: "if" }>): string {
   const operandStr = step.operand.kind === "string_literal"
     ? `"${step.operand.value}"`
     : `/${step.operand.source}/`;
-  return `${step.subject} ${step.operator} ${operandStr}`;
+  const subject = step.coalesce ? emitCoalesce(step.coalesce) : step.subject;
+  return `${subject} ${step.operator} ${operandStr}`;
 }
 
 function emitStep(step: StepDef, pad: string, currentIndent: string, trivia: Trivia): string[] {
@@ -364,7 +374,7 @@ function emitStep(step: StepDef, pad: string, currentIndent: string, trivia: Tri
       return lines;
     }
     if (body.kind === "match") {
-      lines.push(`${ci}${capture}match ${body.match.subject} {`);
+      lines.push(`${ci}${capture}match ${matchSubject(body.match)} {`);
       for (const arm of body.match.arms) {
         lines.push(...emitMatchArm(arm, `${ci}${pad}`, ci));
       }
@@ -428,7 +438,8 @@ function emitStep(step: StepDef, pad: string, currentIndent: string, trivia: Tri
   }
 
   if (step.type === "for_each") {
-    lines.push(`${ci}for ${step.iterVar} in ${step.sourceVar} {`);
+    const forSource = step.coalesce ? emitCoalesce(step.coalesce) : step.sourceVar;
+    lines.push(`${ci}for ${step.iterVar} in ${forSource} {`);
     lines.push(...emitSteps(step.body, pad, ci + pad, trivia));
     lines.push(`${ci}}`);
     return lines;

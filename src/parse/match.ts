@@ -1,5 +1,6 @@
-import type { MatchArmDef, MatchExprDef, MatchPatternDef } from "../types";
+import type { Coalesce, MatchArmDef, MatchExprDef, MatchPatternDef } from "../types";
 import { fail, indexedBareRefBracket, INDEXING_MESSAGE } from "./core";
+import { coalesceFromText } from "./coalesce";
 import { isPunct, type BodyCursor } from "./body-cursor";
 import { compactClose, parseCompactMatchArms, parseMatchArms } from "./match-arms";
 
@@ -35,6 +36,7 @@ function parseMatchExpr(
   braceAt: number,
   subject: string,
   loc: { line: number; col: number },
+  coalesce?: Coalesce,
 ): { expr: MatchExprDef; next: number } {
   validateMatchSubject(cursor.filePath, subject, loc.line);
   const { arms, next } = parseMatchArms(cursor, cursor.next(braceAt), loc.line);
@@ -42,7 +44,7 @@ function parseMatchExpr(
     fail(cursor.filePath, "match must have at least one arm", loc.line);
   }
   return {
-    expr: { subject, arms, loc },
+    expr: { subject, ...(coalesce ? { coalesce } : {}), arms, loc },
     next,
   };
 }
@@ -64,21 +66,38 @@ export function parseMatchAfterKeyword(
 ): { expr: MatchExprDef; next: number } {
   const filePath = cursor.filePath;
   const head = afterMatchKw.trim();
-  const m = head.match(MATCH_HEAD_RE);
-  if (!m) {
-    // The head regex only accepts a bare identifier subject. When a subject is
-    // present but invalid (`$x`, `123`), surface the specific subject error
-    // rather than the generic shape error.
-    const braceIdx = head.indexOf("{");
-    if (braceIdx !== -1) {
-      validateMatchSubject(filePath, head.slice(0, braceIdx).trim(), loc.line);
+  // `match <subject> ?? <default> { … }` (optional values): a `??` before the
+  // body `{` makes the subject a coalesce. A match default is a scalar / name, so
+  // the first `{` is always the body opener.
+  const firstBrace = head.indexOf("{");
+  let coalesce: Coalesce | undefined;
+  let subject: string;
+  let afterBrace: string;
+  if (firstBrace !== -1 && head.slice(0, firstBrace).includes("??")) {
+    const built = coalesceFromText(head.slice(0, firstBrace).trim(), filePath, loc.line, loc.col);
+    if (!built) {
+      fail(filePath, "match must be: match subject { ... }", loc.line, loc.col);
     }
-    fail(filePath, "match must be: match subject { ... }", loc.line, loc.col);
+    coalesce = built;
+    subject = built.source;
+    afterBrace = head.slice(firstBrace + 1);
+  } else {
+    const m = head.match(MATCH_HEAD_RE);
+    if (!m) {
+      // The head regex only accepts a bare identifier subject. When a subject is
+      // present but invalid (`$x`, `123`), surface the specific subject error
+      // rather than the generic shape error.
+      const braceIdx = head.indexOf("{");
+      if (braceIdx !== -1) {
+        validateMatchSubject(filePath, head.slice(0, braceIdx).trim(), loc.line);
+      }
+      fail(filePath, "match must be: match subject { ... }", loc.line, loc.col);
+    }
+    subject = m[1];
+    afterBrace = m[2];
   }
-  const subject = m[1];
-  const afterBrace = m[2];
   if (afterBrace.trim() === "") {
-    return parseMatchExpr(cursor, at, subject, loc);
+    return parseMatchExpr(cursor, at, subject, loc, coalesce);
   }
   const braceTok = cursor.tokens(at).find((t) => isPunct(t, "{"));
   const afterBraceCol = braceTok ? braceTok.col + 1 : loc.col;
@@ -95,5 +114,5 @@ export function parseMatchAfterKeyword(
   if (arms.length === 0) {
     fail(filePath, "match must have at least one arm", loc.line);
   }
-  return { expr: { subject, arms, loc }, next: cursor.next(at) };
+  return { expr: { subject, ...(coalesce ? { coalesce } : {}), arms, loc }, next: cursor.next(at) };
 }

@@ -64,6 +64,7 @@ function exprLabel(expr: Expr): string {
   if (expr.kind === "shell") return expr.command;
   if (expr.kind === "record_lit") return "{ … }";
   if (expr.kind === "array_lit") return "[ … ]";
+  if (expr.kind === "coalesce") return `${expr.coalesce.source} ?? …`;
   return expr.ref.value;
 }
 

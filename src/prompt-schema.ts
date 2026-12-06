@@ -320,6 +320,27 @@ export function parseTypeExpr(raw: string): TypeExprResult {
   return res;
 }
 
+/**
+ * Parse a def return type (`def f(): T` / `def f(): T?`), where a trailing `?`
+ * is allowed and means the def returns an optional value (optional values). The
+ * suffix is reported via `optional`; `T??` is still `E_PARSE`. Other bare-type
+ * positions (`const r: T`) reject optional via {@link parseTypeExpr}.
+ */
+export function parseDefReturnType(
+  raw: string,
+): { ok: true; type: TypeExpr; optional: boolean } | ({ ok: false } & ParseError) {
+  const lexed = lex(raw);
+  if (!lexed.ok) return lexed;
+  const p: P = { toks: lexed.tokens, i: 0 };
+  const res = parseType(p);
+  if (!res.ok) return res;
+  const opt = scanOptionalSuffix(p);
+  if ("code" in opt) return { ok: false, ...opt };
+  const trailing = endOfTokens(p);
+  if (trailing) return { ok: false, ...trailing };
+  return { ok: true, type: res.type, optional: opt.optional };
+}
+
 function hasTypeRef(t: TypeExpr): boolean {
   if (t.kind === "type_ref") return true;
   if (t.kind === "array") return hasTypeRef(t.element);

@@ -246,16 +246,15 @@ async function runTyped(
   return { status, err: mainErr(runtime), returned };
 }
 
-test("an absent optional field (allowed name) binds, reads as empty, and is omitted", async () => {
+test("an absent optional field read through ?? yields the default and is omitted from canonical output", async () => {
   await withTempDir(async (root) => {
-    // `summary?` is an allowed name. Before the own-property fix, an optional
-    // field sharing an Object.prototype name read the inherited member; here the
-    // allowed optional simply reads as "" and is dropped from canonical output.
+    // `summary` is optional (`string?`), so a bare read is a compile error; read it
+    // with `?? ""` (optional values). The absent field is still dropped from `${c}`.
     const r = await runTyped(
       root,
       "type T = { name: string, summary: string? }",
       `printf '%s' '{"name":"api"}'`,
-      ["const c = load()", 'log "[${c.summary}]"', "return c"],
+      ["const c = load()", 'log "[${c.summary ?? ""}]"', "return c"],
     );
     assert.equal(r.status, 0, r.err);
     assert.equal(r.returned, '{"name":"api"}');

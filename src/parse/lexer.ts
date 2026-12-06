@@ -64,11 +64,17 @@ export interface LexOptions {
   scripts?: boolean;
 }
 
-/** Longest first, so `=>` wins over `=` and `${` over `$`. */
+/** Longest first, so `=>` wins over `=`, `${` over `$`, and `??` over `?`. */
 // `[` `]` `:` `?` carry no meaning in a def body, but a top-level `type`
 // declaration (`type R = { a?: [string] }`) is lexed losslessly, so they are
 // real punctuation tokens rather than an "unexpected character" lex error.
-const PUNCTS = ["=>", "->", "==", "!=", "=~", "!~", "${", "(", ")", "{", "}", "[", "]", ",", "=", ".", "|", ";", ":", "?", "$"];
+// `??` is the optional-value coalesce operator (optional values).
+const PUNCTS = ["=>", "->", "==", "!=", "=~", "!~", "${", "??", "(", ")", "{", "}", "[", "]", ",", "=", ".", "|", ";", ":", "?", "$"];
+
+// A well-formed `${path ?? default}` coalesce interpolation, anchored at `${`
+// (optional values). Lets the string lexer skip its nested quoted default.
+const COALESCE_INTERP_RE =
+  /^\$\{[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)* \?\? (?:"(?:[^"\\\n]|\\.)*"|-?[0-9]+(?:\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*)\}/;
 
 const IDENT_START = /[A-Za-z_]/;
 const IDENT_CHAR = /[A-Za-z0-9_]/;
@@ -247,7 +253,24 @@ export function* lex(source: string, filePath: string, options: LexOptions = {})
     if (ch === '"') {
       const end = lineEnd(pos);
       let i = pos + 1;
-      while (i < end && source[i] !== '"') i += source[i] === "\\" && source[i + 1] === '"' ? 2 : 1;
+      while (i < end && source[i] !== '"') {
+        if (source[i] === "\\" && source[i + 1] === '"') {
+          i += 2;
+          continue;
+        }
+        // A `${path ?? "default"}` coalesce interpolation (optional values) carries a
+        // nested quoted default whose `"` and `}` must not end the outer string. Only
+        // a well-formed coalesce is skipped; a malformed `${…` still lets the next
+        // `"` close the string so the interpolation checker reports it.
+        if (source[i] === "$" && source[i + 1] === "{") {
+          const m = COALESCE_INTERP_RE.exec(source.slice(i, end));
+          if (m) {
+            i += m[0].length;
+            continue;
+          }
+        }
+        i += 1;
+      }
       if (i >= end) fail(filePath, "unterminated string", startLine, startCol);
       push("string", pos, i + 1, startLine, startCol);
       continue;

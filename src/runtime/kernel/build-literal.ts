@@ -25,6 +25,8 @@ export function prefixStepError(path: string, result: StepResult): StepResult {
 export interface LiteralScope {
   records?: Map<string, RecordValue>;
   vars: Map<string, string>;
+  /** Names bound to an absent optional value (optional values) — see runtime `Scope.absent`. */
+  absent?: Set<string>;
 }
 
 type EvalResult =
@@ -43,6 +45,15 @@ export type BuildResult =
   | { ok: true; value: RecordValue; output: string }
   | { ok: false; result: StepResult; output: string };
 
+/**
+ * One field's build result. `absent` marks an optional field whose value is an
+ * absent optional source (optional values) — the record builder omits the key.
+ */
+type FieldResult =
+  | { ok: true; value: RecordValue; output: string; absent?: false }
+  | { ok: true; absent: true; output: string }
+  | { ok: false; result: StepResult; output: string };
+
 /** Build a `record_lit` / `array_lit` value; `path` prefixes a field failure. */
 export async function buildLiteralValue<S extends LiteralScope>(
   host: LiteralBuildHost<S>,
@@ -59,6 +70,10 @@ export async function buildLiteralValue<S extends LiteralScope>(
       const fr = await buildFieldValue(host, scope, field.value, io, fp);
       output += fr.output;
       if (!fr.ok) return { ok: false, result: fr.result, output };
+      // An optional field whose value is an absent optional source omits the key
+      // (optional values); canonical JSON therefore drops it, as for a prompt /
+      // script record with that field absent.
+      if (fr.absent) continue;
       // `defineProperty`, not `out[name] = …`: the compiler rejects a reserved
       // field name (`__proto__`), but a `--raw` run reloads without validation,
       // so a literal field named `__proto__` must still not swap the prototype.
@@ -71,6 +86,9 @@ export async function buildLiteralValue<S extends LiteralScope>(
     const er = await buildFieldValue(host, scope, expr.elements[i]!, io, `${path}[${i}]`);
     output += er.output;
     if (!er.ok) return { ok: false, result: er.result, output };
+    // Array elements cannot be optional (compiler-enforced), so `absent` never
+    // fires here; guard defensively for the type and skip if it somehow does.
+    if (er.absent) continue;
     out.push(er.value);
   }
   return { ok: true, value: out, output };
@@ -83,7 +101,7 @@ async function buildFieldValue<S extends LiteralScope>(
   expr: Expr,
   io: unknown,
   path: string,
-): Promise<BuildResult> {
+): Promise<FieldResult> {
   if (expr.kind === "record_lit" || expr.kind === "array_lit") {
     return buildLiteralValue(host, scope, expr, io, path);
   }
@@ -93,7 +111,10 @@ async function buildFieldValue<S extends LiteralScope>(
     if (cls?.kind === "boolean") return { ok: true, value: cls.value, output: "" };
     if (cls?.kind === "ref") {
       const [base, ...segments] = cls.path.split(".");
+      // An optional field value that is an absent optional source omits the key.
+      if (scope.absent?.has(base!)) return { ok: true, absent: true, output: "" };
       const rv = scope.records ? readRecordValue(scope.records, base!, segments) : undefined;
+      if (scope.records?.has(base!) && rv === undefined) return { ok: true, absent: true, output: "" };
       if (rv !== undefined && rv !== null && typeof rv === "object") return { ok: true, value: rv, output: "" };
       const ir = await host.interpolate(scope, `\${${cls.path}}`);
       if (!ir.ok) return { ok: false, result: prefixStepError(path, ir.result), output: "" };

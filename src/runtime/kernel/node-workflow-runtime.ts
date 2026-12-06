@@ -13,7 +13,7 @@ import {
   scanInlineCaptures,
   shebangForLang,
 } from "../../parser";
-import type { Arg, CatchBody, Def, Expr, LocalDecl, MatchExprDef, MatchPatternDef, StepDef, TypeRef } from "../../types";
+import type { Arg, CatchBody, Coalesce, Def, Expr, LocalDecl, MatchExprDef, MatchPatternDef, StepDef, TypeRef } from "../../types";
 import {
   executePrompt,
   modelForStepEvent,
@@ -122,6 +122,15 @@ type Scope = {
    * `vars` / `handles` / `records`. Cloned wherever `vars` is copied to a child.
    */
   records?: Map<string, RecordValue>;
+  /**
+   * Names bound in this scope to an absent optional value (`T?`), held out of
+   * band from `vars` / `records` so a present-empty value (`""`, `[]`, `{}`) is
+   * never confused with absence (optional values). A `const name = r.user.name`
+   * that resolved absent, or a `: T?` def call that returned absent, lands here;
+   * a later `name ?? default` then yields the default. A name is in at most one of
+   * `vars` / `handles` / `records` / `absent`. Cloned wherever `vars` is copied.
+   */
+  absent?: Set<string>;
   env: NodeJS.ProcessEnv;
   /** Declared parameter names for the active workflow or rule. */
   declaredParamNames?: string[];
@@ -133,6 +142,10 @@ type Scope = {
    */
   locals?: Map<string, LocalDecl>;
 };
+
+/** A `${path ?? default}` coalesce interpolation inside a string (optional values). */
+const STRING_COALESCE_RE =
+  /\$\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*) \?\? (?:"((?:[^"\\]|\\.)*)"|(-?[0-9]+(?:\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*))\}/g;
 
 /** Name a nested declaration binds in its enclosing def scope. */
 function localDeclName(decl: LocalDecl): string {
@@ -159,6 +172,7 @@ function blockChildScope(scope: Scope): Scope {
     vars: new Map(scope.vars),
     handles: cloneHandles(scope),
     records: scope.records ? new Map(scope.records) : undefined,
+    absent: scope.absent ? new Set(scope.absent) : undefined,
     locals: scope.locals ? new Map(scope.locals) : undefined,
   };
 }
@@ -369,6 +383,121 @@ export class NodeWorkflowRuntime {
     // A dotted subject on a non-record base is compiler-rejected; "" is defensive.
     const baseVal = scope.vars.get(base) ?? scope.env?.[base] ?? "";
     return { ok: true, value: segments.length === 0 ? baseVal : "" };
+  }
+
+  /**
+   * Read an optional source (`name` or a dotted path) to its presence and value
+   * (optional values). A name in `scope.absent`, or a field path that walks to an
+   * absent segment, is `present: false`. A present record / array returns `record`;
+   * a present scalar returns `text`. A `??` uses this to tell present-empty (`""`,
+   * `[]`, `{}`) apart from absence.
+   */
+  private readOptionalSource(
+    scope: Scope,
+    source: string,
+  ): { present: false } | { present: true; record?: RecordValue; text?: string } {
+    const dotIdx = source.indexOf(".");
+    const base = dotIdx === -1 ? source : source.slice(0, dotIdx);
+    const segments = dotIdx === -1 ? [] : source.slice(dotIdx + 1).split(".");
+    if (scope.absent?.has(base)) return { present: false };
+    if (base === "module") {
+      return { present: true, text: this.resolveModuleField(scope.filePath, segments[0]) };
+    }
+    if (scope.records?.has(base)) {
+      const v = readRecordValue(scope.records, base, segments);
+      if (v === undefined) return { present: false };
+      if (v !== null && typeof v === "object") return { present: true, record: v };
+      return { present: true, text: canonicalText(v) };
+    }
+    if (segments.length === 0 && scope.vars.has(base)) {
+      return { present: true, text: scope.vars.get(base)! };
+    }
+    if (segments.length === 0 && scope.env?.[base] !== undefined) {
+      return { present: true, text: scope.env[base]! };
+    }
+    // An unknown base is treated as absent; the compiler already proved the source.
+    return { present: false };
+  }
+
+  /**
+   * Evaluate `<source> ?? <default>` to its definite value (optional values).
+   * When the source is present the stored value is used (a record / array carries
+   * through as `record`); when absent the default is evaluated. A string / number /
+   * boolean literal default is interpolated; a name default resolves its binding;
+   * a record / array literal default is built with `build-literal.ts`.
+   */
+  private async resolveCoalesce(
+    scope: Scope,
+    coalesce: Coalesce,
+  ): Promise<{ ok: true; value: string; record?: RecordValue } | { ok: false; result: StepResult }> {
+    // Force a handle-valued base so an optional path through a resolved async
+    // record reads the parsed value (rare, but keeps the model consistent).
+    const base = coalesce.source.split(".")[0]!;
+    if (scope.handles?.has(base)) {
+      const hr = await this.resolveHandleVar(scope, base);
+      if (hr.status !== 0) return { ok: false, result: hr };
+    }
+    const presence = this.readOptionalSource(scope, coalesce.source);
+    if (presence.present) {
+      if (presence.record !== undefined) {
+        return { ok: true, value: canonicalText(presence.record), record: presence.record };
+      }
+      return { ok: true, value: presence.text ?? "" };
+    }
+    const d = coalesce.default;
+    if (d.kind === "data_lit") {
+      const built = await this.buildLiteralValue(
+        scope,
+        d.value as Extract<Expr, { kind: "record_lit" | "array_lit" }>,
+        undefined,
+      );
+      if (!built.ok) return { ok: false, result: built.result };
+      return { ok: true, value: canonicalText(built.value), record: built.value };
+    }
+    if (d.kind === "name") {
+      const rec = scope.records?.get(d.name);
+      if (rec !== undefined) return { ok: true, value: canonicalText(rec), record: rec };
+    }
+    const text = d.kind === "name" ? `\${${d.name}}` : literalText(d.raw);
+    const ir = await this.interpolateWithCaptures(text, scope);
+    if (!ir.ok) return { ok: false, result: ir.result };
+    return { ok: true, value: ir.value };
+  }
+
+  /**
+   * Run a `for` loop body over `elements`, binding the iterator per iteration in
+   * its own block scope (a record / array element into `records`, a scalar / enum
+   * as text). Returns the terminating body result (a failure or a `return`), with
+   * earlier iterations' output prefixed, or a status-0 result carrying the loop's
+   * accumulated output when every iteration completed. Shared by the plain and the
+   * `?? default` (optional values) for-source paths.
+   */
+  private async runForBody(
+    scope: Scope,
+    step: Extract<StepDef, { type: "for_each" }>,
+    elements: RecordValue[],
+    io: StepIO | undefined,
+  ): Promise<StepResult> {
+    let out = "";
+    let err = "";
+    for (const element of elements) {
+      const iterScope = blockChildScope(scope);
+      if (element !== null && typeof element === "object") {
+        (iterScope.records ??= new Map()).set(step.iterVar, element);
+        iterScope.vars.delete(step.iterVar);
+        iterScope.absent?.delete(step.iterVar);
+      } else {
+        iterScope.records?.delete(step.iterVar);
+        iterScope.vars.set(step.iterVar, canonicalText(element));
+      }
+      const bodyResult = await this.executeSteps(iterScope, step.body, io);
+      if (bodyResult.status !== 0 || this.stepReturned(bodyResult)) {
+        return { ...bodyResult, output: out + bodyResult.output, error: err + bodyResult.error };
+      }
+      out += bodyResult.output;
+      err += bodyResult.error;
+    }
+    return { status: 0, output: out, error: err };
   }
 
   /**
@@ -830,6 +959,9 @@ export class NodeWorkflowRuntime {
       // return, so a caller binds it into `records`. An untyped def's result is
       // stripped back to a string in `executeDef` / `executeLocalDef`.
       ...(r.returnRecord !== undefined ? { returnRecord: r.returnRecord } : {}),
+      // Propagate a `: T?` def's absent return (optional values) so the caller
+      // binds the capture as absent.
+      ...(r.returnAbsent ? { returnAbsent: true } : {}),
     };
   }
 
@@ -856,37 +988,72 @@ export class NodeWorkflowRuntime {
     // happens to contain `${secret}` cannot read Jaiph variables or the env.
     const fill = (text: string): string =>
       interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records));
-    const captures = scanInlineCaptures(input).filter((c) => c.ref !== null);
-    if (captures.length === 0) {
+    // Spans resolved as data (not re-scanned): inline `${ref(args)}` captures and
+    // `${path ?? default}` coalesces (optional values). They never overlap — a
+    // capture has `()`, a coalesce has `??`. Resolved left to right.
+    type Span = { index: number; length: number; run(): Promise<{ ok: true; text: string } | { ok: false; result: StepResult }> };
+    const spans: Span[] = [];
+    for (const cap of scanInlineCaptures(input)) {
+      if (cap.ref === null) continue;
+      spans.push({
+        index: cap.index,
+        length: cap.length,
+        run: async () => {
+          // An inline capture's arguments are raw text, not scope references.
+          const capArgs: Arg[] = (cap.args ?? []).map((a) => (a.kind === "var" ? { kind: "literal", raw: a.name } : a));
+          const r = await this.executeRunRef(scope, cap.ref!, capArgs);
+          return r.status !== 0 ? { ok: false, result: r } : { ok: true, text: forceValue(r) };
+        },
+      });
+    }
+    for (const m of input.matchAll(STRING_COALESCE_RE)) {
+      const whole = m[0];
+      spans.push({
+        index: m.index!,
+        length: whole.length,
+        run: async () => ({ ok: true, text: this.resolveStringCoalesce(m, scope, fill) }),
+      });
+    }
+    if (spans.length === 0) {
       return { ok: true, value: fill(input) };
     }
+    spans.sort((a, b) => a.index - b.index);
     let result = "";
     let lastIndex = 0;
-    for (const cap of captures) {
-      result += fill(input.slice(lastIndex, cap.index));
-      // An inline capture's arguments are raw text, not scope references: a bare
-      // word `${greet(world)}` passes the literal `world`, never the value of a
-      // `world` variable (regular call args, pre-classified by the parser,
-      // interpolate instead). The shared scanner parses them with `parseCallRef`,
-      // which marks bare words as `var`, so fold those back to literals here to
-      // keep the historical capture-argument semantics.
-      const capArgs: Arg[] = (cap.args ?? []).map((a) =>
-        a.kind === "var" ? { kind: "literal", raw: a.name } : a,
-      );
-      const r = await this.executeRunRef(scope, cap.ref!, capArgs);
-      if (r.status !== 0) return { ok: false, result: r };
-      result += forceValue(r);
-      lastIndex = cap.index + cap.length;
+    for (const span of spans) {
+      result += fill(input.slice(lastIndex, span.index));
+      const r = await span.run();
+      if (!r.ok) return { ok: false, result: r.result };
+      result += r.text;
+      lastIndex = span.index + span.length;
     }
     result += fill(input.slice(lastIndex));
     return { ok: true, value: result };
+  }
+
+  /** Resolve a `${path ?? default}` match to its text (optional values). */
+  private resolveStringCoalesce(m: RegExpMatchArray, scope: Scope, fill: (text: string) => string): string {
+    const path = m[1]!;
+    const strInner = m[2];
+    const bare = m[3];
+    const present = (p: { present: false } | { present: true; record?: RecordValue; text?: string }): string =>
+      p.present ? (p.record !== undefined ? canonicalText(p.record) : (p.text ?? "")) : "";
+    const srcPresence = this.readOptionalSource(scope, path);
+    if (srcPresence.present) return present(srcPresence);
+    if (strInner !== undefined) return fill(strInner.replace(/\\"/g, '"'));
+    if (bare === "true" || bare === "false" || /^-?[0-9]/.test(bare!)) return bare!;
+    return present(this.readOptionalSource(scope, bare!));
   }
 
   private async evaluateMatch(
     scope: Scope,
     expr: MatchExprDef,
   ): Promise<{ ok: true; value: string } | { ok: false; result: StepResult }> {
-    const resolved = await this.resolveSubjectValue(scope, expr.subject);
+    // `match subject ?? default { … }`: the coalesced definite value is matched.
+    const resolved = expr.coalesce
+      ? await this.resolveCoalesce(scope, expr.coalesce).then((r) =>
+          r.ok ? { ok: true as const, value: r.value } : { ok: false as const, result: r.result })
+      : await this.resolveSubjectValue(scope, expr.subject);
     if (!resolved.ok) return { ok: false, result: resolved.result };
     const subject = resolved.value;
     for (const arm of expr.arms) {
@@ -971,7 +1138,7 @@ export class NodeWorkflowRuntime {
     promptCaptureName: string | undefined,
     io: StepIO | undefined,
   ): Promise<
-    | { ok: true; value: string; output: string; record?: RecordValue }
+    | { ok: true; value: string; output: string; record?: RecordValue; absent?: boolean }
     | { ok: false; result: StepResult; output: string }
   > {
     if (expr.kind === "literal") {
@@ -983,8 +1150,9 @@ export class NodeWorkflowRuntime {
       const r = await this.executeRunRef(scope, expr.callee.value, expr.args);
       if (r.status !== 0) return { ok: false, result: r, output: "" };
       // A typed script call carries a checked record; the const handler binds it
-      // into `records`. An untyped call yields its stdout as a string.
-      return { ok: true, value: forceValue(r), output: "", record: r.returnRecord };
+      // into `records`. An untyped call yields its stdout as a string. A `: T?` def
+      // that returned absent carries `absent` so the capture binds as absent.
+      return { ok: true, value: forceValue(r), output: "", record: r.returnRecord, absent: r.returnAbsent };
     }
     if (expr.kind === "inline_script") {
       const shebang = shebangForLang(expr.lang);
@@ -1001,6 +1169,11 @@ export class NodeWorkflowRuntime {
       const built = await this.buildLiteralValue(scope, expr, io);
       if (!built.ok) return { ok: false, result: built.result, output: built.output };
       return { ok: true, value: canonicalText(built.value), output: built.output, record: built.value };
+    }
+    if (expr.kind === "coalesce") {
+      const r = await this.resolveCoalesce(scope, expr.coalesce);
+      if (!r.ok) return { ok: false, result: r.result, output: "" };
+      return { ok: true, value: r.value, output: "", record: r.record };
     }
     if (expr.kind === "prompt") {
       const inv = await this.resolvePromptInvocation(scope, expr);
@@ -1072,6 +1245,10 @@ export class NodeWorkflowRuntime {
           const ir = await this.interpolateWithCaptures(literalText(step.message.raw), scope);
           if (!ir.ok) return this.mergeStepResult(accOut, accErr, ir.result);
           message = ir.value;
+        } else if (step.message.kind === "coalesce") {
+          const r = await this.resolveCoalesce(scope, step.message.coalesce);
+          if (!r.ok) return this.mergeStepResult(accOut, accErr, r.result);
+          message = r.value;
         } else {
           return this.mergeStepResult(accOut, accErr, {
             status: 1,
@@ -1101,6 +1278,19 @@ export class NodeWorkflowRuntime {
         const value = step.value;
         if (value.kind === "literal") {
           const decoded = literalText(value.raw);
+          // `return r.user.name` in a `: T?` def (optional values): an absent
+          // optional source returns absence, which the caller binds as absent. Only
+          // a record / absent base can be absent; a handle / plain base never is.
+          const wholePath = wholeInterpolationPath(decoded);
+          const wholeBase = wholePath?.split(".")[0];
+          if (
+            wholePath !== undefined &&
+            wholeBase !== undefined &&
+            (scope.absent?.has(wholeBase) || scope.records?.has(wholeBase)) &&
+            !this.readOptionalSource(scope, wholePath).present
+          ) {
+            return this.mergeStepResult(accOut, accErr, { status: 0, output: "", error: "", returnValue: "", returnAbsent: true });
+          }
           // `return r` / `return r.changes`: a record-typed binding propagates its
           // parsed record so a typed caller binds it; the string value (canonical
           // JSON) is still set for the entry return file and string callers.
@@ -1140,6 +1330,8 @@ export class NodeWorkflowRuntime {
             ...(r.valueFile ? { valueFile: r.valueFile } : {}),
             // A typed def / script returned via `return typed()` carries its record.
             ...(r.returnRecord !== undefined ? { returnRecord: r.returnRecord } : {}),
+            // A `: T?` def returning `return f()` where f returned absent.
+            ...(r.returnAbsent ? { returnAbsent: true } : {}),
           });
         }
         const r = await this.evaluateExpr(scope, value, undefined, io);
@@ -1181,6 +1373,10 @@ export class NodeWorkflowRuntime {
           const r = await this.executeRunRef(scope, sendValue.callee.value, sendValue.args);
           if (r.status !== 0) return this.mergeStepResult(accOut, accErr, r);
           payload = forceValue(r);
+        } else if (sendValue.kind === "coalesce") {
+          const r = await this.resolveCoalesce(scope, sendValue.coalesce);
+          if (!r.ok) return this.mergeStepResult(accOut, accErr, r.result);
+          payload = r.value;
         } else {
           return this.mergeStepResult(accOut, accErr, {
             status: 1,
@@ -1244,6 +1440,24 @@ export class NodeWorkflowRuntime {
         }
         if (v.kind === "literal") {
           const decoded = literalText(v.raw);
+          // `const name = r.user.name` (optional values): binding an absent optional
+          // source carries absence, so a later `name ?? default` yields the default.
+          // Only when the base is a record binding or an absent binding — a handle /
+          // plain-string base is resolved by the normal interpolation path below.
+          const wholePath = wholeInterpolationPath(decoded);
+          const wholeBase = wholePath?.split(".")[0];
+          if (
+            wholePath !== undefined &&
+            wholeBase !== undefined &&
+            (scope.absent?.has(wholeBase) || scope.records?.has(wholeBase)) &&
+            !this.readOptionalSource(scope, wholePath).present
+          ) {
+            (scope.absent ??= new Set()).add(step.name);
+            scope.records?.delete(step.name);
+            scope.vars.delete(step.name);
+            continue;
+          }
+          scope.absent?.delete(step.name);
           if (bindRecordConst(scope.records, scope.vars, step.name, decoded)) continue;
           const exprIr = await this.interpolateWithCaptures(decoded, scope);
           if (!exprIr.ok) return this.mergeStepResult(accOut, accErr, exprIr.result);
@@ -1275,8 +1489,18 @@ export class NodeWorkflowRuntime {
         if (!r.ok) return this.mergeStepResult(accOut, accErr, r.result);
         // Prompt handlers bind via captureName side effect inside runPromptStep;
         // all other Expr kinds bind here. A typed script call carries a record,
-        // bound into `records` (not `vars`) so `name.field` reads walk it.
-        if (v.kind !== "prompt") this.bindCapture(scope, step.name, r.record, r.value);
+        // bound into `records` (not `vars`) so `name.field` reads walk it. A `: T?`
+        // def call that returned absent binds the capture as absent (optional values).
+        if (v.kind !== "prompt") {
+          if (r.absent) {
+            (scope.absent ??= new Set()).add(step.name);
+            scope.records?.delete(step.name);
+            scope.vars.delete(step.name);
+          } else {
+            scope.absent?.delete(step.name);
+            this.bindCapture(scope, step.name, r.record, r.value);
+          }
+        }
         continue;
       }
       if (step.type === "exec") {
@@ -1404,7 +1628,12 @@ export class NodeWorkflowRuntime {
         });
       }
       if (step.type === "if") {
-        const resolved = await this.resolveSubjectValue(scope, step.subject);
+        // `if subject ?? default <op> operand`: the coalesced definite value is
+        // the subject (optional values).
+        const resolved = step.coalesce
+          ? await this.resolveCoalesce(scope, step.coalesce).then((r) =>
+              r.ok ? { ok: true as const, value: r.value } : { ok: false as const, result: r.result })
+          : await this.resolveSubjectValue(scope, step.subject);
         if (!resolved.ok) return this.mergeStepResult(accOut, accErr, resolved.result);
         const subjectVal = resolved.value;
         let condMet = false;
@@ -1429,6 +1658,21 @@ export class NodeWorkflowRuntime {
         continue;
       }
       if (step.type === "for_each") {
+        // `for x in <source> ?? <default>`: iterate the coalesced array — the
+        // stored array when the source is present, else the default (optional
+        // values). A present-empty `[]` iterates zero times without the default.
+        if (step.coalesce) {
+          const cr = await this.resolveCoalesce(scope, step.coalesce);
+          if (!cr.ok) return this.mergeStepResult(accOut, accErr, cr.result);
+          const forEls = Array.isArray(cr.record) ? cr.record : [];
+          const term = await this.runForBody(scope, step, forEls, io);
+          if (term) {
+            if (term.status !== 0 || this.stepReturned(term)) return this.mergeStepResult(accOut, accErr, term);
+            accOut += term.output;
+            accErr += term.error;
+          }
+          continue;
+        }
         const dotIdx = step.sourceVar.indexOf(".");
         const base = dotIdx === -1 ? step.sourceVar : step.sourceVar.slice(0, dotIdx);
         const segments = dotIdx === -1 ? [] : step.sourceVar.slice(dotIdx + 1).split(".");
@@ -1457,31 +1701,13 @@ export class NodeWorkflowRuntime {
           const hr = await this.resolveHandleVar(scope, base);
           if (hr.status !== 0) return this.mergeStepResult(accOut, accErr, hr);
         }
-        // Build each iteration's binder from the array element: a record / array
-        // element is a record binding (deep access and nested `for`); a scalar or
-        // enum element reads as its text.
         const value = scope.records ? readRecordValue(scope.records, base, segments) : undefined;
         const elements = Array.isArray(value) ? value : [];
-        const binders: Array<(s: Scope) => void> = elements.map((element) => (s: Scope): void => {
-          if (element !== null && typeof element === "object") {
-            (s.records ??= new Map()).set(step.iterVar, element);
-            s.vars.delete(step.iterVar);
-          } else {
-            s.records?.delete(step.iterVar);
-            s.vars.set(step.iterVar, canonicalText(element));
-          }
-        });
-        for (const bindIter of binders) {
-          // Each iteration is its own block scope: the iterator and any nested
-          // decl in the body are visible only inside the body, not after the loop.
-          const iterScope = blockChildScope(scope);
-          bindIter(iterScope);
-          const bodyResult = await this.executeSteps(iterScope, step.body, io);
-          if (bodyResult.status !== 0 || this.stepReturned(bodyResult)) {
-            return this.mergeStepResult(accOut, accErr, bodyResult);
-          }
-          accOut += bodyResult.output;
-          accErr += bodyResult.error;
+        const term = await this.runForBody(scope, step, elements, io);
+        if (term) {
+          if (term.status !== 0 || this.stepReturned(term)) return this.mergeStepResult(accOut, accErr, term);
+          accOut += term.output;
+          accErr += term.error;
         }
         continue;
       }
@@ -1659,6 +1885,13 @@ export class NodeWorkflowRuntime {
         resolved.push(canonicalText(built.value));
         continue;
       }
+      if (arg.kind === "coalesce") {
+        // `f(<optional source> ?? <default>)` — a definite value widened to text.
+        const r = await this.resolveCoalesce(scope, arg.coalesce);
+        if (!r.ok) return r.result;
+        resolved.push(r.value);
+        continue;
+      }
       // A literal that is a whole nested managed call: run it and capture.
       const nested = parseNestedCallArg(arg.raw);
       if (nested && nested.rest.trim() === "") {
@@ -1692,6 +1925,12 @@ export class NodeWorkflowRuntime {
     scope: Scope,
     stdinExpr: Expr,
   ): Promise<{ ok: true; source: StdinSource } | { ok: false; result: StepResult }> {
+    // `stdin <optional source> ?? <default> -> script()`: feed the coalesced bytes.
+    if (stdinExpr.kind === "coalesce") {
+      const r = await this.resolveCoalesce(scope, stdinExpr.coalesce);
+      if (!r.ok) return { ok: false, result: r.result };
+      return { ok: true, source: { kind: "bytes", bytes: r.value } };
+    }
     const raw = stdinExpr.kind === "literal" ? stdinExpr.raw : "";
     // A bare `"${ident}"` naming an output-handle var (a `recover`/`catch`
     // binding) streams that handle's file — `stdin failure -> sink()` never

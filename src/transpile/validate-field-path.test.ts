@@ -114,18 +114,24 @@ test("deep scalar read through required records is legal", () => {
   expectOk(['log "${r.meta.owner.name}"']);
 });
 
-// -- item 3: optional record / array fields ---------------------------------
+// -- item 3: optional values (T?) flow; use them with ?? --------------------
 
-test("reaching through an optional record field is E_VALIDATE", () => {
-  expectError(['log "${r.opt.name}"'], /"opt" is optional; read it as text or make it required/);
+test("reaching through an optional record field yields an optional value (map semantics)", () => {
+  // `opt` is optional, so `r.opt.name` is `string?`; a bare use in `${…}` needs `??`.
+  expectError(['log "${r.opt.name}"'], /"r\.opt\.name" is optional; write r\.opt\.name \?\? <default>/);
 });
 
-test("binding an optional record field is E_VALIDATE", () => {
-  expectError(["const f = r.opt"], /"opt" is optional; read it as text or make it required/);
+test("binding an optional record field is a slot (carries absence)", () => {
+  expectOk(["const f = r.opt"]);
 });
 
-test("reading an optional record field as text is legal", () => {
-  expectOk(['log "${r.opt}"']);
+test("a bare optional record field in a string needs ??", () => {
+  expectError(['log "${r.opt}"'], /"r\.opt" is optional; write r\.opt \?\? <default>/);
+});
+
+test("an optional value read through ?? is legal", () => {
+  expectOk(['log "${r.opt.name ?? "anon"}"']);
+  expectOk(['const m = r.opt ?? { name: "nobody", note: "n" }']);
 });
 
 // -- item 4: enum-literal checks --------------------------------------------

@@ -1112,7 +1112,7 @@ export def main() {
 }
 
 === for over an optional array field is rejected
-# @expect error E_VALIDATE "is optional; make it required to iterate it" @5:12
+# @expect error E_VALIDATE "is optional; write r.changes ?? <default>" @5:12
 --- input.jh
 type Change = { path: string }
 type Review = { changes: [Change]? }
@@ -1261,4 +1261,130 @@ export def main() {
 export def main() {
   const result = prompt "x" returns "{ tags: [string?] }"
   log "done"
+}
+
+=== optional values: bare optional in interpolation needs ?? (rule 3)
+# @expect error E_VALIDATE ""r.name" is optional; write r.name ?? <default>" @4:3
+--- input.jh
+type R = { name: string? }
+export def main() {
+  const r = prompt "x" returns R
+  log "${r.name}"
+}
+
+=== optional values: bare optional if subject needs ?? (rule 3)
+# @expect error E_VALIDATE ""r.name" is optional; write r.name ?? <default>" @4:3
+--- input.jh
+type R = { name: string? }
+export def main() {
+  const r = prompt "x" returns R
+  if r.name == "x" {
+    log "a"
+  }
+}
+
+=== optional values: bare optional match subject needs ?? (rule 3)
+# @expect error E_VALIDATE ""r.verdict" is optional; write r.verdict ?? <default>" @4:13
+--- input.jh
+type R = { verdict: "pass" | "fail"? }
+export def main() {
+  const r = prompt "x" returns R
+  const v = match r.verdict {
+    "pass" => "a"
+    _ => "b"
+  }
+  log "${v}"
+}
+
+=== optional values: bare optional for source needs ?? (rule 3)
+# @expect error E_VALIDATE ""r.tags" is optional; write r.tags ?? <default>" @4:12
+--- input.jh
+type R = { tags: [string]? }
+export def main() {
+  const r = prompt "x" returns R
+  for t in r.tags {
+    log "a"
+  }
+}
+
+=== optional values: bare optional call argument needs ?? (rule 3)
+# @expect error E_VALIDATE ""r.name" is optional; write r.name ?? <default>" @7:3
+--- input.jh
+type R = { name: string? }
+def sink(x) {
+  log "${x}"
+}
+export def main() {
+  const r = prompt "x" returns R
+  sink(r.name)
+}
+
+=== optional values: bare optional return in a definite def needs ?? (rule 3)
+# @expect error E_VALIDATE ""r.name" is optional; write r.name ?? <default>" @3:3
+--- input.jh
+type R = { name: string? }
+def f(r: R): string {
+  return r.name
+}
+export def main() {
+  const r = prompt "x" returns R
+  log "${f(r)}"
+}
+
+=== optional values: map chaining through an optional segment is optional (rule 3)
+# @expect error E_VALIDATE ""r.user.name" is optional; write r.user.name ?? <default>" @5:3
+--- input.jh
+type User = { name: string }
+type R = { user: User? }
+export def main() {
+  const r = prompt "x" returns R
+  log "${r.user.name}"
+}
+
+=== optional values: ?? on a definite field is E_VALIDATE (rule 4)
+# @expect error E_VALIDATE ""r.name" is never missing; remove ?? and its default" @4:22
+--- input.jh
+type R = { name: string }
+export def main() {
+  const r = prompt "x" returns R
+  const bad = r.name ?? "x"
+}
+
+=== optional values: ?? default must be assignable (rule 5, scalar)
+# @expect error E_VALIDATE "default for "r.name": expected string, got number" @4:22
+--- input.jh
+type R = { name: string? }
+export def main() {
+  const r = prompt "x" returns R
+  const bad = r.name ?? 7
+}
+
+=== optional values: ?? default must be an enum member (rule 5, enum)
+# @expect error E_VALIDATE "default for "r.verdict": "nope" is not one of "pass" | "fail"" @4:23
+--- input.jh
+type R = { verdict: "pass" | "fail"? }
+export def main() {
+  const r = prompt "x" returns R
+  const d = r.verdict ?? "nope"
+}
+
+=== optional values: ?? default bare name must be a definite binding (rule 5)
+# @expect error E_VALIDATE "default for "r.name": unknown name "missing"" @4:20
+--- input.jh
+type R = { name: string? }
+export def main() {
+  const r = prompt "x" returns R
+  const d = r.name ?? missing
+}
+
+=== optional values: ?? default cannot be a call (rule 5, E_PARSE)
+# @expect error E_PARSE "?? default must be a literal or a name" @7:23
+--- input.jh
+type R = { name: string? }
+def g() {
+  log "x"
+}
+export def main() {
+  const r = prompt "x" returns R
+  const d = r.name ?? g()
 }

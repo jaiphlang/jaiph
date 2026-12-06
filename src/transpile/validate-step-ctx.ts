@@ -59,6 +59,15 @@ export interface ValidatorCtx {
    */
   recordTypes: Map<string, TypeExpr>;
   /**
+   * Optional-valued bindings (`T?`, optional values): a `const` bound from an
+   * optional source, or a capture from a `: T?` def call. The value is the
+   * declared **definite** type `T` (drives `??` result type and default
+   * assignability). A name here is optional; a bare use needs `??`. A name is in
+   * at most one of `recordTypes` / `optionalTypes`. May be absent for callers that
+   * do not track optionality (treated as empty).
+   */
+  optionalTypes?: Map<string, TypeExpr>;
+  /**
    * Resolve a call ref's record / array result type (a typed `script … returns T`
    * or `def … : T`), for inferring a typed call argument's static type (typed
    * records 7/11). Set only in a def scope; absent elsewhere. The two resolvers

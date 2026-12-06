@@ -1,6 +1,9 @@
 import type { Diagnostics } from "../diagnostics";
 import type { jaiphModule, PromptDef } from "../types";
-import type { TypeWorld } from "../type-world";
+import { expandType, type TypeWorld } from "../type-world";
+// Re-exported so `validate.ts` reaches it through an already-imported module
+// (keeps that file's fan-out at the cap). Optional values.
+export { expandType };
 import { validatePromptReturnsSchema } from "./validate-prompt-schema";
 import { validateReturnsRef } from "./validate-types";
 

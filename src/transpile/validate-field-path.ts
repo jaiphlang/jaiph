@@ -9,21 +9,29 @@ import type { ValidatorCtx } from "./validate-step-ctx";
 // wrappers (`validateFieldAccess`, `resolveSubjectLeaf`) add the enum-literal and
 // whole-record-subject checks each position needs.
 
-/** The type at the end of a resolved field path, plus whether that leaf field was optional. */
+/**
+ * The type at the end of a resolved field path. `leafOptional` is the last field's
+ * own optionality; `optional` is the whole path's optionality — true when **any**
+ * segment is optional (optional values map semantics: `r.user.name` is `string?`
+ * when `user` or `name` is optional, absent when any segment along the way is).
+ */
 export type WalkResult =
-  | { ok: true; leaf: TypeExpr; leafName: string; leafOptional: boolean }
+  | { ok: true; leaf: TypeExpr; leafName: string; leafOptional: boolean; optional: boolean }
   | { ok: false; message: string };
 
 /**
  * Walk `segments` from the record/array `root` bound to `baseName`, checking each
  * segment statically. The returned `leaf` is the type reached after the last
  * segment; `leafName` names the last field (or `baseName` with no segments).
+ * Reaching **through** an optional record is allowed (map semantics) and marks the
+ * whole path optional; a later use needs `??`.
  */
 export function walkFieldPath(root: TypeExpr, segments: string[], baseName: string): WalkResult {
   let cur = root;
   let curName = baseName;
   let curPath = baseName;
   let curOptional = false;
+  let anyOptional = false;
   for (let i = 0; i < segments.length; i += 1) {
     const seg = segments[i]!;
     if (cur.kind === "array") {
@@ -41,16 +49,57 @@ export function walkFieldPath(root: TypeExpr, segments: string[], baseName: stri
         message: `field "${seg}" is not defined on ${typeLabel} for "${curPath}"; available fields: ${names}`,
       };
     }
-    const isLast = i === segments.length - 1;
-    if (!isLast && field.optional && (field.type.kind === "record" || field.type.kind === "array")) {
-      return { ok: false, message: `"${seg}" is optional; read it as text or make it required` };
-    }
+    if (field.optional) anyOptional = true;
     cur = field.type;
     curName = seg;
     curPath = `${curPath}.${seg}`;
     curOptional = field.optional;
   }
-  return { ok: true, leaf: cur, leafName: curName, leafOptional: curOptional };
+  return { ok: true, leaf: cur, leafName: curName, leafOptional: curOptional, optional: anyOptional };
+}
+
+/**
+ * Classify an optional source (a bare name or dotted path) for the optional-value
+ * rules: its definite type and whether it is optional (`T?`). `plain` is a
+ * non-record, non-optional binding (a string); `error` carries the walk message.
+ * Resolves a base in `optionalTypes` (an optional binding — any reach-through
+ * stays optional) or `recordTypes` (a definite record — optional iff a segment is).
+ */
+export type SourceInfo =
+  | { kind: "error"; message: string }
+  | { kind: "plain" }
+  | { kind: "typed"; type: TypeExpr; optional: boolean };
+
+/** The maps {@link resolveSourceInfo} reads (a structural subset of `ValidatorCtx`). */
+export interface SourceCtx {
+  recordTypes: Map<string, TypeExpr>;
+  optionalTypes?: Map<string, TypeExpr>;
+}
+
+export function resolveSourceInfo(source: string, ctx: SourceCtx): SourceInfo {
+  const { base, segments } = splitPath(source);
+  if (base === "module") return { kind: "plain" };
+  const optRoot = ctx.optionalTypes?.get(base);
+  if (optRoot !== undefined) {
+    if (segments.length === 0) return { kind: "typed", type: optRoot, optional: true };
+    const res = walkFieldPath(optRoot, segments, base);
+    if (!res.ok) return { kind: "error", message: res.message };
+    return { kind: "typed", type: res.leaf, optional: true };
+  }
+  const root = ctx.recordTypes.get(base);
+  if (root === undefined) {
+    if (segments.length > 0) {
+      return {
+        kind: "error",
+        message: `"${base}" is not a typed prompt capture; dot notation requires a prompt with "returns" schema`,
+      };
+    }
+    return { kind: "plain" };
+  }
+  if (segments.length === 0) return { kind: "typed", type: root, optional: false };
+  const res = walkFieldPath(root, segments, base);
+  if (!res.ok) return { kind: "error", message: res.message };
+  return { kind: "typed", type: res.leaf, optional: res.optional };
 }
 
 /** Top-level field names of a static type, for the legacy `${capture_field}` check. */
@@ -63,10 +112,20 @@ function splitPath(path: string): { base: string; segments: string[] } {
   return { base: parts[0]!, segments: parts.slice(1) };
 }
 
-/** Where a field reference appears — selects whether an optional record/array leaf is allowed. */
-export type FieldContext =
-  | "string" // `${…}`, bare return / send / log — an optional record/array reads as text
-  | "value"; // a `const` binding or call argument — binding/passing an optional record/array is an error
+/**
+ * Where a field reference appears (optional values):
+ * - `slot`: a `const` initialiser or an optional record-literal field — an
+ *   optional value is accepted as it is (absence carries through).
+ * - `use`: every other position (`${…}`, call args, `if` / `match` / `for`
+ *   subjects, `send`, required fields, `return` in a non-optional def). A bare
+ *   optional value here is `E_VALIDATE`; it must be written `<expr> ?? <default>`.
+ */
+export type FieldContext = "slot" | "use";
+
+/** The rule-3 error for a bare optional value used without `??`. */
+export function optionalUseMessage(path: string): string {
+  return `"${path}" is optional; write ${path} ?? <default>`;
+}
 
 /**
  * Validate a deep field reference `varName`.`segments`. `module` is the builtin
@@ -100,20 +159,15 @@ export function validateFieldAccess(
     return;
   }
   const prefix = refPrefix(varName, segments);
-  const err = (message: string): void =>
-    ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", prefix + message);
-  const root = ctx.recordTypes.get(varName);
-  if (!root) {
-    err(`"${varName}" is not a typed prompt capture; dot notation requires a prompt with "returns" schema`);
+  const path = [varName, ...segments].join(".");
+  const info = resolveSourceInfo(path, ctx);
+  if (info.kind === "error") {
+    ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", prefix + info.message);
     return;
   }
-  const res = walkFieldPath(root, segments, varName);
-  if (!res.ok) {
-    err(res.message);
-    return;
-  }
-  if (context === "value" && res.leafOptional && (res.leaf.kind === "record" || res.leaf.kind === "array")) {
-    err(`"${res.leafName}" is optional; read it as text or make it required`);
+  // A bare optional value used outside a slot needs `??` (rule 3, optional values).
+  if (info.kind === "typed" && info.optional && context === "use") {
+    ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", optionalUseMessage(path));
   }
 }
 
@@ -146,7 +200,7 @@ export function resolveSubjectLeaf(
 ): SubjectLeaf {
   const { base, segments } = splitPath(subject);
   if (base === "module") {
-    validateFieldAccess(base, segments, loc, ctx, "string");
+    validateFieldAccess(base, segments, loc, ctx, "use");
     return { kind: "plain" };
   }
   const prefix = refPrefix(base, segments);
@@ -224,7 +278,8 @@ export function constRecordType(
   if (!root) return undefined;
   if (segments.length === 0) return root;
   const res = walkFieldPath(root, segments, base);
-  if (!res.ok || res.leafOptional) return undefined;
+  // An optional path (any segment optional) binds into `optionalTypes`, not here.
+  if (!res.ok || res.optional) return undefined;
   return res.leaf.kind === "record" || res.leaf.kind === "array" ? res.leaf : undefined;
 }
 
@@ -245,18 +300,14 @@ const FOR_STRING_HINT =
 
 export function resolveForSource(
   source: string,
-  recordTypes: Map<string, TypeExpr>,
+  ctx: SourceCtx,
   knownVars: Set<string>,
 ): ForSource {
   const { base, segments } = splitPath(source);
-  const root = recordTypes.get(base);
-  if (!root) {
-    if (segments.length > 0) {
-      return {
-        kind: "error",
-        message: `"${base}" is not a typed prompt capture; dot notation requires a prompt with "returns" schema`,
-      };
-    }
+  const leafName = segments.length > 0 ? segments[segments.length - 1]! : base;
+  const info = resolveSourceInfo(source, ctx);
+  if (info.kind === "error") return { kind: "error", message: info.message };
+  if (info.kind === "plain") {
     if (!knownVars.has(base)) {
       return { kind: "error", message: `for ... in <name>: "${base}" is not a known variable in this scope` };
     }
@@ -268,22 +319,17 @@ export function resolveForSource(
       message: `for iterates arrays only; "${base}" is a string. ${FOR_STRING_HINT}`,
     };
   }
-  if (segments.length === 0) {
-    if (root.kind === "array") return { kind: "array", element: root.element };
-    return { kind: "error", message: `"${base}" is a record; iterate one of its array fields` };
+  // An optional array source without a `?? default` needs one (optional values).
+  if (info.optional) {
+    return { kind: "error", message: optionalUseMessage(source) };
   }
-  const res = walkFieldPath(root, segments, base);
-  if (!res.ok) return { kind: "error", message: res.message };
-  if (res.leaf.kind === "array") {
-    if (res.leafOptional) {
-      return { kind: "error", message: `"${res.leafName}" is optional; make it required to iterate it` };
-    }
-    return { kind: "array", element: res.leaf.element };
+  if (info.type.kind === "array") {
+    return { kind: "array", element: info.type.element };
   }
-  if (res.leaf.kind === "record") {
-    return { kind: "error", message: `"${res.leafName}" is a record; iterate one of its array fields` };
+  if (info.type.kind === "record") {
+    return { kind: "error", message: `"${leafName}" is a record; iterate one of its array fields` };
   }
-  return { kind: "error", message: `"${res.leafName}" is not an array; iterate an array field` };
+  return { kind: "error", message: `"${leafName}" is not an array; iterate an array field` };
 }
 
 /** The record path of a const RHS that is exactly one whole-string interpolation `"${path}"`. */

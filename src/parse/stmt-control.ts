@@ -1,14 +1,16 @@
 // Control-flow statements in a def body: `if` / `else if` / `else`, `for … in`,
 // and a standalone `match`. Bodies recurse through `c.parse.body`.
 
+import type { Coalesce } from "../types";
 import { fail, INDEXING_MESSAGE } from "./core";
+import { COALESCE_DEFAULT_MSG, parseCoalesceDefault, singleTokenDefault } from "./coalesce";
 import { parseMatchAfterKeyword } from "./match";
 import { adjacent, isPunct, keyOf } from "./body-cursor";
 import { afterKeyword, execStep, isKeywordForm, type BlockCtx, type BlockResult } from "./block-ctx";
 import { SliceLexer, type SliceMode } from "./slice-lexer";
 
 type IfOperator = "==" | "!=" | "=~" | "!~";
-type IfCondition = { subject: string; operator: IfOperator; rawOperand: string };
+type IfCondition = { subject: string; operator: IfOperator; rawOperand: string; coalesce?: Coalesce };
 
 const OPERATORS = ["==", "!=", "=~", "!~"];
 const PAIR: SliceMode = { triple: "pair" };
@@ -33,6 +35,24 @@ function readIfCondition(filePath: string, text: string, lineNo: number, col: nu
     subject += `.${field.text}`;
     last = field;
   }
+  // `if <subject> ?? <default> <op> …` (optional values): `??` binds tighter than
+  // the comparison, so the coalesced value is the subject.
+  let coalesce: Coalesce | undefined;
+  const maybeOp = L.at(L.end(last), PAIR);
+  if (maybeOp?.kind === "punct" && maybeOp.text === "??") {
+    const defTok = L.at(L.end(maybeOp), PAIR);
+    const def = defTok ? singleTokenDefault(defTok) : null;
+    if (!defTok || !def) {
+      fail(filePath, COALESCE_DEFAULT_MSG, maybeOp.line, maybeOp.col);
+    }
+    coalesce = {
+      source: subject,
+      sourceLoc: { line: head.line, col: head.col },
+      opLoc: { line: maybeOp.line, col: maybeOp.col },
+      default: def,
+    };
+    last = defTok;
+  }
   const op = L.at(L.end(last), PAIR);
   if (op?.kind !== "punct" || !OPERATORS.includes(op.text) || adjacent(last, op)) return null;
   const operand = L.at(L.end(op), { regex: true, triple: "pair" });
@@ -41,7 +61,7 @@ function readIfCondition(filePath: string, text: string, lineNo: number, col: nu
   if (operand.kind !== "string" && operand.kind !== "regex") return null;
   const brace = L.at(L.end(operand), PAIR);
   if (!isPunct(brace, "{") || L.at(L.end(brace!), PAIR)) return null;
-  return { subject, operator, rawOperand: operand.text };
+  return { subject, operator, rawOperand: operand.text, ...(coalesce ? { coalesce } : {}) };
 }
 
 const INVALID_IF =
@@ -68,7 +88,7 @@ function parseIfArm(c: BlockCtx, headAt: number, isElseIf: boolean): BlockResult
   if (!cond) {
     fail(c.filePath, INVALID_IF, headNo, ifCol);
   }
-  const { subject, operator, rawOperand } = cond;
+  const { subject, operator, rawOperand, coalesce } = cond;
   const operand: { kind: "string_literal"; value: string } | { kind: "regex"; source: string } =
     rawOperand.startsWith('"')
       ? { kind: "string_literal", value: rawOperand.slice(1, -1) }
@@ -86,7 +106,15 @@ function parseIfArm(c: BlockCtx, headAt: number, isElseIf: boolean): BlockResult
   if (isElseIf && thenResult.steps.length === 0) {
     fail(c.filePath, '"else if" body cannot be empty', headNo, ifCol);
   }
-  const base = { type: "if" as const, subject, operator, operand, body: thenResult.steps, loc: ifLoc };
+  const base = {
+    type: "if" as const,
+    subject,
+    operator,
+    operand,
+    ...(coalesce ? { coalesce } : {}),
+    body: thenResult.steps,
+    loc: ifLoc,
+  };
   if (thenResult.closedWithElseIf) {
     const nested = parseIfArm(c, thenResult.next, true);
     return { step: { ...base, elseBody: [nested.step] }, next: nested.next };
@@ -178,6 +206,25 @@ export function tryParseFor(c: BlockCtx): BlockResult | null {
     source += `.${field.text}`;
     i += 2;
   }
+  // `for x in <source> ?? <default> { … }` (optional values): an optional array
+  // field iterated with a default. The default (`[]` / `[ … ]`) runs up to the
+  // body `{`.
+  let coalesce: Coalesce | undefined;
+  if (isPunct(toks[i], "??")) {
+    const braceIdx = toks.findIndex((t, j) => j > i && isPunct(t, "{"));
+    if (braceIdx === -1) {
+      fail(c.filePath, FOR_SYNTAX, c.innerNo, forLoc.col);
+    }
+    const defToks = toks.slice(i + 1, braceIdx);
+    const def = parseCoalesceDefault(defToks, c.filePath, toks[i]!);
+    coalesce = {
+      source,
+      sourceLoc: { line: c.innerNo, col: base.col },
+      opLoc: { line: c.innerNo, col: toks[i]!.col },
+      default: def,
+    };
+    i = braceIdx;
+  }
   // Indexing stays out of the language: `for x in r.list[0]` is a parse error.
   if (isPunct(toks[i], "[")) {
     fail(c.filePath, INDEXING_MESSAGE, c.innerNo, toks[i]!.col);
@@ -187,7 +234,10 @@ export function tryParseFor(c: BlockCtx): BlockResult | null {
   }
   const sourceLoc = { line: c.innerNo, col: base.col };
   const { steps: body, next } = c.parse.body(c, c.cursor.next(c.at), c.innerNo, c.opts);
-  return { step: { type: "for_each", iterVar: iter.text, sourceVar: source, sourceLoc, body, loc: forLoc }, next };
+  return {
+    step: { type: "for_each", iterVar: iter.text, sourceVar: source, sourceLoc, ...(coalesce ? { coalesce } : {}), body, loc: forLoc },
+    next,
+  };
 }
 
 export function tryParseElseError(c: BlockCtx): BlockResult | null {
