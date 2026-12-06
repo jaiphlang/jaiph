@@ -135,7 +135,7 @@ test("a non-zero exit fails without any parse message", async () => {
   });
 });
 
-test("catch receives the parse-failure message (bound binding)", async () => {
+test("catch binding contains the raw output and the parse-failure message", async () => {
   await withTempDir(async (root) => {
     const r = await run(
       root,
@@ -143,6 +143,9 @@ test("catch receives the parse-failure message (bound binding)", async () => {
       ['load() catch (e) { return "${e}" }'],
     );
     assert.equal(r.status, 0);
+    // The merged stdout-then-stderr binding keeps the raw output, then the
+    // validation message appended to the stderr part after it.
+    assert.match(r.returned, /nope/);
     assert.match(r.returned, /script "load" returns Config: not valid JSON/);
   });
 });
@@ -165,6 +168,32 @@ test("recover retries and succeeds on the second attempt", async () => {
     // Status 0 only if the recover body ran and the retry's valid JSON passed
     // the returns check; a single attempt would fail on the bad first output.
     assert.equal(r.status, 0, r.err);
+  });
+});
+
+test("recover repair body sees the raw output and message on the first failed attempt", async () => {
+  await withTempDir(async (root) => {
+    // The first attempt prints bad JSON (fails the returns check). The repair
+    // body streams the failure handle (raw output THEN the validation message)
+    // to a sentinel file and touches the flag so the retried run passes.
+    const scriptBody = [
+      'if [ -f "$JAIPH_WORKSPACE/ok" ]; then',
+      `  printf '%s' '{"name":"api","port":1,"meta":{"tag":"t"}}'`,
+      "else",
+      `  printf '%s' 'bad-output'`,
+      "fi",
+    ].join("\n");
+    const r = await run(root, scriptBody, [
+      "load() recover (e) {",
+      `  stdin e -> 'cat > "$JAIPH_WORKSPACE/seen.txt"'()`,
+      `  'touch "$JAIPH_WORKSPACE/ok"'()`,
+      "}",
+      'log "recovered"',
+    ]);
+    assert.equal(r.status, 0, r.err);
+    const seen = readFileSync(join(root, "seen.txt"), "utf8");
+    assert.match(seen, /bad-output/, "the repair body sees the raw first output");
+    assert.match(seen, /script "load" returns Config: not valid JSON/, "and the validation message");
   });
 });
 

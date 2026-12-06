@@ -19,37 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Typed records follow-up: put the type error in the catch / recover binding #dev-ready
-
-When a typed script's output fails its `returns T` check, the step fails and `catch` / `recover` run, but the binding only holds the script's raw stdout. The message that explains the failure (`script "bad" returns R: list[0].path expected string, got number`) reaches the console and not the binding, so a repair body cannot see why it failed. The same applies to `prompt … returns T` validation failures and typed mock failures if they share the path.
-
-### Current behavior
-
-```jh
-type R = { list: [{ path: string }] }
-script bad = 'echo "{\"list\":[{\"path\":3}]}"' returns R
-export def main() {
-  bad() catch (e) {
-    log "caught: ${e}"
-  }
-}
-```
-
-logs `caught: {"list":[{"path":3}]}`.
-
-### Required behavior
-
-1. For a typed-result failure (invalid JSON or shape mismatch) on a typed script or typed prompt, the failure binding's merged stream (stdout then stderr, per `docs/language.md` "catch and recover") also contains the error message, appended as the last line of the stderr part. The raw output stays in the binding before it, so a repair body can show both.
-2. The step's `.err` capture and the run journal record the same message.
-3. `recover` loops see the message on every failed attempt.
-
-### Acceptance
-
-- Runtime tests for a typed script and a typed prompt: `catch` binding contains the raw output and the message; `recover` repair body sees it on the first failed attempt and the retry succeeds.
-- An e2e case extending the typed script results test (`e2e/tests/*script_returns*.sh`).
-- `docs/language.md` (typed script results and the `catch` / `recover` section) states that the binding includes the validation message. CHANGELOG entry under Unreleased.
-- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
-
 ## Typed records follow-up: fix three misleading diagnostics #dev-ready
 
 Three typed-records error messages point the user the wrong way. Each fix is message-only; behaviour does not change.
@@ -66,6 +35,38 @@ Three typed-records error messages point the user the wrong way. Each fix is mes
 - Update affected fixtures and snapshots in `test-fixtures/compiler-txtar/` (`UPDATE_SNAPSHOTS=1`).
 - CHANGELOG entry under Unreleased.
 - `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
+
+## Breaking: strict `${…}` interpolation, and `\$` as the escape for a literal `$` #dev-ready
+
+In an orchestration string, any `${…}` that is not a valid reference is printed as written: `log "a${ r.n }b"` prints `a${ r.n }b`, and the same goes for `${r.n-x}`, `${}`, `${r.}`, and `${r.list [0]}`. That is silent wrong output. There is also no way to write a literal `$` before `{`, `(`, a digit, or a name: `"cost $5"` is `E_PARSE log cannot use bare interpolation`. And `\${r.n}` prints `\x`, because `\"` is the only escape today. New rule: **every `${` must start a valid interpolation, otherwise it is a compile error. `\$` writes a literal `$`.**
+
+### Rules
+
+1. **Strings covered:** every orchestration string that is interpolated, `"…"` and `"""…"""` alike. That includes `log` / `logerr` / `logwarn` / `fail` messages, anonymous and named prompt bodies, `return` and `const` strings, call arguments, `send` payloads, match-arm result strings, and any other interpolated string the parser accepts. Find them all through `validateJaiphStringContent`, `validate-expr.ts`, `call-args.ts`, and `match-arms.ts`. Script bodies are **not** covered: bash `${var:-x}` and `${arr[0]}` stay bash. List the covered positions in `docs/grammar.md`.
+2. **Valid interpolations:**
+   - `${name}`
+   - `${name.field…}`
+   - the existing inline managed call `${ref(args)}`
+   - whatever forms later tasks add (the optional-values task adds `${x ?? default}`)
+
+   No whitespace is allowed inside the braces.
+3. **Anything else after `${`** is `E_PARSE invalid interpolation "${…}"; write \${ for a literal ${`, reported at the `${` column. That covers spaces, operators, an empty `${}`, a trailing dot, a missing `}`, and a space before `[`. Indexing keeps its own message (`indexing is not supported; iterate with for`).
+4. **Escape:** `\$` produces a literal `$` and is consumed, so `"\${HOME}"` gives the text `${HOME}`, `"cost \$5"` gives `cost $5`, and `"\$(date)"` gives `$(date)`. The bare-interpolation, command-substitution, and shell-fallback checks don't fire on an escaped `$`. All other backslashes keep today's rule: they stay as written, and `\"` remains an escape. Update the existing messages to suggest the escape. For example, `log cannot use bare interpolation; use ${n} instead of $n, or \$ for a literal $`.
+5. **Runtime:** `interpolate` decodes `\$` to `$` after resolving references, so an escaped `${` is never resolved. As a defensive check, an unresolved `${` that reaches the runtime is an error, never literal output.
+6. **Formatter:** keeps `\$` exactly as written and round-trips.
+7. **Indexing error column (moved here from the diagnostics task):** the indexing check from commit d95bfefa reports the statement column for `log "v=${r.list[0]}"`, `const v = "${r.list[0]}"`, and `send "${r.list[0]}" -> ch` (column 1). Report the `${` column in every string position, as call arguments already do.
+
+### Migration in the same commit
+
+Fix every string that now fails, in `.jaiph/*.jh`, `e2e/`, `examples/` (if present), `docs/` code blocks, `src/**/*.test.ts` jh snippets, `test-fixtures/`, and `plugins/*/test/fixtures/`. Prompt bodies that show shell snippets are the likely cases. `jaiph compile .jaiph` and `jaiph test .jaiph` must pass, because the engineer loop runs from `.jaiph/`.
+
+### Acceptance
+
+- Parser tests with the exact line and column for each invalid form in rule 3, in at least `log`, a `"""` prompt body, a const string, a call argument, `send`, and a match-arm string, plus the indexing column cases in rule 7. Add them to `test-fixtures/compiler-txtar/` and refresh the snapshot (`UPDATE_SNAPSHOTS=1`).
+- Runtime tests: `\${HOME}`, `\$5`, `\$(date)`, a `\$` next to a real `${n}` in the same string, `\$` inside a `"""` prompt body (the agent sees `${HOME}`), and a bash script body with `${arr[0]}` and `${v:-d}` still compiling and running.
+- Formatter round-trip test for `\$`.
+- Docs: in the `docs/grammar.md` lexical rules, the escapes are now `\"` and `\$`; add the covered positions (rule 1) and validation catalog rows. Also update the `docs/language.md` string and interpolation section, and `docs/jaiph-skill.md`'s `$name` mistake bullet ("…or `\$` for a literal `$`"); then run `npm run build` to regenerate `src/runtime/embedded-assets.ts`. CHANGELOG under Unreleased, marked **Breaking**, with before/after examples.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
 
 ## Typed records follow-up: harden JSON ingress (prototype keys, numbers, NUL, extraction cost) #dev-ready
 
@@ -198,7 +199,7 @@ export def main() {
    - the left side is definite: `"<path>" is never missing; remove ?? and its default`
 5. **Defaults:** a literal (`""`, `"pass"`, a number, `true` / `false`, `[]`, `[ … ]`, `{ … }`) or a bare name of a definite binding. A call, a prompt, an inline script, a nested `??`, or a parenthesised `(a ?? b).x` is `E_PARSE ?? default must be a literal or a name`. The default must be assignable to `T` under the existing assignability rules: an enum default must be one of its members, `[]` fits any array, and a record literal has exactly the declared fields. A mismatch uses the existing message, prefixed `default for "<path>": `.
 6. **Precedence:** `??` binds tighter than `==`, `!=`, `=~`, and `!~`.
-7. **Inside `${…}`,** a string-literal default parses: `"hi ${r.name ?? "anon"}"` and `"${name ?? ""}"`. Reuse inline-call quoted-argument handling if it exists; otherwise extend the interpolation scanner. Test an escaped `\"` and a `}` inside the default.
+7. **Inside `${…}`,** a string-literal default parses: `"hi ${r.name ?? "anon"}"` and `"${name ?? ""}"`. The strict-interpolation task already made every `${` either a valid form or `E_PARSE`. Add `${<optional expr> ?? <default>}` (single spaces around `??`) to its list of valid forms, and keep `\$` escapes working inside a default string. Test an escaped `\"` and a `}` inside the default.
 8. **Def return type `: T?`.** `def f(): T?` is allowed. In the body, `return` may give a `T?` or a `T`. If the body ends without `return`, that is the existing rule for typed defs; keep it.
 9. **Runtime:** represent absence explicitly, never as `""`. For example, use a per-scope absent set or a sentinel distinct from every string, carried through const bindings and `: T?` returns (`StepResult.returnRecord` or the equivalent gains an absent flag). A path walk returns absent at the first absent segment. `??` yields the default when the value is absent, and otherwise the stored value. Record and array defaults are built with `src/runtime/kernel/build-literal.ts`. Field presence uses own-property checks (`Object.hasOwn`), never `in`.
 10. **Formatter:** emits `a ?? b` and `): T?` with single spaces, and round-trips. `jaiph graph` shows expression text unchanged.
@@ -340,12 +341,12 @@ Runs last in the typed-records series. Earlier tasks changed the language severa
    Use scripts, not live agents, so it is deterministic in CI. Also add `e2e/typed_records_tour.test.jh` with mocked prompts.
 2. **A docs consistency pass:** `docs/language.md`, `docs/grammar.md`, `docs/spec-typed-records.md`, `docs/jaiph-skill.md`, `docs/mcp.md`, `docs/serve.md`, `docs/why-jaiph.md`, and `design/2026-12-05-typed-records.md`.
    - Every code sample compiles. Extract each `jaiph` fenced block and run `jaiph compile` on it, skipping blocks marked as intentionally invalid.
-   - No old syntax remains: `name?:`, `as`, `for` over a string, or bare optional reads.
+   - No old syntax remains: `name?:`, `as`, `for` over a string, bare optional reads, or an unescaped literal `${`.
    - The grammar EBNF matches the parser.
    - The validation catalog lists every new error message, word for word.
    - The design doc's Follow-ups list is reduced to what is truly open: async record literal fields, and array indexing and length.
    - Keep the skill under its 120 body-line cap, then run `npm run build`.
-3. **CHANGELOG:** in Unreleased, merge the typed-records entries into one coherent group. Write the Summary as 3–5 short bullets on what users gain, in the style of the 0.16.3 entry, and mark the breaking changes clearly with a short migration list (`name?: T` → `name: T?`, `for` over lines → `returns { items: [string] }`, bare optional reads → `??`).
+3. **CHANGELOG:** in Unreleased, merge the typed-records entries into one coherent group. Write the Summary as 3–5 short bullets on what users gain, in the style of the 0.16.3 entry, and mark the breaking changes clearly with a short migration list (`name?: T` → `name: T?`, `for` over lines → `returns { items: [string] }`, bare optional reads → `??`, a literal `${` → `\${`).
 
 ### Acceptance
 
