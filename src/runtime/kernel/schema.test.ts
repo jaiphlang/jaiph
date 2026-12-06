@@ -181,11 +181,11 @@ describe("checkValue — nesting, optionals, unknowns, canonical order", () => {
   });
 
   it("treats an optional field as absent when the key is missing", () => {
-    assert.deepEqual(checkOk({ a: "x" }, "{ a: string, note?: string }"), { a: "x" });
+    assert.deepEqual(checkOk({ a: "x" }, "{ a: string, note: string? }"), { a: "x" });
   });
 
   it("treats an optional field as absent when the value is null", () => {
-    assert.deepEqual(checkOk({ a: "x", note: null }, "{ a: string, note?: string }"), { a: "x" });
+    assert.deepEqual(checkOk({ a: "x", note: null }, "{ a: string, note: string? }"), { a: "x" });
   });
 
   it("rejects a required field that is absent", () => {
@@ -214,7 +214,7 @@ describe("checkValue — nesting, optionals, unknowns, canonical order", () => {
 
 describe("canonicalJson", () => {
   it("emits compact JSON in declared order for a fixed input", () => {
-    const schema = "{ meta: { owner: string, tags: [string] }, count: number, note?: string }";
+    const schema = "{ meta: { owner: string, tags: [string] }, count: number, note: string? }";
     // Keys out of order, an absent optional, and an unknown key.
     const obj = { count: 2, meta: { tags: ["x", "y"], owner: "ann", junk: true }, surprise: 9 };
     assert.equal(
@@ -237,7 +237,7 @@ describe("describeSchema", () => {
   });
 
   it("describes nested records, arrays of scalars, and optional fields", () => {
-    const schema = "{ meta: { owner: string, tags: [string] }, note?: string }";
+    const schema = "{ meta: { owner: string, tags: [string] }, note: string? }";
     const parsed = parseReturnsSchema(schema);
     assert.ok(parsed.ok);
     const text = describeSchema(parsed.fields);

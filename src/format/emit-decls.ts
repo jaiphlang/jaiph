@@ -45,7 +45,7 @@ export function renderTypeInline(t: TypeExpr): string {
   if (t.kind === "array") return `[${renderTypeInline(t.element)}]`;
   if (t.kind === "type_ref") return t.alias !== undefined ? `${t.alias}.${t.name}` : t.name;
   if (t.fields.length === 0) return "{}";
-  return `{ ${t.fields.map((f) => `${f.name}${f.optional ? "?" : ""}: ${renderTypeInline(f.type)}`).join(", ")} }`;
+  return `{ ${t.fields.map((f) => `${f.name}: ${renderTypeInline(f.type)}${f.optional ? "?" : ""}`).join(", ")} }`;
 }
 
 /**
@@ -62,14 +62,15 @@ function emitTypeExprLines(t: TypeExpr, indent: string, pad: string): string[] {
   const fieldIndent = indent + pad;
   const lines = ["{"];
   for (const f of t.fields) {
-    const fieldPrefix = `${fieldIndent}${f.name}${f.optional ? "?" : ""}: `;
+    const fieldPrefix = `${fieldIndent}${f.name}: `;
+    const opt = f.optional ? "?" : "";
     const valLines = emitTypeExprLines(f.type, fieldIndent, pad);
     if (valLines.length === 1) {
-      lines.push(`${fieldPrefix}${valLines[0]},`);
+      lines.push(`${fieldPrefix}${valLines[0]}${opt},`);
     } else {
       lines.push(`${fieldPrefix}${valLines[0]}`);
       for (let i = 1; i < valLines.length - 1; i += 1) lines.push(valLines[i]);
-      lines.push(`${valLines[valLines.length - 1]},`);
+      lines.push(`${valLines[valLines.length - 1]}${opt},`);
     }
   }
   lines.push(`${indent}}`);

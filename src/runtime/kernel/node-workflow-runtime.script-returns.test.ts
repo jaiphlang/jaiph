@@ -253,7 +253,7 @@ test("an absent optional field (allowed name) binds, reads as empty, and is omit
     // allowed optional simply reads as "" and is dropped from canonical output.
     const r = await runTyped(
       root,
-      "type T = { name: string, summary?: string }",
+      "type T = { name: string, summary: string? }",
       `printf '%s' '{"name":"api"}'`,
       ["const c = load()", 'log "[${c.summary}]"', "return c"],
     );

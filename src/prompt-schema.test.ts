@@ -139,10 +139,22 @@ describe("parseReturnsSchema — nesting, arrays, optionals", () => {
     );
   });
 
-  it("parses optional fields", () => {
-    assert.deepEqual(ok("{ note?: string, meta?: { a: number } }"), [
+  it("parses optional fields written as a T? type suffix", () => {
+    assert.deepEqual(ok("{ note: string?, meta: { a: number }? }"), [
       { name: "note", optional: true, type: { kind: "scalar", type: "string" } },
       { name: "meta", optional: true, type: { kind: "record", fields: [{ name: "a", optional: false, type: { kind: "scalar", type: "number" } }] } },
+    ]);
+  });
+
+  it("marks an enum, array, or nested record optional with a trailing ? on the whole type", () => {
+    assert.deepEqual(ok('{ verdict: "pass" | "fail"?, tags: [string]?, inner: { x: string }? }'), [
+      { name: "verdict", optional: true, type: { kind: "enum", values: ["pass", "fail"] } },
+      { name: "tags", optional: true, type: { kind: "array", element: { kind: "scalar", type: "string" } } },
+      {
+        name: "inner",
+        optional: true,
+        type: { kind: "record", fields: [{ name: "x", optional: false, type: { kind: "scalar", type: "string" } }] },
+      },
     ]);
   });
 
@@ -208,6 +220,38 @@ describe("parseReturnsSchema — rejected forms", () => {
   });
 });
 
+describe("optional is a T? type suffix", () => {
+  it("rejects the old name?: T spelling as E_PARSE naming the type suffix", () => {
+    const r = err("{ note?: string }");
+    assert.equal(r.code, "E_PARSE");
+    assert.equal(r.message, "optional is written on the type: name: T?");
+  });
+
+  it("rejects an optional array element [T?] as E_VALIDATE", () => {
+    const r = err("{ tags: [string?] }");
+    assert.equal(r.code, "E_VALIDATE");
+    assert.equal(r.message, "array elements cannot be optional");
+  });
+
+  it("rejects a doubled suffix T?? as E_PARSE", () => {
+    const r = err("{ note: string?? }");
+    assert.equal(r.code, "E_PARSE");
+  });
+
+  it("rejects a bare optional type (type X = T?) as E_VALIDATE", () => {
+    const r = parseTypeExpr("string?");
+    assert.ok(!r.ok);
+    assert.equal(r.code, "E_VALIDATE");
+    assert.equal(r.message, "a type cannot be optional; write ? where the type is used");
+  });
+
+  it("rejects a doubled suffix at the top level as E_PARSE", () => {
+    const r = parseTypeExpr("string??");
+    assert.ok(!r.ok);
+    assert.equal(r.code, "E_PARSE");
+  });
+});
+
 describe("parseTypeExpr — type references are returned unresolved", () => {
   it("parses a bare TYPE_NAME reference", () => {
     const r = parseTypeExpr("Review");
@@ -238,7 +282,7 @@ describe("parseTypeExpr — type references are returned unresolved", () => {
 describe("schemaFieldNames", () => {
   it("lists top-level names including enum, array, nested-record, and optional fields", () => {
     assert.deepEqual(
-      schemaFieldNames('{ status: "a" | "b", changes: [{ path: string }], meta: { x: number }, note?: string }'),
+      schemaFieldNames('{ status: "a" | "b", changes: [{ path: string }], meta: { x: number }, note: string? }'),
       ["status", "changes", "meta", "note"],
     );
   });

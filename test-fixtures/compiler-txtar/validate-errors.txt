@@ -1115,7 +1115,7 @@ export def main() {
 # @expect error E_VALIDATE "is optional; make it required to iterate it" @5:12
 --- input.jh
 type Change = { path: string }
-type Review = { changes?: [Change] }
+type Review = { changes: [Change]? }
 export def main() {
   const r = prompt "x" returns Review
   for c in r.changes {
@@ -1245,4 +1245,20 @@ def sink(x) {
 }
 export def main() {
   sink({ prototype: "x" })
+}
+
+=== optional field as name?: T in a returns string is rejected
+# @expect error E_PARSE "optional is written on the type: name: T?" @2:3
+--- input.jh
+export def main() {
+  const result = prompt "x" returns "{ note?: string }"
+  log "done"
+}
+
+=== optional array element [T?] in a returns string is rejected
+# @expect error E_VALIDATE "array elements cannot be optional" @2:3
+--- input.jh
+export def main() {
+  const result = prompt "x" returns "{ tags: [string?] }"
+  log "done"
 }

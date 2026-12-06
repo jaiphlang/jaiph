@@ -22,7 +22,7 @@ function writeFakeAgent(agentPath: string, payload: string): void {
 }
 
 const TYPES = [
-  "type Owner = { name: string, note?: string }",
+  "type Owner = { name: string, note: string? }",
   "type Meta = { owner: Owner, count: number }",
   "type Review = { status: \"approve\" | \"reject\", meta: Meta }",
 ];

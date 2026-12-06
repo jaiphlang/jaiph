@@ -23,6 +23,6 @@ export def changes(task) {
 # A nested record with an array-of-scalars field, plus an optional field.
 # `${r.meta}` widens to canonical JSON (keys in declared order).
 export def meta(task) {
-  const r = prompt "Describe \"${task}\"" returns "{ meta: { owner: string, tags: [string] }, note?: string }"
+  const r = prompt "Describe \"${task}\"" returns "{ meta: { owner: string, tags: [string] }, note: string? }"
   return "${r.meta}"
 }

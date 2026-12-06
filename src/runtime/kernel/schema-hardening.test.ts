@@ -32,7 +32,7 @@ function checkOk(obj: unknown, raw: string): unknown {
 describe("inherited prototype members never read as present fields", () => {
   it("an absent optional field with an Object.prototype name is simply absent", () => {
     // `toString` exists on the prototype; `{ "a": "x" }` has no own `toString`.
-    const value = checkOk({ a: "x" }, "{ a: string, note?: string }");
+    const value = checkOk({ a: "x" }, "{ a: string, note: string? }");
     assert.deepEqual(value, { a: "x" });
   });
 
@@ -175,7 +175,7 @@ describe("extractJson stays fast on pathological lines", () => {
 
 describe("null in JSON input means absent (pinned, unchanged)", () => {
   it("script: null for an optional field is allowed", () => {
-    assert.deepEqual(checkOk({ a: "x", note: null }, "{ a: string, note?: string }"), { a: "x" });
+    assert.deepEqual(checkOk({ a: "x", note: null }, "{ a: string, note: string? }"), { a: "x" });
   });
 
   it("script: null for a required field is missing", () => {
@@ -203,7 +203,7 @@ describe("null in JSON input means absent (pinned, unchanged)", () => {
   });
 
   it("canonical JSON never emits null (absent optionals are omitted)", () => {
-    const json = canonicalJson({ a: "x", note: null }, recordType("{ a: string, note?: string }"));
+    const json = canonicalJson({ a: "x", note: null }, recordType("{ a: string, note: string? }"));
     assert.equal(json, '{"a":"x"}');
     assert.ok(!json.includes("null"));
   });

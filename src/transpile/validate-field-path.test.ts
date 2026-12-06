@@ -20,13 +20,13 @@ function withTempDir(fn: (root: string) => void): void {
 }
 
 const TYPES = [
-  "type Owner = { name: string, note?: string }",
+  "type Owner = { name: string, note: string? }",
   "type Meta = { owner: Owner, tags: [string] }",
   "type Review = {",
   '  status: "approve" | "reject" | "unsure",',
   "  meta: Meta,",
   "  list: [string],",
-  "  opt?: Owner,",
+  "  opt: Owner?,",
   "}",
 ];
 
