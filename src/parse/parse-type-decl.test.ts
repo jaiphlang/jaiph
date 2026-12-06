@@ -22,7 +22,7 @@ function roundtrip(src: string): string {
 }
 
 test("parse: single-line record type", () => {
-  const ast = parsejaiph('type Change = { path: string, note?: string }\n', "t.jh");
+  const ast = parsejaiph('type Change = { path: string, note: string? }\n', "t.jh");
   assert.equal(ast.types?.length, 1);
   const t = ast.types![0];
   assert.equal(t.name, "Change");

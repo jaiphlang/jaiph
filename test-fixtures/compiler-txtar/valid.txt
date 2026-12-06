@@ -1445,7 +1445,7 @@ def sink(m) {
 === type declarations and returns TypeName
 # @expect ok
 --- input.jh
-type Change = { path: string, note?: string }
+type Change = { path: string, note: string? }
 type Review = {
   status: "approve" | "reject" | "unsure",
   summary: string,

@@ -61,7 +61,7 @@ test("jaiph format round-trips every Jaiph source in the repo without changing t
 
 test("jaiph format: short record types stay one line, long ones break per field — idempotently", () => {
   // Short record: fits within the width rule, stays on one line.
-  const short = 'type Small = { a: string, b?: number }\n\nexport def main() {\n  log "x"\n}\n';
+  const short = 'type Small = { a: string, b: number? }\n\nexport def main() {\n  log "x"\n}\n';
   const sf = format(short, "x.jh");
   assert.equal(sf.text, short, "short record type should already be canonical (one line)");
   assert.equal(format(sf.text, "x.jh").text, sf.text, "short record type format is idempotent");
@@ -82,6 +82,30 @@ test("jaiph format: short record types stay one line, long ones break per field 
   assert.match(lf.text, /\n {2}changes: \[Change\],\n\}/, "nested type ref preserved with trailing comma");
   assert.match(lf.text, /returns Big\b/, "returns TypeName stays unquoted");
   assert.equal(format(lf.text, "x.jh").text, lf.text, "long record type format is idempotent");
+  assert.equal(shape(format(lf.text, "x.jh").ast), shape(lf.ast), "format does not change the program");
+});
+
+test("jaiph format: optional fields emit a T? type suffix, inline and broken, idempotently", () => {
+  // Inline: the `?` sits after the whole field type (enum, nested record, array).
+  const inline =
+    'type Flags = { verdict: "pass" | "fail"?, inner: { x: string }?, tags: [string]? }\n\nexport def main() {\n  log "x"\n}\n';
+  const f = format(inline, "x.jh");
+  assert.equal(f.text, inline, "optional T? fields stay canonical on one line");
+  assert.equal(format(f.text, "x.jh").text, f.text, "optional T? inline format is idempotent");
+
+  // Broken: a long record with an optional nested record breaks per field, and
+  // the `?` trails the field's closing brace.
+  const long = [
+    'type Big = { lead: string, meta: { owner_name: string, team_name: string, slack_channel_name: string, pager_duty_key: string, escalation_policy: string }?, note: string? }',
+    "export def main() {",
+    '  log "x"',
+    "}",
+    "",
+  ].join("\n");
+  const lf = format(long, "x.jh");
+  assert.match(lf.text, /\n {2}note: string\?,\n\}/, "trailing optional scalar field keeps its ? suffix");
+  assert.match(lf.text, /\n {2}\}\?,\n/, "broken optional nested record puts ? after the closing brace");
+  assert.equal(format(lf.text, "x.jh").text, lf.text, "broken optional format is idempotent");
   assert.equal(shape(format(lf.text, "x.jh").ast), shape(lf.ast), "format does not change the program");
 });
 

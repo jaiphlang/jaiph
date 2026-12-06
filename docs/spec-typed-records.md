@@ -21,7 +21,7 @@ A program has two zones, with a hard border between them.
 **At the border, data from outside is checked when it arrives.** An agent can reply with anything, and a script can print anything, so their output is checked when the prompt or script finishes. A mismatch fails that step like any other failure, so `catch` and `recover` handle it.
 
 ```jaiph
-type Change = { path: string, note?: string }
+type Change = { path: string, note: string? }
 type Review = {
   status: "approve" | "reject" | "unsure",
   changes: [Change],

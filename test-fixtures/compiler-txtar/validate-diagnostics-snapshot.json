@@ -989,6 +989,24 @@
       "message": "field name \"prototype\" is reserved"
     }
   ],
+  "validate-errors.txt > optional field as name?: T in a returns string is rejected": [
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 3,
+      "code": "E_PARSE",
+      "message": "optional is written on the type: name: T?"
+    }
+  ],
+  "validate-errors.txt > optional array element [T?] in a returns string is rejected": [
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "array elements cannot be optional"
+    }
+  ],
   "validate-errors-multi-module.txt > duplicate import alias": [
     {
       "file": "main.jh",

@@ -220,14 +220,14 @@ type_expr      = scalar | enum | record | array | type_ref ;
 scalar         = "string" | "number" | "boolean" ;
 enum           = STRING { "|" STRING } ;
 record         = "{" [ field { sep field } [ sep ] ] "}" ;
-field          = IDENT [ "?" ] ":" type_expr ;
+field          = IDENT ":" type_expr [ "?" ] ;
 sep            = "," | NEWLINE ;
 array          = "[" type_expr "]" ;
 type_ref       = TYPE_NAME | IDENT "." TYPE_NAME ;
 TYPE_NAME      = UPPER { ALNUM | "_" } ;
 ```
 
-A `returns` schema is a double-quoted string holding a record (`"{ field: type, … }"`), or an unquoted reference to a named `type` (`returns Review`, `returns lib.Review`). A type name is not allowed *inside* a `returns` string. The `type_expr` grammar above — scalar, string enum, nested record, array `[type_expr]` to any depth, and `name?: type` optional fields — is shared by `type` declarations and schema strings. For the match rules, error codes, canonical JSON, the capture requirement, and named-prompt invocation, see [Language — `prompt`](language.md#prompt-agent-interaction), [Named prompts](language.md#named-prompts), and [Type declarations](language.md#type-declarations).
+A `returns` schema is a double-quoted string holding a record (`"{ field: type, … }"`), or an unquoted reference to a named `type` (`returns Review`, `returns lib.Review`). A type name is not allowed *inside* a `returns` string. The `type_expr` grammar above — scalar, string enum, nested record, array `[type_expr]` to any depth, and optional fields written as a `name: type?` suffix on the whole field type — is shared by `type` declarations and schema strings. The `?` suffix is accepted only on a record field: `[type?]` is `E_VALIDATE` (array elements cannot be optional), a bare `type?` (such as `type X = T?`) is `E_VALIDATE`, and the old `name?: type` spelling is `E_PARSE`. For the match rules, error codes, canonical JSON, the capture requirement, and named-prompt invocation, see [Language — `prompt`](language.md#prompt-agent-interaction), [Named prompts](language.md#named-prompts), and [Type declarations](language.md#type-declarations).
 
 ### `const`
 

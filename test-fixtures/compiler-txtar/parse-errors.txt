@@ -3241,3 +3241,35 @@ export def main(r: R) {
     _ => "${r.n"
   }
 }
+
+=== optional field written as name?: T is rejected
+# @expect error E_PARSE "optional is written on the type: name: T?" @1:15
+--- input.jh
+type Change = { note?: string }
+export def main() {
+  log "x"
+}
+
+=== optional array element [T?] is rejected
+# @expect error E_VALIDATE "array elements cannot be optional" @1:13
+--- input.jh
+type Tags = { items: [string?] }
+export def main() {
+  log "x"
+}
+
+=== doubled optional suffix T?? is rejected
+# @expect error E_PARSE "a type is optional at most once" @1:13
+--- input.jh
+type Note = { text: string?? }
+export def main() {
+  log "x"
+}
+
+=== an optional alias type (type X = T?) is rejected
+# @expect error E_VALIDATE "a type cannot be optional; write ? where the type is used" @1:14
+--- input.jh
+type Maybe = string?
+export def main() {
+  log "x"
+}

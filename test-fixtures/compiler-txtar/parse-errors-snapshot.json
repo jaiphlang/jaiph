@@ -2413,5 +2413,33 @@
     "col": 11,
     "code": "E_PARSE",
     "message": "invalid interpolation \"${r.n\"; write \\${ for a literal ${"
+  },
+  "optional field written as name?: T is rejected": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 15,
+    "code": "E_PARSE",
+    "message": "optional is written on the type: name: T?"
+  },
+  "optional array element [T?] is rejected": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 13,
+    "code": "E_VALIDATE",
+    "message": "array elements cannot be optional"
+  },
+  "doubled optional suffix T?? is rejected": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 13,
+    "code": "E_PARSE",
+    "message": "a type is optional at most once; remove the extra '?'"
+  },
+  "an optional alias type (type X = T?) is rejected": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 14,
+    "code": "E_VALIDATE",
+    "message": "a type cannot be optional; write ? where the type is used"
   }
 }

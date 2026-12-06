@@ -1772,3 +1772,36 @@ A string is always a string (`design/2026-12-05-typed-records.md`, Model). `for 
 - `docs/language.md`: the section becomes `## for — iterate the elements of an array`. Keep `{: #for-iterate-lines-of-a-string}` as a second anchor so inbound links still resolve, and show the script `returns { items: [string] }` pattern for line lists. Update the intro sentence at the top of the page ("loops over lines of text or elements of an array"), the AST table row, and `docs/grammar.md` (EBNF comment and validation catalog). Update `docs/jaiph-skill.md` if it mentions line iteration, then run `npm run build` to regenerate `src/runtime/embedded-assets.ts`. In `design/2026-12-05-typed-records.md`, change the `for` row, which says "keeps today's line iteration", and add a dated note.
 - CHANGELOG under Unreleased, marked **Breaking**, with a before/after migration snippet.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Breaking: optional is a type suffix `T?`, replacing `name?: T`
+
+Completed: 2026-12-06
+
+Optionality gets one spelling in one place, the type: `name: string?`. Today a record field is written `name?: T`. This task changes only the **spelling** of optional record fields. Optional values flowing through the program, `??`, optional parameters, and optional returns come in the next tasks, which build on this one. Typed records are unreleased, so there is no compatibility form.
+
+### First: guard the loop's own programs
+
+Commit 858b2b58 left `.jaiph/docs_parity.jh` failing to compile (fixed in 5bf521b8), which stops the engineer loop at its next start. `npm test` didn't catch it. Before the syntax change, add an integration test (for example `integration/jaiph-dir-compiles.test.ts`) that runs the built CLI's `compile` on `.jaiph/` and the `.jaiph/*.test.jh` suite, and fails on any diagnostic. Keep it fast by running `compile` only, plus `jaiph test .jaiph` with prompts mocked as they already are. Then run `jaiph compile .jaiph && jaiph test .jaiph` yourself before committing.
+
+### Rules
+
+1. A record field is optional when its type ends in `?`: `{ name: string?, verdict: "pass" | "fail"?, tags: [string]?, meta: Meta?, inner: { x: string }? }`. This applies in `type` declarations, inline types (`returns { … }`, typed params, typed channels, `const r: T`), and quoted `returns "{ … }"` strings. The shared type grammar lives in `src/prompt-schema.ts`, and the compiler and runtime both use it.
+2. `?` is a suffix on the **whole** type of a slot. `"pass" | "fail"?` is an optional enum, and no parentheses are needed or accepted.
+3. Errors, with line and column:
+   - `name?: T`: `E_PARSE optional is written on the type: name: T?`
+   - `[T?]`: `E_VALIDATE array elements cannot be optional`
+   - `T??`: `E_PARSE`
+   - `type X = T?` (an optional alias): `E_VALIDATE a type cannot be optional; write ? where the type is used`
+4. The AST is unchanged where possible: `TypeField.optional` stays, and is set from the suffix. Runtime behavior is unchanged: absent or `null` input means absent, and canonical JSON omits absent fields. `describeSchema` still tells the agent `(optional)`.
+5. The formatter emits `name: T?`. Old syntax doesn't format, because it fails to parse.
+
+### Migration in the same commit
+
+Rewrite every `name?:` record field in `src/**/*.test.ts` jh snippets, `test-fixtures/`, `e2e/`, `.jaiph/*.jh`, `docs/`, `design/2026-12-05-typed-records.md`, and `plugins/*/test/fixtures/` (plus plugin grammars if they highlight `?:`). `jaiph compile .jaiph` and `jaiph test .jaiph` must pass.
+
+### Acceptance
+
+- Parser and validator tests for rules 1–3, with line and column. Add them to `test-fixtures/compiler-txtar/` and refresh the snapshot (`UPDATE_SNAPSHOTS=1`). Formatter round-trip tests.
+- Runtime tests unchanged except for spelling, and still green.
+- `docs/language.md`, `docs/grammar.md` (EBNF), `docs/spec-typed-records.md`, the design doc (a dated note), and `docs/jaiph-skill.md` use `T?`; run `npm run build` to regenerate `src/runtime/embedded-assets.ts`. CHANGELOG entry under Unreleased, marked **Breaking**.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

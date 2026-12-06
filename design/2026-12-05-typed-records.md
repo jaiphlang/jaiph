@@ -31,7 +31,7 @@ The half that is missing makes structured data unsafe as soon as it moves:
 - **Leaving the program is implicit.** A record widens to canonical JSON wherever a string is expected, because that direction cannot fail.
 
 ```jh
-type Change = { path: string, note?: string }
+type Change = { path: string, note: string? }
 type Review = {
   status: "approve" | "reject" | "unsure",
   changes: [Change],
@@ -75,7 +75,7 @@ type_expr  = scalar | enum | record | array | type_ref ;
 scalar     = "string" | "number" | "boolean" ;
 enum       = STRING { "|" STRING } ;
 record     = "{" [ field { sep field } [ sep ] ] "}" ;
-field      = IDENT [ "?" ] ":" type_expr ;
+field      = IDENT ":" type_expr [ "?" ] ;   (* optional is a T? type suffix; see 2026-12-06 note *)
 sep        = "," | NEWLINE ;
 array      = "[" type_expr "]" ;
 type_ref   = TYPE_NAME | IDENT "." TYPE_NAME ;      (* local, or imported through an alias *)
@@ -89,7 +89,7 @@ TYPE_NAME  = UPPER { ALNUM | "_" } ;
 | Names | `TYPE_NAME` must start with an uppercase letter (`E_PARSE` otherwise, message says to capitalise). Type names join the unified per-module namespace, so `type Review` and `def Review` clash (`E_PARSE`). |
 | Multi-line | A record may span lines. Fields are separated by `,` or a newline, and a trailing separator is allowed. |
 | Nesting | Unlimited: records in records, arrays of arrays, arrays of scalars or enums. |
-| Optional fields | `name?: T`. In JSON input the key may be absent or `null`; both mean absent. In a literal the field may be left out. |
+| Optional fields | `name: T?` (the `?` is a suffix on the whole field type — see the [2026-12-06 note](#note-2026-12-06-optional-is-a-type-suffix)). In JSON input the key may be absent or `null`; both mean absent. In a literal the field may be left out. |
 | Recursion | A type that refers to itself, directly or through other types, is `E_VALIDATE` (`recursive type "X": X -> Y -> X`). |
 | Unknown reference | `E_VALIDATE`, listing the types in scope. |
 | Export / import | `export type` makes a type reachable as `alias.Name` from importing modules. Same rule as `export def`. |
@@ -286,3 +286,16 @@ Two rules that the examples first got wrong, both existing language rules rather
 
 Line iteration over strings is removed (breaking). `for x in <string>` was the last place the language silently turned text into structure; a string is always a string, so it goes. `for` keeps its syntax and iterates **typed arrays only** — an array field (`r.changes`), an array-typed binding or parameter, or a `for` iterator whose element is itself an array. A string source (untyped parameter, untyped call capture, `const` string, `${…}` string, module-level const, or an untyped `Handle<string>`) is `E_VALIDATE` (`for iterates arrays only; "<name>" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that`), reported at the source token. There is no compatibility mode, deprecation warning, or flag. The AST kind `for_lines` is renamed `for_each`; `src/runtime/string-lines.ts` is deleted. To loop over a list of lines, a script or prompt declares `returns { items: [string] }` and prints JSON, and the program iterates that array.
 
+
+### 2026-12-06 — optional is a type suffix `T?` {#note-2026-12-06-optional-is-a-type-suffix}
+
+**Breaking.** An optional record field is now spelled `name: T?` — a `?` suffix on the whole field type — instead of `name?: T`. There is one spelling in one place (the type), and it applies everywhere a record field appears: `type` declarations, inline types (`returns { … }`, typed params, typed channels, `const r: T`), and quoted `returns "{ … }"` strings. The suffix binds to the entire type, so `"pass" | "fail"?` is an optional enum and no parentheses are needed or accepted.
+
+The grammar lives in one place, `src/prompt-schema.ts`, so the compiler and runtime share it. The AST is unchanged: `TypeField.optional` still carries optionality, now set from the suffix, and runtime behaviour (absent or `null` means absent, canonical JSON omits absent fields, `describeSchema` still says `(optional)`) is identical. The formatter emits `name: T?`; the old spelling no longer parses. Errors, with line and column:
+
+- `name?: T` → `E_PARSE optional is written on the type: name: T?`
+- `[T?]` → `E_VALIDATE array elements cannot be optional`
+- `T??` → `E_PARSE`
+- a bare optional type such as `type X = T?` → `E_VALIDATE a type cannot be optional; write ? where the type is used`
+
+Typed records are unreleased, so there is no compatibility form. Optional values flowing through the program, `??`, optional parameters, and optional returns build on this change in later work.

@@ -23,7 +23,7 @@ function diagnose(src: string): { code: string; message: string; line: number; c
 }
 
 const REVIEW = [
-  'type Change = { path: string, note?: string }',
+  'type Change = { path: string, note: string? }',
   'type Review = { status: "approve" | "reject" | "unsure", changes: [Change] }',
 ].join("\n");
 
@@ -80,7 +80,7 @@ test("annotated const: a missing required field is rejected", () => {
 
 test("annotated const: a nested bad value names the field path", () => {
   const errors = diagnose([
-    'type Change = { path: string, note?: string }',
+    'type Change = { path: string, note: string? }',
     'type Review = { status: "approve" | "reject", changes: [Change] }',
     "export def main() {",
     '  const r: Review = { status: "approve", changes: [{ path: "a" }, { path: "b", note: 1 }] }',

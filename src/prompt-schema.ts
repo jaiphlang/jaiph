@@ -12,9 +12,14 @@
  *   scalar    = "string" | "number" | "boolean"          (case-insensitive)
  *   enum      = STRING { "|" STRING }                     (quoted string literals)
  *   record    = "{" [ field { sep field } [ sep ] ] "}"   sep = "," | newline
- *   field     = IDENT [ "?" ] ":" type_expr
+ *   field     = IDENT ":" type_expr [ "?" ]
  *   array     = "[" type_expr "]"
  *   type_ref  = TYPE_NAME | IDENT "." TYPE_NAME           TYPE_NAME starts uppercase
+ *
+ * Optionality is a suffix on the whole type of a record-field slot: `name: T?`.
+ * A trailing `?` is meaningful (and accepted) only on a record field. On an array
+ * element (`[T?]`) or a bare type (`type X = T?`, `const r: T?`) it is rejected,
+ * and the old `name?: T` spelling is an `E_PARSE` error.
  *
  * `type_ref` nodes are returned unresolved; resolving them is the caller's job.
  * A `returns "…"` string must be a record at the top level and must not contain
@@ -127,6 +132,22 @@ function skipSeps(p: P): void {
   while (p.toks[p.i]?.t === "sep") p.i += 1;
 }
 
+type OptionalSuffix = { optional: boolean } | ParseError;
+
+/**
+ * Consume a trailing `?` optional suffix after a type, if present. `T??` is an
+ * `E_PARSE`. The caller decides whether an optional type is allowed in its slot
+ * (a record field allows it; an array element and a bare type do not).
+ */
+function scanOptionalSuffix(p: P): OptionalSuffix {
+  if (peek(p)?.t !== "?") return { optional: false };
+  p.i += 1;
+  if (peek(p)?.t === "?") {
+    return { code: "E_PARSE", message: "a type is optional at most once; remove the extra '?'" };
+  }
+  return { optional: true };
+}
+
 function parseType(p: P): TypeExprResult {
   skipSeps(p);
   const tok = peek(p);
@@ -204,6 +225,9 @@ function parseArray(p: P): TypeExprResult {
   }
   const el = parseType(p);
   if (!el.ok) return el;
+  const opt = scanOptionalSuffix(p);
+  if ("code" in opt) return { ok: false, ...opt };
+  if (opt.optional) return { ok: false, code: "E_VALIDATE", message: "array elements cannot be optional" };
   skipSeps(p);
   const close = peek(p);
   if (!close) return { ok: false, code: "E_PARSE", message: "unterminated '['; close the array with ']'" };
@@ -237,10 +261,8 @@ function parseRecord(p: P): TypeExprResult {
       return { ok: false, code: "E_VALIDATE", message: reservedFieldMessage(name) };
     }
     p.i += 1;
-    let optional = false;
     if (peek(p)?.t === "?") {
-      p.i += 1;
-      optional = true;
+      return { ok: false, code: "E_PARSE", message: "optional is written on the type: name: T?" };
     }
     if (peek(p)?.t !== ":") {
       return {
@@ -252,7 +274,9 @@ function parseRecord(p: P): TypeExprResult {
     p.i += 1; // consume :
     const typeRes = parseType(p);
     if (!typeRes.ok) return typeRes;
-    fields.push({ name, optional, type: typeRes.type });
+    const opt = scanOptionalSuffix(p);
+    if ("code" in opt) return { ok: false, ...opt };
+    fields.push({ name, optional: opt.optional, type: typeRes.type });
     const after = peek(p);
     if (!after) return { ok: false, code: "E_PARSE", message: "unterminated '{'; close the record with '}'" };
     if (after.t === "}") {
@@ -286,6 +310,11 @@ export function parseTypeExpr(raw: string): TypeExprResult {
   const p: P = { toks: lexed.tokens, i: 0 };
   const res = parseType(p);
   if (!res.ok) return res;
+  const opt = scanOptionalSuffix(p);
+  if ("code" in opt) return { ok: false, ...opt };
+  if (opt.optional) {
+    return { ok: false, code: "E_VALIDATE", message: "a type cannot be optional; write ? where the type is used" };
+  }
   const trailing = endOfTokens(p);
   if (trailing) return { ok: false, ...trailing };
   return res;
@@ -342,8 +371,7 @@ export function schemaFieldNames(raw: string): string[] {
     } else if (t.t === "}" || t.t === "]") {
       depth -= 1;
     } else if (depth === 1 && t.t === "ident") {
-      const nx = toks[i + 1];
-      if (nx?.t === ":" || (nx?.t === "?" && toks[i + 2]?.t === ":")) names.push(t.value);
+      if (toks[i + 1]?.t === ":") names.push(t.value);
     }
   }
   return names;
