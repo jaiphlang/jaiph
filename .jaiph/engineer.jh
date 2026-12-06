@@ -226,10 +226,19 @@ def select_role(role_name) {
   }
 }
 
-# Succeeds when the working tree has changes outside the queue views.
-# QUEUE.md / DONE.md alone (a regenerated view) do not count as an implementation.
-script implementation_changed = '''
-  test -n "$(git status --porcelain -- . ':(exclude)QUEUE.md' ':(exclude)DONE.md')"
+# Prints a hash of the working tree state outside the queue views: HEAD, the
+# diff of tracked files, and the content of untracked files. QUEUE.md / DONE.md
+# (regenerated views) are excluded. Comparing hashes taken before and after the
+# implement step detects real edits even when the tree was already dirty.
+# With no argument it prints the hash; with a hash argument it succeeds only
+# when the tree has changed since that hash was taken.
+script tree_fingerprint = '''
+  fp=$({
+    git rev-parse HEAD
+    git diff HEAD -- . ':(exclude)QUEUE.md' ':(exclude)DONE.md'
+    git ls-files -o --exclude-standard -z -- . ':(exclude)QUEUE.md' ':(exclude)DONE.md' | xargs -0 shasum 2>/dev/null
+  } | shasum | cut -d' ' -f1)
+  if [ -z "$1" ]; then printf '%s\n' "$fp"; else [ "$fp" != "$1" ]; fi
 '''
 
 script task_text_has_header = '''
@@ -381,8 +390,9 @@ def run_claimed_task(task, task_header) {
   const role_name = classify_role(task)
   log "Role: ${role_name}"
 
+  const before = tree_fingerprint()
   implement(task, role_name)
-  implementation_changed() catch (err) {
+  tree_fingerprint(before) catch (err) {
     fail "the implementation produced no code changes (the agent may have stopped to ask instead of implementing)"
   }
 
