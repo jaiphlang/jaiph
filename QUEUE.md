@@ -19,7 +19,7 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Typed records follow-up: MCP and serve schemas from typed parameters and returns #dev-ready #in-progress
+## Typed records follow-up: MCP and serve schemas from typed parameters and returns #dev-ready
 
 Depends on the optional-parameters task. Typed entry-def parameters are parsed at the entry, but `jaiph mcp` advertises every parameter as a string in `tools/list` `inputSchema` (and `src/cli/shared/mcp-tools.ts` lists them all as `required`). `serve`'s OpenAPI document does not describe them either. The decisions below are made; implement them.
 

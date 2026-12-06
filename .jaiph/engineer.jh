@@ -238,7 +238,7 @@ script tree_fingerprint = '''
     git diff HEAD -- . ':(exclude)QUEUE.md' ':(exclude)DONE.md'
     git ls-files -o --exclude-standard -z -- . ':(exclude)QUEUE.md' ':(exclude)DONE.md' | xargs -0 shasum 2>/dev/null
   } | shasum | cut -d' ' -f1)
-  if [ -z "$1" ]; then printf '%s\n' "$fp"; else [ "$fp" != "$1" ]; fi
+  if [ -z "${1:-}" ]; then printf '%s\n' "$fp"; else [ "$fp" != "$1" ]; fi
 '''
 
 script task_text_has_header = '''
