@@ -46,7 +46,7 @@ test("AC1: no parse(Run)?(Catch|Recover|EnsureStep) mini-parser function exists"
 // `recover(e) { … }` without any change to the catch/recover code path.
 
 function pickFor(steps: StepDef[]): StepDef | undefined {
-  return steps.find((s) => s.type === "for_lines");
+  return steps.find((s) => s.type === "for_each");
 }
 
 const FOR_BODY = [
@@ -55,7 +55,7 @@ const FOR_BODY = [
   '    }',
 ];
 
-test("AC2: top-level for-loop is parsed as `for_lines`", () => {
+test("AC2: top-level for-loop is parsed as `for_each`", () => {
   const src = [
     "def w(items) {",
     ...FOR_BODY,
@@ -65,7 +65,7 @@ test("AC2: top-level for-loop is parsed as `for_lines`", () => {
   const mod = parsejaiph(src, "ac2-top.jh");
   const w = mod.defs.find((x) => x.name === "w")!;
   const forStep = pickFor(w.steps);
-  assert.ok(forStep, "expected for_lines step at top level");
+  assert.ok(forStep, "expected for_each step at top level");
 });
 
 test("AC2: same for-loop inside catch body parses identically", () => {
@@ -88,7 +88,7 @@ test("AC2: same for-loop inside catch body parses identically", () => {
   assert.ok(ensureStep.catch && "block" in ensureStep.catch);
   if (!(ensureStep.catch && "block" in ensureStep.catch)) return;
   const forStep = pickFor(ensureStep.catch.block);
-  assert.ok(forStep, "expected for_lines step inside catch body");
+  assert.ok(forStep, "expected for_each step inside catch body");
 });
 
 test("AC2: same for-loop inside recover body parses identically", () => {
@@ -111,7 +111,7 @@ test("AC2: same for-loop inside recover body parses identically", () => {
   assert.ok(runStep.recover && "block" in runStep.recover);
   if (!(runStep.recover && "block" in runStep.recover)) return;
   const forStep = pickFor(runStep.recover.block);
-  assert.ok(forStep, "expected for_lines step inside recover body");
+  assert.ok(forStep, "expected for_each step inside recover body");
 });
 
 // === AC3: parse error messages and locations preserved bit-for-bit ===

@@ -194,7 +194,7 @@ There is still no field assignment, spread, or arithmetic. A literal is a value;
 | `const r2 = r` | `r2` keeps type `T`. Today a bare-identifier const desugars to `"${r}"` (a string). For record-typed sources it must not. |
 | Interpolation `${r}` | Canonical JSON (below). |
 | Returning from an untyped def | Widens to canonical JSON. The caller gets a string. |
-| `for` over an array | `for c in r.changes { … }` binds each element in order, with the element's static type: a record element is a record binding, and a scalar or enum element reads as its text. An empty array runs zero iterations. `for` over a string keeps today's line iteration. `for` over a record, or over an optional array field, is `E_VALIDATE`. |
+| `for` over an array | `for c in r.changes { … }` binds each element in order, with the element's static type: a record element is a record binding, and a scalar or enum element reads as its text. An empty array runs zero iterations. `for` iterates typed arrays only; `for` over a string, a record, or an optional array field is `E_VALIDATE` (see the 2026-12-06 note below). |
 | Indexing and length | Not in this work. `r.list[0]` is `E_PARSE`, and `${r.list}` reads as canonical JSON. |
 
 ### Leaving the program
@@ -281,4 +281,8 @@ Review on 2026-12-06 against an end-to-end program and the error cases above. Ev
 - The unknown-field message still says "not defined in the returns schema" for script captures and literals, not only for prompts.
 
 Two rules that the examples first got wrong, both existing language rules rather than changes: a named prompt is called with `prompt name(args)`, and a call cannot be nested inside another call's arguments, so `apply(review(diff))` is written as two steps. `catch` attaches to a call statement, not to a `const` capture.
+
+### 2026-12-06 — `for` iterates arrays only
+
+Line iteration over strings is removed (breaking). `for x in <string>` was the last place the language silently turned text into structure; a string is always a string, so it goes. `for` keeps its syntax and iterates **typed arrays only** — an array field (`r.changes`), an array-typed binding or parameter, or a `for` iterator whose element is itself an array. A string source (untyped parameter, untyped call capture, `const` string, `${…}` string, module-level const, or an untyped `Handle<string>`) is `E_VALIDATE` (`for iterates arrays only; "<name>" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that`), reported at the source token. There is no compatibility mode, deprecation warning, or flag. The AST kind `for_lines` is renamed `for_each`; `src/runtime/string-lines.ts` is deleted. To loop over a list of lines, a script or prompt declares `returns { items: [string] }` and prints JSON, and the program iterates that array.
 

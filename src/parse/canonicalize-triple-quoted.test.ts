@@ -58,7 +58,7 @@ function walkSteps(steps: StepDef[], bodies: string[]): void {
       if (s.recover) walkSteps("single" in s.recover ? [s.recover.single] : s.recover.block, bodies);
     } else if (s.type === "if") {
       walkSteps(s.body, bodies);
-    } else if (s.type === "for_lines") {
+    } else if (s.type === "for_each") {
       walkSteps(s.body, bodies);
     }
   }

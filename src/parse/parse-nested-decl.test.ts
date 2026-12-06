@@ -335,9 +335,9 @@ test("parse: nested decls inside if / else if / else bodies parse as local_decl"
 
 test("parse: a nested const inside a for body stays a const step in that body", () => {
   const ast = parsejaiph(IN_BRANCH_SRC, "t.jh");
-  const forStep = ast.defs[0].steps.find((s) => s.type === "for_lines");
-  assert.ok(forStep && forStep.type === "for_lines");
-  if (!(forStep && forStep.type === "for_lines")) return;
+  const forStep = ast.defs[0].steps.find((s) => s.type === "for_each");
+  assert.ok(forStep && forStep.type === "for_each");
+  if (!(forStep && forStep.type === "for_each")) return;
   assert.deepEqual(forStep.body.map(declKind), ["const"]);
 });
 

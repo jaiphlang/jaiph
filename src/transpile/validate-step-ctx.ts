@@ -36,7 +36,7 @@ export const DEF_SCOPE: Scope = {
     "const",
     "exec",
     "if",
-    "for_lines",
+    "for_each",
   ]),
   disallowStepMessages: {},
   runRefExpect: RUN_TARGET_REF_EXPECT,

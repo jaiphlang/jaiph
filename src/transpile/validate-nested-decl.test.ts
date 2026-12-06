@@ -405,7 +405,7 @@ test("valid: `if` and `else` each declare their own `s` (two independent locals)
 test("valid: a script declared in a `for` body is used inside the loop", () => {
   withFlow(
     [
-      "export def main(src) {",
+      "export def main(src: [string]) {",
       "  for line in src {",
       "    script s = 'echo \"$1\"'",
       "    s(line)",
@@ -422,7 +422,7 @@ test("valid: a script declared in a `for` body is used inside the loop", () => {
 test("E_VALIDATE: a `for`-body script is not visible after the loop", () => {
   withFlow(
     [
-      "export def main(src) {",
+      "export def main(src: [string]) {",
       "  for line in src {",
       "    script s = 'echo \"$1\"'",
       "  }",

@@ -427,7 +427,7 @@ function emitStep(step: StepDef, pad: string, currentIndent: string, trivia: Tri
     return lines;
   }
 
-  if (step.type === "for_lines") {
+  if (step.type === "for_each") {
     lines.push(`${ci}for ${step.iterVar} in ${step.sourceVar} {`);
     lines.push(...emitSteps(step.body, pad, ci + pad, trivia));
     lines.push(`${ci}}`);

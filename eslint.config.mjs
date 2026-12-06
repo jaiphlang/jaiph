@@ -98,8 +98,8 @@ export default [
     // explicit follow-up. Maxima pinned to the measured values; lower them on split.
     files: ["src/runtime/kernel/node-workflow-runtime.ts"],
     rules: {
-      "import/max-dependencies": ["error", { max: 28, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 1947, skipBlankLines: true, skipComments: true }],
+      "import/max-dependencies": ["error", { max: 27, ignoreTypeImports: true }],
+      "max-lines": ["error", { max: 1941, skipBlankLines: true, skipComments: true }],
     },
   },
   {

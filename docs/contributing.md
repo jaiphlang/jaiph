@@ -187,7 +187,7 @@ Tests that span multiple modules, require subprocess/PTY harnesses, exercise pro
 | `integration/sample-build/run-core.test.ts` | Integration | Core runtime execution — workflow runs, step sequencing, artifacts |
 | `integration/sample-build/run-prompt-agent.test.ts` | Integration | Prompt and agent interaction in sample workflows |
 | `integration/sample-build/recover-handle.test.ts` | Integration | `recover` / `Handle<T>` async behavior in sample workflows |
-| `integration/sample-build/async-handle-edges.test.ts` | Integration | `async` / `Handle<T>` edge cases in sample workflows — catch on an async branch, failed handle reads, `for_lines` over a handle token, early-return joins, if-body joins, and cross-branch `send` delivery |
+| `integration/sample-build/async-handle-edges.test.ts` | Integration | `async` / `Handle<T>` edge cases in sample workflows — catch on an async branch, failed handle reads, `for` over a typed array handle, early-return joins, if-body joins, and cross-branch `send` delivery |
 | `integration/sample-build/test-advanced.test.ts` | Integration | Advanced test harness behavior — mocks, channels, edge cases |
 | `integration/sample-build/test-framework.test.ts` | Integration | Test framework basics — `mock prompt`, `expect_*`, test block lifecycle |
 | `integration/run-summary-jsonl.test.ts` | Integration | Runs the CLI on a small workflow and asserts structure and fields of `run_summary.jsonl` under `.jaiph/runs/` |

@@ -143,7 +143,7 @@ function collectInlineScripts(
       if (s.elseBody) collectInlineScripts(s.elseBody, seen, out);
       continue;
     }
-    if (s.type === "for_lines") {
+    if (s.type === "for_each") {
       collectInlineScripts(s.body, seen, out);
     }
   }
@@ -205,7 +205,7 @@ function collectNestedScripts(
       if (s.elseBody) collectNestedScripts(s.elseBody, importedModuleSymbols, seen, out);
       continue;
     }
-    if (s.type === "for_lines") {
+    if (s.type === "for_each") {
       collectNestedScripts(s.body, importedModuleSymbols, seen, out);
     }
   }

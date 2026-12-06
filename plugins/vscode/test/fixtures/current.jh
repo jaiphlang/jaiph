@@ -48,7 +48,8 @@ export def main(task) {
     logerr "failed"
   }
 
-  for item in status {
+  const items = ["a", "b"]
+  for item in items {
     log item
   }
 

@@ -171,7 +171,7 @@ For per-argument rules — bare identifiers, dotted field access, unquoted inter
 def_step = call_stmt | async_stmt | stdin_connect
               | prompt_stmt | const_decl_step | nested_decl_step | return_stmt
               | fail_stmt | log_stmt | logerr_stmt | logwarn_stmt | send_stmt
-              | match_stmt | if_stmt | for_lines_stmt | comment_line ;
+              | match_stmt | if_stmt | for_each_stmt | comment_line ;
 
 nested_decl_step = script_decl | def_decl | prompt_decl ;
 ```
@@ -321,10 +321,10 @@ For subject rules, alternation, arm delimiters, arm bodies, and the expression f
 ### `for`
 
 ```ebnf
-for_lines_stmt = "for" IDENT "in" IDENT { "." IDENT } "{" { def_step } "}" ;
+for_each_stmt = "for" IDENT "in" IDENT { "." IDENT } "{" { def_step } "}" ;
 ```
 
-The source is a bare identifier or a dotted field reference (`r.a.b`). Indexing is not a grammar form: a `[` after the source (`r.list[0]`) is `E_PARSE` (`indexing is not supported; iterate with for`). For whether the source iterates as an array (`[T]`) or a string, element typing, line splitting, and iterator scope, see [Language — `for`](language.md#for-iterate-lines-of-a-string).
+The source is a bare identifier or a dotted field reference (`r.a.b`). `for` iterates typed arrays (`[T]`) only; a string source is `E_VALIDATE`. Indexing is not a grammar form: a `[` after the source (`r.list[0]`) is `E_PARSE` (`indexing is not supported; iterate with for`). For the array-only rule, element typing, and iterator scope, see [Language — `for`](language.md#for-iterate-the-elements-of-an-array).
 
 ## Inline scripts
 
@@ -366,7 +366,7 @@ Validator entry points (`src/transpile/validate.ts` for the outer layer; `src/tr
 8. Shell redirection (`>`, `>>`, `|`, `&`) on a call is rejected — trailing operators are `E_PARSE`; operators in unquoted call-argument text are `E_VALIDATE`.
 9. Type crossings produce specific `E_VALIDATE` messages (see [Types](#types)).
 10. Nested calls appear bare in argument position (`foo(bar())`); there is no `run` keyword.
-11. `for iter in source` — `source` is an in-scope string variable (iterates lines) or a statically-array value (`[T]`; iterates elements). A whole record, an optional array field, a non-array field, or an unknown name is `E_VALIDATE`; `source[index]` is `E_PARSE`.
+11. `for iter in source` — `source` must be a statically-array value (`[T]`); the loop iterates its elements. A string (`is a string`), a whole record, an optional array field, a non-array field, or an unknown name is `E_VALIDATE`; `source[index]` is `E_PARSE`.
 
 ## Build artifacts
 

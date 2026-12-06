@@ -55,7 +55,6 @@ import { parseMaxSteps, maxStepsTrippedMessage } from "./max-steps";
 import { executeMockBodyDef, dispatchTypedScriptMock, dispatchTypedDefMock, type MockBodyDef, type StepResult } from "./runtime-mock";
 import { resetMockResponses } from "./mock";
 import { buildScriptEnv, parseEnvGrant } from "./env-allowlist";
-import { linesOfDelimitedString } from "../string-lines";
 import {
   defaultPromptSleep,
   formatRetryDelay,
@@ -1429,51 +1428,49 @@ export class NodeWorkflowRuntime {
         }
         continue;
       }
-      if (step.type === "for_lines") {
+      if (step.type === "for_each") {
         const dotIdx = step.sourceVar.indexOf(".");
         const base = dotIdx === -1 ? step.sourceVar : step.sourceVar.slice(0, dotIdx);
         const segments = dotIdx === -1 ? [] : step.sourceVar.slice(dotIdx + 1).split(".");
-        // An array source is a dotted field reference, a record / array binding,
-        // or a typed `Handle<[T]>`. A bare untyped handle is NOT an array source:
-        // it keeps the opaque-token line behaviour, so `for` still never forces one.
+        // `for` iterates typed arrays only; the validator proves the source is
+        // statically an array (`[T]`). The runtime reads it as a dotted field
+        // reference, a record / array binding, or a typed `Handle<[T]>`. A string
+        // is never a loop source — a string is always a string.
         const handleId = segments.length === 0 ? scope.handles?.get(base) : undefined;
         const arraySource =
           segments.length > 0 ||
           scope.records?.has(base) === true ||
           (handleId !== undefined &&
             asyncHandleYieldsRecord(this.graph, this.typeWorld(), scope.filePath, scope.locals, this.handles.refOf(handleId)));
-        // Build each iteration's binder: an array element (record / array → a
-        // record binding for deep access and nested `for`; scalar / enum → its
-        // text) or, for a string source, one newline-delimited line.
-        let binders: Array<(s: Scope) => void>;
-        if (arraySource) {
-          if (scope.handles?.has(base)) {
-            // Force a typed `Handle<[T]>` (`for c in h` / `for c in h.changes`) so
-            // its array can be read; a non-handle record source is bound already.
-            const hr = await this.resolveHandleVar(scope, base);
-            if (hr.status !== 0) return this.mergeStepResult(accOut, accErr, hr);
-          }
-          const value = scope.records ? readRecordValue(scope.records, base, segments) : undefined;
-          const elements = Array.isArray(value) ? value : [];
-          binders = elements.map((element) => (s: Scope): void => {
-            if (element !== null && typeof element === "object") {
-              (s.records ??= new Map()).set(step.iterVar, element);
-              s.vars.delete(step.iterVar);
-            } else {
-              s.records?.delete(step.iterVar);
-              s.vars.set(step.iterVar, canonicalText(element));
-            }
-          });
-        } else {
-          const raw =
-            scope.vars.get(step.sourceVar) ??
-            scope.handles?.get(step.sourceVar) ??
-            scope.env?.[step.sourceVar] ??
-            "";
-          binders = linesOfDelimitedString(raw).map((line) => (s: Scope): void => {
-            s.vars.set(step.iterVar, line);
+        if (!arraySource) {
+          // Defensive: validation rejects a non-array `for` source, so this only
+          // fires if a non-array value reached the loop unchecked (e.g. `--raw`).
+          return this.mergeStepResult(accOut, accErr, {
+            status: 1,
+            output: "",
+            error: `for iterates arrays only; "${step.sourceVar}" is not an array`,
           });
         }
+        if (scope.handles?.has(base)) {
+          // Force a typed `Handle<[T]>` (`for c in h` / `for c in h.changes`) so
+          // its array can be read; a non-handle record source is bound already.
+          const hr = await this.resolveHandleVar(scope, base);
+          if (hr.status !== 0) return this.mergeStepResult(accOut, accErr, hr);
+        }
+        // Build each iteration's binder from the array element: a record / array
+        // element is a record binding (deep access and nested `for`); a scalar or
+        // enum element reads as its text.
+        const value = scope.records ? readRecordValue(scope.records, base, segments) : undefined;
+        const elements = Array.isArray(value) ? value : [];
+        const binders: Array<(s: Scope) => void> = elements.map((element) => (s: Scope): void => {
+          if (element !== null && typeof element === "object") {
+            (s.records ??= new Map()).set(step.iterVar, element);
+            s.vars.delete(step.iterVar);
+          } else {
+            s.records?.delete(step.iterVar);
+            s.vars.set(step.iterVar, canonicalText(element));
+          }
+        });
         for (const bindIter of binders) {
           // Each iteration is its own block scope: the iterator and any nested
           // decl in the body are visible only inside the body, not after the loop.

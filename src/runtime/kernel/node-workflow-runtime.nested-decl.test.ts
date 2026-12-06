@@ -218,24 +218,25 @@ test("nested script inside the taken `else` body runs and its return is the def 
   }
 });
 
-test("a `for` body nested script receives the iterator via argv and runs once per line", async () => {
+test("a `for` body nested script receives the iterator via argv and runs once per element", async () => {
   const { status, value, root } = await runReturn(
     [
-      "export def main(src) {",
+      "export def main() {",
       "  script show = 'cat trace.txt'",
-      "  for line in src {",
+      '  const items = ["a", "b", "c"]',
+      "  for line in items {",
       "    script emit = 'printf \"[%s]\" \"$1\" >> trace.txt'",
       "    emit(line)",
       "  }",
       "  return show()",
       "}",
     ],
-    ["a\nb\nc"],
+    [],
   );
   try {
     assert.equal(status, 0);
-    // The `for`-body nested script `emit` ran once per line, each with the
-    // iterator passed as argv ($1); `show` reads back the accumulated trace.
+    // The `for`-body nested script `emit` ran once per array element, each with
+    // the iterator passed as argv ($1); `show` reads back the accumulated trace.
     assert.equal(value, "[a][b][c]");
   } finally {
     rmSync(root, { recursive: true, force: true });

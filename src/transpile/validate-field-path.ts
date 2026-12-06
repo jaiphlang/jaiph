@@ -229,16 +229,19 @@ export function constRecordType(
 }
 
 /**
- * Resolve a `for … in <source>` source to how the loop iterates it. A bare
- * identifier that is not record-typed is a string line source (today's
- * behaviour); a record / array binding or a dotted field reference resolves its
- * static type. An array yields its element type (bound per iteration); a record
- * source, an optional array, or a non-array field is rejected.
+ * Resolve a `for … in <source>` source to how the loop iterates it. `for`
+ * iterates typed arrays only: a record / array binding or a dotted field
+ * reference whose static type is `[T]` yields its element type (bound per
+ * iteration). Every other source is rejected — a string (a string is always a
+ * string: there is no line iteration), a record, or an optional array field.
  */
 export type ForSource =
-  | { kind: "string" }
   | { kind: "array"; element: TypeExpr }
   | { kind: "error"; message: string };
+
+/** The hint appended to the "for iterates arrays only" rejection for a string source. */
+const FOR_STRING_HINT =
+  "Have the producing script or prompt declare returns { items: [string] } and iterate that";
 
 export function resolveForSource(
   source: string,
@@ -257,7 +260,13 @@ export function resolveForSource(
     if (!knownVars.has(base)) {
       return { kind: "error", message: `for ... in <name>: "${base}" is not a known variable in this scope` };
     }
-    return { kind: "string" };
+    // A known, non-record binding (untyped param / call capture, const string,
+    // `${…}` string, module-level const) is always a string. `for` no longer
+    // splits text into lines.
+    return {
+      kind: "error",
+      message: `for iterates arrays only; "${base}" is a string. ${FOR_STRING_HINT}`,
+    };
   }
   if (segments.length === 0) {
     if (root.kind === "array") return { kind: "array", element: root.element };

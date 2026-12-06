@@ -858,7 +858,7 @@
     {
       "file": "input.jh",
       "line": 4,
-      "col": 3,
+      "col": 12,
       "code": "E_VALIDATE",
       "message": "\"r\" is a record; iterate one of its array fields"
     }
@@ -867,9 +867,54 @@
     {
       "file": "input.jh",
       "line": 5,
-      "col": 3,
+      "col": 12,
       "code": "E_VALIDATE",
       "message": "\"changes\" is optional; make it required to iterate it"
+    }
+  ],
+  "validate-errors.txt > for over a def-local const string is rejected (arrays only)": [
+    {
+      "file": "input.jh",
+      "line": 3,
+      "col": 12,
+      "code": "E_VALIDATE",
+      "message": "for iterates arrays only; \"s\" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that"
+    }
+  ],
+  "validate-errors.txt > for over an untyped parameter is rejected (arrays only)": [
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 12,
+      "code": "E_VALIDATE",
+      "message": "for iterates arrays only; \"s\" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that"
+    }
+  ],
+  "validate-errors.txt > for over an untyped call capture is rejected (arrays only)": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 12,
+      "code": "E_VALIDATE",
+      "message": "for iterates arrays only; \"out\" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that"
+    }
+  ],
+  "validate-errors.txt > for over an interpolated string is rejected (arrays only)": [
+    {
+      "file": "input.jh",
+      "line": 3,
+      "col": 12,
+      "code": "E_VALIDATE",
+      "message": "for iterates arrays only; \"s\" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that"
+    }
+  ],
+  "validate-errors.txt > for over a module-level const (env ref) is rejected (arrays only)": [
+    {
+      "file": "input.jh",
+      "line": 3,
+      "col": 12,
+      "code": "E_VALIDATE",
+      "message": "for iterates arrays only; \"PATHS\" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that"
     }
   ],
   "validate-errors.txt > field access on a record element rejects an unknown field": [

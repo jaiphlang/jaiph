@@ -56,7 +56,7 @@ function collectNestedUseSites(steps: StepDef[], filePath: string, sites: UseSit
       if (s.elseBody) collectNestedUseSites(s.elseBody, filePath, sites);
       continue;
     }
-    if (s.type === "for_lines") {
+    if (s.type === "for_each") {
       collectNestedUseSites(s.body, filePath, sites);
     }
   }

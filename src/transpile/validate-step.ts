@@ -61,7 +61,7 @@ const VALIDATORS: Record<StepDef["type"], StepValidator> = {
   say: validateSayStep,
   exec: validateExecStep,
   if: validateIfStep,
-  for_lines: validateForLinesStep,
+  for_each: validateForEachStep,
 };
 
 /** Sole entry for per-step validation. Scope gate first, table dispatch second. */
@@ -312,14 +312,15 @@ function validateIfStep(s: StepDef, ctx: ValidatorCtx): void {
   validateSubjectForwardConst(s.subject, s.loc, ctx);
 }
 
-function validateForLinesStep(s: StepDef, ctx: ValidatorCtx): void {
-  if (s.type !== "for_lines") return;
-  // A string source iterates lines (today's behaviour); an array source binds
-  // each element. A record source, an optional array, a non-array field, or an
-  // unknown name is rejected. The element type seeds the body scope in
-  // `validate-def-scope.ts`, which reuses the same `resolveForSource`.
+function validateForEachStep(s: StepDef, ctx: ValidatorCtx): void {
+  if (s.type !== "for_each") return;
+  // `for` iterates typed arrays only: an array binding, array parameter, or a
+  // dotted field whose type is `[T]` binds each element. A string, a record, an
+  // optional array, a non-array field, or an unknown name is rejected, reported
+  // at the source token (the name after `in`). The element type seeds the body
+  // scope in `validate-def-scope.ts`, which reuses the same `resolveForSource`.
   const src = resolveForSource(s.sourceVar, ctx.recordTypes, ctx.knownVars);
   if (src.kind === "error") {
-    ctx.diag.error(ctx.ast.filePath, s.loc.line, s.loc.col, "E_VALIDATE", src.message);
+    ctx.diag.error(ctx.ast.filePath, s.sourceLoc.line, s.sourceLoc.col, "E_VALIDATE", src.message);
   }
 }
