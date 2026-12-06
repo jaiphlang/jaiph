@@ -1,12 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parsejaiph } from "../../parser";
-import { assertServeToolNames, deriveTools, toolNameFromFile } from "./mcp-tools";
+import { buildTypeWorld } from "../../type-world";
+import type { jaiphModule } from "../../types";
+import { assertServeToolNames, deriveTools as deriveToolsRaw, toolNameFromFile } from "./mcp-tools";
 
 const FILE = "/ws/deploy-tools.jh";
 
 function mod(source: string) {
   return parsejaiph(source, FILE);
+}
+
+/** A single-module type world, so tool derivation can expand named types. */
+function worldFor(m: jaiphModule) {
+  return buildTypeWorld(new Map([[FILE, { ast: m, imports: new Map<string, string>() }]]));
+}
+
+/** Derive tools with the module's own type world (the three-arg production API). */
+function deriveTools(m: jaiphModule, file: string) {
+  return deriveToolsRaw(m, file, worldFor(m));
 }
 
 // === toolNameFromFile ===
@@ -200,6 +212,92 @@ test("deriveTools: a fully documented def produces no description or parameter w
   );
   const { warnings } = deriveTools(m, FILE);
   assert.deepEqual(warnings, []);
+});
+
+// === deriveTools: typed parameters, optional parameters, and output schema ===
+
+test("deriveTools: a typed record parameter maps to its JSON schema and carries the expanded type", () => {
+  const m = mod(
+    [
+      "type Point = { x: number, y: number }",
+      "# Plots a point.",
+      "# p: the point",
+      "export def plot(p: Point) {",
+      '  log "${p.x}"',
+      "}",
+    ].join("\n"),
+  );
+  const { tools } = deriveTools(m, FILE);
+  assert.deepEqual(tools[0].inputSchema, {
+    type: "object",
+    properties: {
+      p: {
+        type: "object",
+        properties: { x: { type: "number" }, y: { type: "number" } },
+        required: ["x", "y"],
+        additionalProperties: false,
+        description: "the point",
+      },
+    },
+    required: ["p"],
+    additionalProperties: false,
+  });
+  // The expanded declared type is kept for the strict entry check.
+  assert.deepEqual(tools[0].paramTypes?.p, {
+    kind: "record",
+    name: "Point",
+    fields: [
+      { name: "x", optional: false, type: { kind: "scalar", type: "number" } },
+      { name: "y", optional: false, type: { kind: "scalar", type: "number" } },
+    ],
+  });
+});
+
+test("deriveTools: an optional parameter is left out of required and recorded in optionalParams", () => {
+  const m = mod(
+    [
+      "export def greet(name, title: string?) {",
+      "  log name",
+      "}",
+    ].join("\n"),
+  );
+  const { tools } = deriveTools(m, FILE);
+  assert.deepEqual(tools[0].inputSchema.properties, { name: { type: "string" }, title: { type: "string" } });
+  assert.deepEqual(tools[0].inputSchema.required, ["name"]);
+  assert.deepEqual(tools[0].optionalParams, ["title"]);
+});
+
+test("deriveTools: a definite record return gets an outputSchema; other returns do not", () => {
+  const recordDef = mod(
+    [
+      "type Point = { x: number }",
+      "export def make(): Point {",
+      '  return "{\\"x\\": 1}"',
+      "}",
+    ].join("\n"),
+  );
+  const { tools: recordTools } = deriveTools(recordDef, FILE);
+  assert.deepEqual(recordTools[0].outputSchema, {
+    type: "object",
+    properties: { x: { type: "number" } },
+    required: ["x"],
+    additionalProperties: false,
+  });
+
+  // An optional record return (`: Point?`) stays text-only — no outputSchema.
+  const optional = mod(
+    [
+      "type Point = { x: number }",
+      "export def make(): Point? {",
+      '  return "{\\"x\\": 1}"',
+      "}",
+    ].join("\n"),
+  );
+  assert.equal(deriveTools(optional, FILE).tools[0].outputSchema, undefined);
+
+  // A scalar return stays text-only too.
+  const scalar = mod(["export def make(): string {", '  return "hi"', "}"].join("\n"));
+  assert.equal(deriveTools(scalar, FILE).tools[0].outputSchema, undefined);
 });
 
 // === assertServeToolNames: reserved-route collisions ===

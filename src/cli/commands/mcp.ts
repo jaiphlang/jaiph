@@ -1,7 +1,7 @@
 import { errText } from "../../errors";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
-import { McpServer } from "../shared/mcp-server";
+import { McpServer, positionalToolArgs } from "../shared/mcp-server";
 import { callDef } from "../shared/workflow-call";
 import { parseServerArgs, startGeneration, startReloadWatcher } from "../shared/serve-bootstrap";
 import { createOperatorLog } from "../shared/server-log";
@@ -48,7 +48,7 @@ export async function runMcp(rest: string[]): Promise<number> {
       return callDef(
         lease.state.callEnv,
         spec.def,
-        spec.params.map((p) => args[p] ?? ""),
+        positionalToolArgs(spec, args),
         randomUUID(),
         { ...callCtx, operator },
       ).finally(() => lease.release());

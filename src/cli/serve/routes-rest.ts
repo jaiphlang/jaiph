@@ -149,10 +149,12 @@ async function handleInvoke(ctx: ServeContext, req: ServeRequest, params: string
     raw = {};
   }
 
-  // Param validation mirrors the MCP `-32602` rules (missing / non-string /
-  // unexpected key) as HTTP 400.
+  // Param validation mirrors the MCP rules (missing / non-string / unexpected key)
+  // as HTTP 400, and a typed parameter's strict-entry-check failure as 400 with the
+  // `argument "<name>": …` message.
   const validated = validateToolArgs(spec, raw);
   if (!validated.ok) {
+    if (validated.kind === "type") return errorResponse(400, "E_BAD_ARGS", validated.message);
     const list = validated.names.join(", ");
     return errorResponse(
       400,

@@ -266,7 +266,7 @@ Each step is a standalone queue task with its own acceptance criteria. Every ste
 - Indexing (`r.list[0]`) and length.
 - `async` fields in a record literal (`{ a: async f(), b: async g() }`) to fan out concurrently, joined when the literal is built.
 - `catch` on a record literal step.
-- MCP `inputSchema` and `serve` request validation generated from typed entry-def parameters, plus structured MCP output from typed entry-def returns.
+- **Implemented.** MCP `inputSchema` / `outputSchema` and `serve` request validation generated from typed entry-def parameters and returns, plus structured MCP output (`structuredContent`) and a `result_json` field on the serve run object for record-returning defs. One shared helper (`src/type-json-schema.ts`) maps the type grammar to JSON Schema (named types inlined, no `$ref`). See [MCP server](../docs/mcp.md) and [Serve defs over HTTP](../docs/serve.md).
 - Optional record fields as typed bindings (needs a narrowing rule).
 - An integer type, if real programs need one.
 

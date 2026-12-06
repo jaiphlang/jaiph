@@ -5,6 +5,7 @@ import {
   writeModuleGraph,
   buildScriptsFromGraph,
   collectDiagnostics,
+  buildWorld,
 } from "../../transpiler";
 import { resolveModuleMetadata, metadataToConfig } from "../../config";
 import { loadMergedHooks, isProjectHooksTrusted } from "./hooks";
@@ -51,7 +52,10 @@ export function loadGeneration(
   }
 
   const mod = graph.modules.get(inputAbs)!.ast;
-  const { tools, warnings } = deriveTools(mod, inputAbs);
+  // Build the type world once so tool derivation can expand named / imported types
+  // in parameter and return schemas (and the strict entry check).
+  const world = buildWorld(graph);
+  const { tools, warnings } = deriveTools(mod, inputAbs, world);
   for (const w of warnings) log(`${label}: ${w}`);
 
   const outDir = join(tempRoot, `gen-${generation}`);

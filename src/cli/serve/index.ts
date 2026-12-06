@@ -12,3 +12,6 @@ export { createHttpServer, listen } from "./server";
 // with a reserved route. Re-exported here (from the shared tool-derivation
 // module) so the command imports it alongside the rest of its serve surface.
 export { assertServeToolNames } from "../shared/mcp-tools";
+// Maps a validated arg map to positional argv for a run. Re-exported here so the
+// serve command imports it alongside the rest of its serve surface.
+export { positionalToolArgs } from "../shared/tool-args";

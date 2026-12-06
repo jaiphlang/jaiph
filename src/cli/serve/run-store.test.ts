@@ -47,6 +47,7 @@ function terminalRecord(runId: string, runDir: string, over?: Partial<RunRecord>
     exit_status: 0,
     signal: null,
     result_text: "built",
+    result_json: null,
     run_dir: runDir,
     cancelled: false,
     order: 0,

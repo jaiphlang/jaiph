@@ -342,6 +342,12 @@ export function buildOpenApi(tools: McpToolSpec[], serverInfo: OpenApiServerInfo
             exit_status: { type: ["integer", "null"] },
             signal: { type: ["string", "null"] },
             result_text: { type: ["string", "null"] },
+            result_json: {
+              description:
+                "For a def with a definite record return (`def f(): T`), the canonical record as a JSON " +
+                "object; null for other return types, a failed run, or unparseable text.",
+              type: ["object", "null"],
+            },
             run_dir: { type: ["string", "null"] },
           },
           required: ["run_id", "def", "status", "started_at"],

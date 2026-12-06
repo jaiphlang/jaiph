@@ -21,6 +21,13 @@ export interface RunRecord {
   exit_status: number | null;
   signal: string | null;
   result_text: string | null;
+  /**
+   * For a def with a definite record return (`def f(): T`), the canonical record
+   * parsed from `result_text` as a JSON value — so a client reads the structured
+   * result without re-parsing. `null` for other return types, a failed run, or
+   * when the text was not parseable as a JSON object.
+   */
+  result_json: unknown;
   run_dir: string | null;
   /** Set once a cancel is requested, so terminal status resolves to `cancelled`. */
   cancelled: boolean;

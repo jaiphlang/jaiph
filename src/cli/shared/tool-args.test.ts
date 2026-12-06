@@ -1,0 +1,90 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateToolArgs, positionalToolArgs } from "./tool-args";
+import type { McpToolSpec } from "./mcp-tools";
+import type { TypeExpr } from "../../prompt-schema";
+
+// rule 3 of the MCP/serve typed-schema work: a typed parameter accepts a JSON
+// value of its shape (or a string holding that JSON); an untyped parameter takes
+// a string; an optional parameter may be omitted. Coercion to the entry def's
+// JSON text happens here; the declared-type check runs later (checkEntryArg).
+
+function spec(over: Partial<McpToolSpec>): McpToolSpec {
+  return {
+    name: "t",
+    def: "t",
+    description: "",
+    params: over.params ?? [],
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    ...over,
+  };
+}
+
+const POINT: TypeExpr = { kind: "record", fields: [{ name: "x", optional: false, type: { kind: "scalar", type: "number" } }] };
+
+test("a typed record parameter accepts a native object, serialised to JSON text", () => {
+  const s = spec({ params: ["p"], paramTypes: { p: POINT } });
+  const r = validateToolArgs(s, { p: { x: 1 } });
+  assert.ok(r.ok);
+  assert.deepEqual(r.args, { p: '{"x":1}' });
+});
+
+test("a typed record parameter also accepts a string already holding that JSON", () => {
+  const s = spec({ params: ["p"], paramTypes: { p: POINT } });
+  const r = validateToolArgs(s, { p: '{"x":1}' });
+  assert.ok(r.ok);
+  assert.deepEqual(r.args, { p: '{"x":1}' }); // identical text → identical canonical result
+});
+
+test("a string/enum parameter takes a plain string as the value, not as JSON text", () => {
+  const s = spec({
+    params: ["label", "status"],
+    paramTypes: {
+      label: { kind: "scalar", type: "string" },
+      status: { kind: "enum", values: ["ok", "bad"] },
+    },
+  });
+  const r = validateToolArgs(s, { label: "hi", status: "ok" });
+  assert.ok(r.ok);
+  assert.deepEqual(r.args, { label: '"hi"', status: '"ok"' });
+});
+
+test("a number/boolean parameter accepts a native value", () => {
+  const s = spec({ params: ["n", "b"], paramTypes: { n: { kind: "scalar", type: "number" }, b: { kind: "scalar", type: "boolean" } } });
+  const r = validateToolArgs(s, { n: 42, b: true });
+  assert.ok(r.ok);
+  assert.deepEqual(r.args, { n: "42", b: "true" });
+});
+
+test("an untyped parameter still requires a string", () => {
+  const s = spec({ params: ["name"] });
+  assert.deepEqual(validateToolArgs(s, { name: "x" }), { ok: true, args: { name: "x" } });
+  const bad = validateToolArgs(s, { name: 5 });
+  assert.deepEqual(bad, { ok: false, kind: "missing", names: ["name"] });
+});
+
+test("an optional parameter may be omitted (or null) and is left out of the args", () => {
+  const s = spec({ params: ["p", "note"], paramTypes: { p: POINT, note: { kind: "scalar", type: "string" } }, optionalParams: ["note"] });
+  assert.deepEqual(validateToolArgs(s, { p: { x: 1 } }), { ok: true, args: { p: '{"x":1}' } });
+  assert.deepEqual(validateToolArgs(s, { p: { x: 1 }, note: null }), { ok: true, args: { p: '{"x":1}' } });
+});
+
+test("a missing required parameter and an unexpected key are reported", () => {
+  const s = spec({ params: ["p"], paramTypes: { p: POINT } });
+  assert.deepEqual(validateToolArgs(s, {}), { ok: false, kind: "missing", names: ["p"] });
+  assert.deepEqual(validateToolArgs(s, { p: { x: 1 }, extra: 1 }), { ok: false, kind: "unexpected", names: ["extra"] });
+});
+
+test("a declared-type mismatch is a type error carrying the argument message", () => {
+  const s = spec({ params: ["p"], paramTypes: { p: POINT } });
+  const r = validateToolArgs(s, { p: { x: "not a number" } });
+  assert.ok(!r.ok);
+  assert.equal(r.kind, "type");
+  assert.ok(r.kind === "type" && r.message.startsWith('argument "p": '), r.kind === "type" ? r.message : "");
+});
+
+test("positionalToolArgs drops a trailing omitted optional (so the entry binds it absent)", () => {
+  const s = spec({ params: ["p", "note"], paramTypes: { p: POINT, note: { kind: "scalar", type: "string" } }, optionalParams: ["note"] });
+  assert.deepEqual(positionalToolArgs(s, { p: '{"x":1}' }), ['{"x":1}']);
+  assert.deepEqual(positionalToolArgs(s, { p: '{"x":1}', note: '"hi"' }), ['{"x":1}', '"hi"']);
+});

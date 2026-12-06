@@ -14,6 +14,7 @@ import {
   removeRunDir,
   createHttpServer,
   listen,
+  positionalToolArgs,
   type AuthConfig,
   type Authenticator,
 } from "../serve";
@@ -306,7 +307,7 @@ export async function runServe(rest: string[]): Promise<number> {
       const p = callDef(
         lease.state.callEnv,
         spec.def,
-        spec.params.map((pp) => args[pp] ?? ""),
+        positionalToolArgs(spec, args),
         runId,
         { ...ctx, operator },
         outputCaps,

@@ -265,6 +265,13 @@ export interface Def {
    * step. Absent when no parameter is annotated.
    */
   paramTypes?: Record<string, TypeExpr>;
+  /**
+   * Names of parameters declared optional with a trailing `?` (`def f(x: T?)`,
+   * optional parameters). An optional parameter may be omitted when the def is
+   * invoked as an entry (`jaiph run` / `serve` / `jaiph mcp`); an omitted one is
+   * left unbound. Absent when no parameter is optional.
+   */
+  paramOptional?: string[];
   comments: string[];
   steps: StepDef[];
   /**

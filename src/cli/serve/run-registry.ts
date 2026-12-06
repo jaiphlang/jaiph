@@ -5,6 +5,21 @@ import type { DefCallResult, DefCallContext } from "../shared/workflow-call";
 import type { Principal } from "./auth";
 import type { RunStatus, RunRecord } from "./types";
 
+/**
+ * Parse a record-returning run's canonical-JSON `result_text` into a JSON object.
+ * `null` when the text is not a JSON object (e.g. truncated at a byte cap), so the
+ * run object still carries its `result_text`.
+ */
+function parseResultJson(text: string): unknown {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) return parsed;
+  } catch {
+    // fall through
+  }
+  return null;
+}
+
 /** A run is in a terminal state once it can never transition again. */
 export function isTerminal(status: RunStatus): boolean {
   return status === "succeeded" || status === "failed" || status === "cancelled" || status === "interrupted";
@@ -21,6 +36,7 @@ export function toRunObject(r: RunRecord): Record<string, unknown> {
     exit_status: r.exit_status,
     signal: r.signal,
     result_text: r.result_text,
+    result_json: r.result_json ?? null,
     run_dir: r.run_dir,
     // Audit identity + correlation on the public run object (never a token).
     principal: r.principal ?? null,
@@ -142,6 +158,7 @@ export class RunRegistry {
       exit_status: null,
       signal: null,
       result_text: null,
+      result_json: null,
       run_dir: null,
       cancelled: false,
       order: this.orderCounter++,
@@ -184,7 +201,7 @@ export class RunRegistry {
     }
     const done = this.opts
       .callTool(spec, args, runId, ctx)
-      .then((result) => this.finalize(record, result))
+      .then((result) => this.finalize(record, result, spec.outputSchema !== undefined))
       .catch((err) => this.finalizeError(record, err));
     return { record, done };
   }
@@ -293,11 +310,14 @@ export class RunRegistry {
     return dir;
   }
 
-  private finalize(record: RunRecord, result: DefCallResult): void {
+  private finalize(record: RunRecord, result: DefCallResult, returnsRecord: boolean): void {
     record.ended_at = this.opts.now();
     record.exit_status = result.exitStatus ?? null;
     record.signal = result.signal ?? null;
     record.result_text = result.text;
+    // A record-returning def's text is canonical JSON; expose the parsed record as
+    // a JSON value too (null for other returns, a failure, or unparseable text).
+    record.result_json = returnsRecord && !result.isError ? parseResultJson(result.text) : null;
     record.run_dir = result.runDir ?? null;
     record.status = record.cancelled ? "cancelled" : result.isError ? "failed" : "succeeded";
     // Persist the public record beside the journal before eviction, so a restart

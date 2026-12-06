@@ -3,6 +3,10 @@ import { errText } from "../../errors";
 import { validateToolArgs } from "./tool-args";
 import type { McpToolSpec } from "./mcp-tools";
 
+// Re-exported so the `jaiph mcp` command maps a validated arg map to positional
+// argv without a second tool-args import site (the MCP engine owns arg handling).
+export { positionalToolArgs } from "./tool-args";
+
 /**
  * Minimal MCP server over newline-delimited JSON-RPC 2.0.
  *
@@ -103,6 +107,24 @@ interface InFlightCall {
 
 function isJsonRpcId(value: unknown): value is JsonRpcId {
   return typeof value === "string" || typeof value === "number";
+}
+
+/**
+ * Parse a record-returning def's canonical-JSON result into `structuredContent`.
+ * The result text is already the canonical record (its `return_value.txt`), so
+ * this just re-parses it; a non-object or unparseable text (e.g. truncated at a
+ * byte cap) yields `undefined` so the call still returns its text block.
+ */
+function parseStructuredContent(text: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // fall through
+  }
+  return undefined;
 }
 
 /** Read `params._meta.progressToken` (string or number) if present. */
@@ -247,6 +269,8 @@ export class McpServer {
       name: t.name,
       description: t.description,
       inputSchema: t.inputSchema,
+      // Only a def with a definite record return advertises an outputSchema.
+      ...(t.outputSchema !== undefined ? { outputSchema: t.outputSchema } : {}),
     }));
     this.writeResult(id, { tools });
   }
@@ -266,6 +290,12 @@ export class McpServer {
 
     const validated = validateToolArgs(spec, rawArgs);
     if (!validated.ok) {
+      // A type error is a tool error result (isError), not a protocol error:
+      // the arguments were well-formed JSON-RPC, one just failed the type check.
+      if (validated.kind === "type") {
+        this.writeResult(id, { content: [{ type: "text", text: validated.message }], isError: true });
+        return;
+      }
       const list = validated.names.join(", ");
       this.writeError(
         id,
@@ -297,9 +327,15 @@ export class McpServer {
       const result = await this.opts.callTool(spec, args, ctx);
       // A cancelled call must not produce a response (spec requirement).
       if (entry.cancelled) return;
+      // A def with a definite record return (`outputSchema` present) carries the
+      // canonical record as `structuredContent`, alongside a text block with the
+      // same canonical JSON. Other returns stay text-only.
+      const structured =
+        !result.isError && spec.outputSchema !== undefined ? parseStructuredContent(result.text) : undefined;
       this.writeResult(id, {
         content: [{ type: "text", text: result.text }],
         isError: result.isError,
+        ...(structured !== undefined ? { structuredContent: structured } : {}),
       });
     } catch (err) {
       if (entry.cancelled) return;

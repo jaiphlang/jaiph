@@ -22,6 +22,7 @@ export function parseDefBlock(
     ...(header.returnType !== undefined ? { returnType: header.returnType } : {}),
     ...(header.returnTypeOptional ? { returnTypeOptional: true } : {}),
     ...(header.paramTypes !== undefined ? { paramTypes: header.paramTypes } : {}),
+    ...(header.paramOptional !== undefined ? { paramOptional: header.paramOptional } : {}),
     loc: { line: lineNo, col: 1 },
   };
 
