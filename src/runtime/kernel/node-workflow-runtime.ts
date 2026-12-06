@@ -832,6 +832,7 @@ export class NodeWorkflowRuntime {
     scope: Scope,
     args: string[],
     inheritCallerMetadataScope: boolean,
+    absentArgs?: Set<number>,
   ): Promise<StepResult> {
     const resolved = resolveDefRef(this.graph, filePath, {
       value: defName,
@@ -845,8 +846,24 @@ export class NodeWorkflowRuntime {
     const crossModuleNested = callerModulePath !== calleeModulePath;
     return this.executeManagedStep("def", `${defName}`, args, async (io) => {
       const metadataVars = this.newScopeVars(resolved.filePath, scope.vars, scope.env);
+      // Bind parameters by position, carrying optional-value absence instead of ""
+      // (optional values, rule 7). An absent arg (a nested call that resolved an
+      // optional source to absent), a trailing omitted optional, or — at the entry —
+      // an empty optional slot, binds the parameter as absent rather than present "".
+      const optionalParams = new Set(resolved.def.paramOptional ?? []);
+      const entryMode = !inheritCallerMetadataScope;
+      const absentParams = new Set<string>();
       resolved.def.params.forEach((name, i) => {
-        if (i < args.length) metadataVars.set(name, args[i]);
+        const absent =
+          i >= args.length ||
+          absentArgs?.has(i) ||
+          (entryMode && optionalParams.has(name) && args[i] === "");
+        if (absent) {
+          metadataVars.delete(name);
+          absentParams.add(name);
+        } else {
+          metadataVars.set(name, args[i]!);
+        }
       });
       // Root entry (`runMain`, inheritCallerMetadataScope=false): apply entry module + workflow metadata.
       // Nested cross-module `run`: layer callee module + workflow metadata on top of the caller's
@@ -879,9 +896,11 @@ export class NodeWorkflowRuntime {
         handles: cloneHandles(scope),
         env: this.scrubKernelKeys(workflowEnv),
         declaredParamNames: resolved.def.params,
+        ...(absentParams.size > 0 ? { absent: absentParams } : {}),
       };
       // Typed parameters arrive as canonical-JSON argv; re-materialize them as
-      // records so `r.field` reads the record inside the callee.
+      // records so `r.field` reads the record inside the callee (an absent parameter
+      // carries no text and is skipped).
       materializeTypedParams(childScope, resolved.def, resolved.filePath, this.typeWorld());
       const ctx: WorkflowContext = {
         defName,
@@ -925,11 +944,20 @@ export class NodeWorkflowRuntime {
    * have none) and does not push a new channel/route context — a nested def is
    * part of the enclosing def, not a separate module workflow.
    */
-  private async executeLocalDef(callerScope: Scope, def: Def, args: string[]): Promise<StepResult> {
+  private async executeLocalDef(callerScope: Scope, def: Def, args: string[], absentArgs?: Set<number>): Promise<StepResult> {
     return this.executeManagedStep("def", def.name, args, async (io) => {
       const childVars = new Map(callerScope.vars);
+      // Bind parameters by position; an absent arg or a trailing omitted optional
+      // binds the parameter as absent, overriding any inherited same-named binding
+      // (optional values, rule 7).
+      const absentParams = new Set<string>();
       def.params.forEach((name, i) => {
-        if (i < args.length) childVars.set(name, args[i]);
+        if (i >= args.length || absentArgs?.has(i)) {
+          childVars.delete(name);
+          absentParams.add(name);
+        } else {
+          childVars.set(name, args[i]!);
+        }
       });
       const childScope: Scope = {
         filePath: callerScope.filePath,
@@ -938,6 +966,7 @@ export class NodeWorkflowRuntime {
         env: callerScope.env,
         declaredParamNames: def.params,
         locals: callerScope.locals ? new Map(callerScope.locals) : new Map(),
+        ...(absentParams.size > 0 ? { absent: absentParams } : {}),
       };
       materializeTypedParams(childScope, def, callerScope.filePath, this.typeWorld());
       const out = await this.executeSteps(childScope, def.steps, io);
@@ -1863,6 +1892,7 @@ export class NodeWorkflowRuntime {
   private async resolveArgs(
     scope: Scope,
     args: Arg[] | string[] | undefined,
+    absentOut?: Set<number>,
   ): Promise<string[] | StepResult> {
     const resolved: string[] = [];
     for (const arg of args ?? []) {
@@ -1871,6 +1901,16 @@ export class NodeWorkflowRuntime {
         continue;
       }
       if (arg.kind === "var") {
+        // An absent optional source (`greet(who)` / `greet(r.user.name)` where the
+        // source is absent) passes its absence through to the callee's optional
+        // parameter rather than collapsing to "" (optional values, rule 7). A handle
+        // base is never an optional source, so keep its existing force path.
+        const base = arg.name.split(".")[0]!;
+        if (absentOut && !scope.handles?.has(base) && !this.readOptionalSource(scope, arg.name).present) {
+          absentOut.add(resolved.length);
+          resolved.push("");
+          continue;
+        }
         const ref = `\${${arg.name}}`;
         const handleErr = await this.resolveHandlesInInput(scope, ref);
         if (handleErr) return handleErr;
@@ -2088,14 +2128,15 @@ export class NodeWorkflowRuntime {
     onSpawn?: (stdout: Readable | undefined) => void,
     endGate?: Promise<unknown>,
   ): Promise<StepResult> {
-    const resolvedArgs = await this.resolveArgs(scope, callArgs);
+    const absentArgs = new Set<number>();
+    const resolvedArgs = await this.resolveArgs(scope, callArgs, absentArgs);
     if (!Array.isArray(resolvedArgs)) return resolvedArgs;
     const args = resolvedArgs;
     // Nested (def-local) declarations shadow module symbols and win first.
     if (!ref.includes(".")) {
       const local = scope.locals?.get(ref);
       if (local?.kind === "def") {
-        return this.executeLocalDef(scope, local.def, args);
+        return this.executeLocalDef(scope, local.def, args, absentArgs);
       }
       if (local?.kind === "script") {
         const sc = local.script;
@@ -2130,7 +2171,7 @@ export class NodeWorkflowRuntime {
             this.dispatchMockBody(ref, mockBody, args),
           ), resolvedDef.def.params);
       }
-      return this.executeDef(resolvedDef.filePath, resolvedDef.def.name, scope, args, true);
+      return this.executeDef(resolvedDef.filePath, resolvedDef.def.name, scope, args, true, absentArgs);
     }
     const resolvedScript = resolveScriptRef(this.graph, scope.filePath, ref);
     if (resolvedScript) {

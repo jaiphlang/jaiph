@@ -335,3 +335,15 @@ export def main() {
   log "${r}"                         # whole record: absent fields omitted, no ?? needed
 }
 ```
+
+### 2026-12-06 — optional parameters `name: T?` and strict entry arguments {#note-2026-12-06-optional-parameters}
+
+**Breaking.** A `def` (and named-prompt) parameter is optional when its type ends in `?` (`name: string?`, `r: Review?`, `tags: [string]?`); the stored type is the definite `T`. This builds directly on the [optional-values note](#note-2026-12-06-optional-values-flow) above — an optional parameter is just a `T?` source seeded into the def's scope — and tightens entry-argument binding.
+
+- **Declaration.** Optionality is written on the type. `name?` and `name?: T` are `E_PARSE` (`optional is written on the type: name: string?`); a declaration-site default (`name = "x"`, `name: T? = "x"`) is `E_PARSE` (there is no default — supply one with `??` at the use site). Optional parameters must come after every required one (`E_PARSE` — `optional parameters must come after required ones`). There is no untyped optional form.
+- **In the body.** An optional parameter is a `T?` source: every rule from the optional-values note applies, so a bare use needs `?? <default>`.
+- **At call sites.** An optional parameter is an optional slot that accepts a `T?` or a `T` argument as-is; a required or untyped parameter still needs `??` on an optional argument. Trailing optional arguments may be omitted; fewer than the required count is the usual arity `E_VALIDATE`. Scripts have no typed parameters, so a script argument is always a definite value.
+- **Entry defs** (`jaiph run`, `jaiph mcp` `tools/call`, `jaiph serve` REST). A missing required argument fails before any step runs with `missing argument "<name>"`, on the same path and exit behaviour as a typed-argument error. A missing optional one is absent; an explicit `""` is a present empty string for `string?` and a parse error for a record or array type (the strict JSON rule).
+- **Runtime.** Absence passes through a def-call argument with the same representation as an optional value, never as `""`.
+- **Formatter.** Emits `name: T?` and round-trips.
+- **Migration.** `examples/say_hello.jh` made `name_arg` optional (`main(name_arg: string?)`, `valid_name(name_arg ?? "")`). The `.jaiph/*.jh` entry defs are migrated by the maintainer; a caller may omit any parameter marked `T?` there.

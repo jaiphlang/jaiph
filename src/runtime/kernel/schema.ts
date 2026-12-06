@@ -289,11 +289,18 @@ export function bindEntryArgs(
 ): { ok: true } | { ok: false; error: string } {
   const optional = new Set(def.paramOptional ?? []);
   for (let i = 0; i < def.params.length; i += 1) {
-    if (i >= args.length) continue;
     const name = def.params[i]!;
-    // An optional parameter (`def f(x: T?)`) given no value — an empty positional
-    // arg from a caller that omitted it — is left unbound, not checked or bound as
-    // empty text. A present value is non-empty (a typed arg is canonical JSON).
+    // A positional argument left off the entry (`jaiph run x.jh repo` with `who`
+    // undeclared past the end) is omitted. A missing optional parameter is absent
+    // (left unbound); a missing required one fails before any step runs — the same
+    // path and exit behaviour as a typed-argument error (rule 5).
+    if (i >= args.length) {
+      if (optional.has(name)) continue;
+      return { ok: false, error: `missing argument "${name}"` };
+    }
+    // An empty positional slot (a non-trailing omitted optional, which the MCP /
+    // serve argv builder leaves as "") is absent. An explicit JSON value — `""`
+    // for a `string?`, or any record / array JSON — is present and checked below.
     if (args[i] === "" && optional.has(name)) continue;
     const declared = def.paramTypes?.[name];
     if (declared === undefined) {

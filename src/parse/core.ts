@@ -264,6 +264,21 @@ function splitTopLevelCommas(content: string): { text: string; offset: number }[
   return parts;
 }
 
+/** True when `s` has an `=` outside any double-quoted string (a parameter default). */
+function hasUnquotedEquals(s: string): boolean {
+  let inStr = false;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i]!;
+    if (inStr) {
+      if (ch === '"' && s[i - 1] !== "\\") inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === "=") return true;
+  }
+  return false;
+}
+
 /** Index of the first top-level `:` in `s` (not inside `{}` / `[]` / `"…"`), or -1. */
 function topLevelColon(s: string): number {
   let depth = 0;
@@ -299,19 +314,34 @@ export function parseParamList(
   if (!content.trim()) return [];
   const names: string[] = [];
   const seen = new Set<string>();
+  // An optional parameter (its type ends in `?`) must come after every required
+  // one; once one is seen, a later required parameter is a `E_PARSE` (rule 2).
+  let sawOptional = false;
   for (const { text: raw, offset } of splitTopLevelCommas(content)) {
     // 1-based column of the parameter's first non-space character on the line.
     const col = baseCol + offset + (raw.length - raw.trimStart().length);
+    // A declaration-site default (`x = "v"` or `x: T? = "v"`) is rejected before the
+    // colon split: optionality + `??` replace a default value (optional parameters, rule 6).
+    if (hasUnquotedEquals(raw)) {
+      fail(
+        filePath,
+        "default values are not supported; make the parameter optional (name: T?) and write ?? at the use site",
+        lineNo,
+        col,
+      );
+    }
     const colonAt = topLevelColon(raw);
     const name = (colonAt === -1 ? raw : raw.slice(0, colonAt)).trim();
     const typeText = colonAt === -1 ? undefined : raw.slice(colonAt + 1).trim();
     if (!name && typeText === undefined) {
       fail(filePath, "empty parameter name in parameter list", lineNo);
     }
-    if (typeText !== undefined && onType === undefined) {
-      fail(filePath, "parameters are bare names; default values and types are not supported", lineNo, col);
+    // Optionality is written on the type (`name: string?`), never on the name
+    // (`name?` or `name?: T`): there is no untyped optional form (rule 1).
+    if (name.endsWith("?")) {
+      fail(filePath, "optional is written on the type: name: string?", lineNo, col);
     }
-    if (/[=:]/.test(name)) {
+    if (typeText !== undefined && onType === undefined) {
       fail(filePath, "parameters are bare names; default values and types are not supported", lineNo, col);
     }
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
@@ -325,6 +355,14 @@ export function parseParamList(
     }
     seen.add(name);
     names.push(name);
+    // A parameter is optional when its type carries a trailing `?`; an untyped
+    // parameter is a required string.
+    const isOptional = typeText !== undefined && /\?\s*$/.test(typeText);
+    if (isOptional) {
+      sawOptional = true;
+    } else if (sawOptional) {
+      fail(filePath, "optional parameters must come after required ones", lineNo, col);
+    }
     if (typeText !== undefined) {
       if (typeText === "") {
         fail(filePath, `parameter "${name}" has an empty type after ':'`, lineNo, col);

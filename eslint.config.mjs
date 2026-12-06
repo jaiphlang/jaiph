@@ -99,7 +99,10 @@ export default [
     files: ["src/runtime/kernel/node-workflow-runtime.ts"],
     rules: {
       "import/max-dependencies": ["error", { max: 27, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 2127, skipBlankLines: true, skipComments: true }],
+      // 2127 -> 2156: optional parameters (`name: T?`) thread absence through def
+      // calls — the resolveArgs absence check and the executeDef / executeLocalDef
+      // param binders that bind an absent arg as absent instead of "".
+      "max-lines": ["error", { max: 2156, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -132,7 +135,9 @@ export default [
     files: ["src/transpile/validate-def-scope.ts"],
     rules: {
       "import/max-dependencies": ["error", { max: 6, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 454, skipBlankLines: true, skipComments: true }],
+      // 454 -> 459: optional parameters (`name: T?`) seed the def's optional-value
+      // map so a bare body use needs `??` (rule 3).
+      "max-lines": ["error", { max: 459, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -145,7 +150,10 @@ export default [
     files: ["src/transpile/validate-step-helpers.ts"],
     rules: {
       "import/max-dependencies": ["error", { max: 7, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 408, skipBlankLines: true, skipComments: true }],
+      // 408 -> 433: optional parameters (`name: T?`) add the callee optional-slot
+      // lookup, the required/optional-aware arity range, and the optional-slot-aware
+      // bare-argument check (rule 4).
+      "max-lines": ["error", { max: 433, skipBlankLines: true, skipComments: true }],
     },
   },
 ];

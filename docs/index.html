@@ -303,9 +303,10 @@ def valid_name(name_arg) {
   }
 }
 
-# jaiph run starts at export def main
-export def main(name_arg) {
-  const name = valid_name(name_arg)
+# jaiph run starts at export def main. name_arg is optional so the test can call
+# main() with no argument; an absent name falls back to "" and fails validation.
+export def main(name_arg: string?) {
+  const name = valid_name(name_arg ?? "")
 
   # a prompt calls an agent (Cursor by default)
   const response = prompt """
@@ -354,7 +355,7 @@ flowchart TD
   subgraph g1 ["<b>def</b> main"]
     n1(["start"]):::term
     n2[/"in: name_arg"/]:::input
-    n3[["name = <b>def</b> valid_name(name_arg)"]]:::def
+    n3[["name = <b>def</b> valid_name(name_arg ?? #quot;#quot;)"]]:::def
     n9["response = <b>prompt</b> #quot;Say hello to $#123;name#125; and provide a fun...#quot;"]:::prompt
     n10(["end"]):::term
   end
@@ -438,8 +439,8 @@ test "with name, returns greeting and logs response" {
   const expected_response = "Hello Alice! Fun fact: Alice in Wonderland was written by Lewis Carroll."
   mock prompt expected_response
 
-  # When
-  const response = hello.main("Alice")
+  # When — main's name_arg is now string?, so the entry argument is strict JSON
+  const response = hello.main("\"Alice\"")
 
   # Then
   expect_equal response expected_response

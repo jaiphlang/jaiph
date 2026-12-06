@@ -17,6 +17,7 @@ import { validateMatchExpr } from "./validate-match";
 import { validateLiteralRefs, validateTypedCallArgs } from "./validate-literal-refs";
 export { validateTypedChannelSend } from "./validate-literal-refs";
 import {
+  calleeOptionalSlots,
   checkSubjectLeaf,
   extractConstScriptName,
   makeImportedKindLookup,
@@ -370,7 +371,8 @@ function validateCallable(expr: Expr, ctx: ValidatorCtx): void {
       expect: ctx.scope.runRefExpect,
     });
     validateArity(ctx.diag, ctx.ast.filePath, loc, expr.callee.value, expr.args, ctx.ast, ctx.refCtx);
-    validateArgVarRefs(ctx.diag, ctx.ast.filePath, loc, expr.args, ctx.knownVars, ctx.recoverBindings, ctx);
+    const optionalSlots = calleeOptionalSlots(expr.callee.value, ctx.ast, ctx.refCtx);
+    validateArgVarRefs(ctx.diag, ctx.ast.filePath, loc, expr.args, ctx.knownVars, ctx.recoverBindings, ctx, optionalSlots);
     validateNestedCallArgs(expr.args, loc, ctx);
     // Typed parameters: each argument bound to a `name: T` parameter must be
     // assignable to `T` (direct / alias / async / match-arm calls all land here).

@@ -2272,7 +2272,35 @@
     "line": 1,
     "col": 17,
     "code": "E_PARSE",
-    "message": "parameters are bare names; default values and types are not supported"
+    "message": "default values are not supported; make the parameter optional (name: T?) and write ?? at the use site"
+  },
+  "optional parameter with a default value is rejected at the use site": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 17,
+    "code": "E_PARSE",
+    "message": "default values are not supported; make the parameter optional (name: T?) and write ?? at the use site"
+  },
+  "optional parameter written on the name (bare name?) is rejected": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 17,
+    "code": "E_PARSE",
+    "message": "optional is written on the type: name: string?"
+  },
+  "optional parameter written as name?: T is rejected": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 17,
+    "code": "E_PARSE",
+    "message": "optional is written on the type: name: string?"
+  },
+  "optional parameter before a required one is rejected": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 29,
+    "code": "E_PARSE",
+    "message": "optional parameters must come after required ones"
   },
   "prompt parameter with a type annotation": {
     "file": "input.jh",

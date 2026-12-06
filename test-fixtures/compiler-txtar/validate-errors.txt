@@ -393,6 +393,36 @@ export def main() {
   check()
 }
 
+=== optional parameters: fewer than the required count is an arity error
+# @expect error E_VALIDATE "expects 1 to 2 argument(s) (a, b), but got 0" @5:3
+--- input.jh
+def helper(a, b: string?) {
+  log "ok"
+}
+export def main() {
+  helper()
+}
+
+=== optional parameters: more than the declared count is an arity error
+# @expect error E_VALIDATE "expects 1 to 2 argument(s) (a, b), but got 3" @5:3
+--- input.jh
+def helper(a, b: string?) {
+  log "ok"
+}
+export def main() {
+  helper("x", "y", "z")
+}
+
+=== optional argument to a required parameter needs ??
+# @expect error E_VALIDATE ""who" is optional; write who ?? <default>" @5:3
+--- input.jh
+def needs(x) {
+  log "${x}"
+}
+export def main(who: string?) {
+  needs(who)
+}
+
 === route target with wrong parameter count
 # @expect error E_VALIDATE "inbox route target" @1:21
 --- input.jh

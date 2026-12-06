@@ -23,6 +23,7 @@ const BARE_INTERP_RE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 function litCtxOf(ctx: ValidatorCtx): LiteralTypeCtx {
   return {
     recordTypes: ctx.recordTypes,
+    optionalTypes: ctx.optionalTypes,
     resolveCallType: ctx.resolveCallType ?? (() => undefined),
     resolvePromptType: ctx.resolvePromptType ?? (() => undefined),
   };

@@ -8,9 +8,10 @@ def valid_name(name_arg) {
   }
 }
 
-# jaiph run starts at export def main
-export def main(name_arg) {
-  const name = valid_name(name_arg)
+# jaiph run starts at export def main. name_arg is optional so the test can call
+# main() with no argument; an absent name falls back to "" and fails validation.
+export def main(name_arg: string?) {
+  const name = valid_name(name_arg ?? "")
 
   # a prompt calls an agent (Cursor by default)
   const response = prompt """

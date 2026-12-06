@@ -98,6 +98,7 @@ export function validateTypedCallArgs(
   const list = args ?? [];
   const litCtx: LiteralTypeCtx = {
     recordTypes: ctx.recordTypes,
+    optionalTypes: ctx.optionalTypes,
     resolveCallType: ctx.resolveCallType,
     resolvePromptType: ctx.resolvePromptType,
   };
@@ -190,6 +191,7 @@ export function validateTypedChannelSend(
   const bare = dot >= 0 ? channel.slice(dot + 1) : channel;
   const litCtx: LiteralTypeCtx = {
     recordTypes: ctx.recordTypes,
+    optionalTypes: ctx.optionalTypes,
     resolveCallType: ctx.resolveCallType,
     resolvePromptType: ctx.resolvePromptType,
   };

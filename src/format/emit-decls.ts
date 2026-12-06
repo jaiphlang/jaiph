@@ -26,14 +26,17 @@ const RECORD_WIDTH = 80;
 
 /**
  * Parameter list of a `def`, with a `: Type` suffix on each annotated parameter
- * (`def apply(r: Review, note)`, typed-records 7/11). An unannotated parameter is
- * emitted bare, exactly as before.
+ * (`def apply(r: Review, note)`, typed-records 7/11) and a trailing `?` on each
+ * optional parameter (`def greet(name: string?)`, optional parameters). An
+ * unannotated parameter is emitted bare, exactly as before.
  */
 export function renderDefParams(def: Def): string {
+  const optional = new Set(def.paramOptional ?? []);
   return def.params
     .map((p) => {
       const t = def.paramTypes?.[p];
-      return t !== undefined ? `${p}: ${renderTypeInline(t)}` : p;
+      if (t === undefined) return p;
+      return `${p}: ${renderTypeInline(t)}${optional.has(p) ? "?" : ""}`;
     })
     .join(", ");
 }

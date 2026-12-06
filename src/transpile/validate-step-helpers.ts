@@ -1,7 +1,7 @@
 import type { Diagnostics } from "../diagnostics";
 import { findJaiphInterpolation, isJaiphInterpolationRef, jaiphInterpolationInScriptMessage, parseNestedCallArg, scanInlineCaptures } from "../parser";
 import { schemaFieldNames } from "../prompt-schema";
-import { validateDottedRef, validateFieldAccess } from "./validate-field-path";
+import { optionalUseMessage, validateDottedRef, validateFieldAccess, type FieldContext } from "./validate-field-path";
 import { validateCoalesce, validateStringOptionals } from "./validate-coalesce";
 // Re-exported so the step / expr validators reach the optional-value helpers
 // through this single already-imported module (keeps their fan-out at the cap).
@@ -180,18 +180,23 @@ export function validateArgVarRefs(
   knownVars: Set<string>,
   recoverBindings: Set<string> | undefined,
   ctx: ValidatorCtx,
+  optionalSlots?: Set<number>,
 ): void {
   if (!args) return;
-  for (const a of args) {
+  args.forEach((a, index) => {
+    // An optional parameter (`name: T?`) is an optional slot: it accepts a `T?`
+    // source as it is. Every other position is a `use` that needs `??` on an
+    // optional source (rule 4).
+    const context: FieldContext = optionalSlots?.has(index) ? "slot" : "use";
     if (a.kind === "record_lit") {
       validateDataLiteralArgRefs(a.value, loc, knownVars, recoverBindings, ctx);
-      continue;
+      return;
     }
     if (a.kind === "coalesce") {
-      // `f(<optional source> ?? <default>)` — every parameter is a required slot
-      // (optional values), so the argument must be coalesced; validate it.
+      // `f(<optional source> ?? <default>)` — a coalesce is a definite value in any
+      // slot (optional values), so validate it.
       validateCoalesce(a.coalesce, ctx);
-      continue;
+      return;
     }
     if (a.kind === "literal") {
       // Unquoted `${…}` is only valid inside strings. Call args must use bare
@@ -205,20 +210,28 @@ export function validateArgVarRefs(
           "E_VALIDATE",
           `call arguments cannot use unquoted interpolation ${a.raw}; use bare ${bare.includes(".") ? "field access" : "identifier"}: ...(${bare})`,
         );
-        continue;
+        return;
       }
       // Quoted strings may embed `${var.field}` — validate those fields.
       validateDotFieldRefs(a.raw, loc, ctx);
-      continue;
+      return;
     }
     if (a.name.includes(".")) {
-      // Bare IDENT.… — deep record field access passed as an argument (value
-      // context: passing an optional record/array field is rejected).
-      validateDottedRef(a.name, loc, ctx, "use");
-      continue;
+      // Bare IDENT.… — deep record field access passed as an argument. An optional
+      // leaf is accepted in an optional slot and needs `??` in a `use` slot.
+      validateDottedRef(a.name, loc, ctx, context);
+      return;
     }
-    if (recoverBindings?.has(a.name)) continue;
-    if (knownVars.has(a.name)) continue;
+    if (recoverBindings?.has(a.name)) return;
+    // A bare name that is an optional source (`name: T?` parameter or an optional
+    // capture) is accepted in an optional slot; in a `use` slot it needs `??` (rule 4).
+    if (ctx.optionalTypes?.has(a.name)) {
+      if (context === "use") {
+        ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", optionalUseMessage(a.name));
+      }
+      return;
+    }
+    if (knownVars.has(a.name)) return;
     diag.error(
       filePath,
       loc.line,
@@ -226,7 +239,7 @@ export function validateArgVarRefs(
       "E_VALIDATE",
       `unknown identifier "${a.name}" used as bare argument; declare it with "const", use a capture, or add a def parameter`,
     );
-  }
+  });
 }
 
 /**
@@ -289,6 +302,7 @@ export function validateNestedCallArgs(
     if (arg.kind !== "literal") continue;
     const nested = parseNestedCallArg(arg.raw);
     if (!nested) continue;
+    const nestedSlots = nested.kind === "call" ? calleeOptionalSlots(nested.ref, ctx.ast, ctx.refCtx) : undefined;
     if (nested.kind === "call") {
       validateRef({ value: nested.ref, loc }, ctx.ast, ctx.refCtx, {
         mode: "expect",
@@ -308,7 +322,7 @@ export function validateNestedCallArgs(
         );
       }
     }
-    validateArgVarRefs(ctx.diag, fp, loc, nested.args, ctx.knownVars, ctx.recoverBindings, ctx);
+    validateArgVarRefs(ctx.diag, fp, loc, nested.args, ctx.knownVars, ctx.recoverBindings, ctx, nestedSlots);
     validateNestedCallArgs(nested.args, loc, ctx);
   }
 }
@@ -322,32 +336,54 @@ export function validateArity(
   ast: jaiphModule,
   refCtx: RefResolutionContext,
 ): void {
-  const params = lookupCalleeParams(ref, ast, refCtx);
-  if (params === undefined) return;
+  const callee = lookupCalleeParams(ref, ast, refCtx);
+  if (callee === undefined) return;
+  const { params, optional } = callee;
+  const required = params.filter((p) => !optional.has(p)).length;
   const argCount = args?.length ?? 0;
-  if (argCount !== params.length) {
+  // Trailing optional parameters (rule 2) may be left out, so the accepted range is
+  // [required, params.length]. With no optional parameters the bounds collapse and
+  // the message reads exactly as before (one expected count).
+  if (argCount < required || argCount > params.length) {
+    const expected = required === params.length ? `${params.length}` : `${required} to ${params.length}`;
     diag.error(
       filePath,
       loc.line,
       loc.col,
       "E_VALIDATE",
-      `def "${ref}" expects ${params.length} argument(s) (${params.join(", ") || "none"}), but got ${argCount}`,
+      `def "${ref}" expects ${expected} argument(s) (${params.join(", ") || "none"}), but got ${argCount}`,
     );
   }
+}
+
+/** The indices of `ref`'s optional parameters (optional slots), empty if unknown. */
+export function calleeOptionalSlots(
+  ref: string,
+  ast: jaiphModule,
+  refCtx: RefResolutionContext,
+): Set<number> {
+  const callee = lookupCalleeParams(ref, ast, refCtx);
+  if (callee === undefined) return new Set();
+  const slots = new Set<number>();
+  callee.params.forEach((p, i) => {
+    if (callee.optional.has(p)) slots.add(i);
+  });
+  return slots;
 }
 
 function lookupCalleeParams(
   ref: string,
   ast: jaiphModule,
   refCtx: RefResolutionContext,
-): string[] | undefined {
+): { params: string[]; optional: Set<string> } | undefined {
+  const pick = (wf: { params: string[]; paramOptional?: string[] } | undefined) =>
+    wf ? { params: wf.params, optional: new Set(wf.paramOptional ?? []) } : undefined;
   const parts = ref.split(".");
   if (parts.length === 1) {
     const name = parts[0];
     const nested = refCtx.localDefsByName?.get(name);
-    if (nested) return nested.params;
-    const wf = ast.defs.find((w) => w.name === name);
-    return wf?.params;
+    if (nested) return pick(nested);
+    return pick(ast.defs.find((w) => w.name === name));
   }
   if (parts.length === 2) {
     const [alias, name] = parts;
@@ -355,8 +391,7 @@ function lookupCalleeParams(
     if (!importedFile) return undefined;
     const importedAst = refCtx.importedAstCache.get(importedFile);
     if (!importedAst) return undefined;
-    const wf = importedAst.defs.find((w) => w.name === name);
-    return wf?.params;
+    return pick(importedAst.defs.find((w) => w.name === name));
   }
   return undefined;
 }
