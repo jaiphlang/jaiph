@@ -103,17 +103,11 @@ def only_expected_docs_changed_after_prompt(allowed) {
   assert_only_allowed_changed(allowed)
 }
 
-script list_docs_md_paths = '''
-  local out="" f
-  for f in docs/*.md; do
-    if [ -z "$out" ]; then
-      out="$f"
-    else
-      out="$out"$'\n'"$f"
-    fi
-  done
-  printf '%s\n' "$out"
+script list_docs_md_paths = python3'''
+  import glob, json
+  print(json.dumps({"paths": sorted(glob.glob("docs/*.md"))}))
 '''
+returns "{ paths: [string] }"
 
 # Docs surfaces the agent may edit: markdown/HTML, CHANGELOG, CLI usage/help
 # strings in usage.ts and per-command USAGE constants (e.g. run.ts).
@@ -254,14 +248,12 @@ export def main() {
   worktree_is_clean()
   const allowed_list = build_allowed_paths_block()
   docs_files_present(allowed_list)
-  const docs_md_list = list_docs_md_paths()
-  for path in docs_md_list {
-    if path != "" {
-      claude.ensure_usage()
-      docs_page(path)
-    }
+  const docs_md = list_docs_md_paths()
+  for path in docs_md.paths {
+    claude.ensure_usage()
+    docs_page(path)
   }
   claude.ensure_usage()
-  docs_overview(docs_md_list)
+  docs_overview(docs_md.paths)
   only_expected_docs_changed_after_prompt(allowed_list)
 }
