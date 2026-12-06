@@ -19,23 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Typed records follow-up: fix three misleading diagnostics #dev-ready
-
-Three typed-records error messages point the user the wrong way. Each fix is message-only; behaviour does not change.
-
-### Required behavior
-
-1. **`async` in a record literal field.** `const r = { a: async s() }` currently fails with `E_PARSE expected ':' after field "s" in record literal`. It must be `E_PARSE` `async is not allowed in a record literal field; bind it first: const h = async s()` at the `async` column.
-2. **Bad typed entry argument.** `jaiph run file.jh 'nope'` for `export def main(r: R)` prints `argument "r": not valid JSON: …` and then `Run failed (exit 1) with no error output; inspect run_summary.jsonl …`. The second line contradicts the first. When the run failed on a typed entry argument, print only the argument message (and the exit code), not the "no error output" hint. Check the same path for `serve` and `jaiph mcp` responses.
-3. **Unknown field wording.** `${r.nope}` says `field "nope" is not defined in the returns schema for "r"` even when `r` is a typed script capture, a record literal, a typed parameter, or a typed def result. Say `field "nope" is not defined on R for "r"` (type name, or `the record type` for an anonymous type), keeping the list of available fields.
-
-### Acceptance
-
-- Tests asserting each new message (parser test for 1, CLI test for 2 covering `jaiph run`, validator tests for 3 covering a script capture, a literal, a parameter, and a prompt capture).
-- Update affected fixtures and snapshots in `test-fixtures/compiler-txtar/` (`UPDATE_SNAPSHOTS=1`).
-- CHANGELOG entry under Unreleased.
-- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
-
 ## Breaking: strict `${…}` interpolation, and `\$` as the escape for a literal `$` #dev-ready
 
 In an orchestration string, any `${…}` that is not a valid reference is printed as written: `log "a${ r.n }b"` prints `a${ r.n }b`, and the same goes for `${r.n-x}`, `${}`, `${r.}`, and `${r.list [0]}`. That is silent wrong output. There is also no way to write a literal `$` before `{`, `(`, a digit, or a name: `"cost $5"` is `E_PARSE log cannot use bare interpolation`. And `\${r.n}` prints `\x`, because `\"` is the only escape today. New rule: **every `${` must start a valid interpolation, otherwise it is a compile error. `\$` writes a literal `$`.**

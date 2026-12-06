@@ -113,7 +113,14 @@ export function expandType(
     return { ok: false, error: { kind: "cycle", path: [...stack.slice(hit).map((f) => f.name), type.name] } };
   }
   const body = world.types.get(targetMod)!.get(type.name)!;
-  return expandType(body, targetMod, world, [...stack, { key, name: type.name }]);
+  const expanded = expandType(body, targetMod, world, [...stack, { key, name: type.name }]);
+  // Carry the alias's declared name onto a record body so field-access
+  // diagnostics can name the type (`not defined on Config`) rather than fall
+  // back to "the record type". Anonymous (inline) records keep `name` unset.
+  if (expanded.ok && expanded.type.kind === "record") {
+    return { ok: true, type: { ...expanded.type, name: type.name } };
+  }
+  return expanded;
 }
 
 /** Validate one `type Name = <body>` declaration: expand its body, seeded with itself. */

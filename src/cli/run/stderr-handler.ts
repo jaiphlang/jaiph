@@ -96,16 +96,28 @@ export function createStderrParser(emitter: RunEmitter): (line: string) => void 
 export type RunState = {
   journalRunId: string;
   capturedStderr: string;
+  /** Whether any STEP_START has arrived (distinguishes pre-step host failures). */
+  anyStepStarted: boolean;
+  /** Last LOGERR emitted before any step ran — a typed-entry-arg / host failure. */
+  preStepLogErr?: string;
 };
 
 export function createRunState(): RunState {
-  return { journalRunId: "", capturedStderr: "" };
+  return { journalRunId: "", capturedStderr: "", anyStepStarted: false };
 }
 
 // ── Subscriber: state tracking ──
 
 export function registerStateSubscriber(emitter: RunEmitter, state: RunState): void {
+  emitter.on("log", (logEvent) => {
+    // A LOGERR before any step runs is a host-level failure (e.g. a typed entry
+    // argument that failed to parse): it reported the real reason but leaves
+    // stderr empty, so record it for the failure summary. Step-level LOGERRs
+    // (idle kill, max steps) arrive after a STEP_START and are left to the tree.
+    if (logEvent.type === "LOGERR" && !state.anyStepStarted) state.preStepLogErr = logEvent.message;
+  });
   emitter.on("step_start", (data) => {
+    state.anyStepStarted = true;
     if (data.event.run_id && !state.journalRunId) state.journalRunId = data.event.run_id;
   });
   emitter.on("step_end", (data) => {

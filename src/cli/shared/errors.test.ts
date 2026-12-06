@@ -100,6 +100,21 @@ test("summarizeError: non-empty stderr ignores code/runDir opts", () => {
   assert.equal(msg, "real error line");
 });
 
+test("summarizeError: empty stderr with a pre-step error shows it with the exit code, not the no-output hint", () => {
+  const msg = summarizeError("", undefined, {
+    code: 1,
+    runDir: "/runs/x",
+    preStepError: 'argument "r": not valid JSON: Unexpected token',
+  });
+  assert.equal(msg, 'argument "r": not valid JSON: Unexpected token (exit 1)');
+  assert.doesNotMatch(msg, /no error output/);
+});
+
+test("summarizeError: real stderr still wins over a pre-step error", () => {
+  const msg = summarizeError("a real line", undefined, { code: 1, preStepError: "ignored" });
+  assert.equal(msg, "a real line");
+});
+
 // === hasFatalRuntimeStderr ===
 
 test("hasFatalRuntimeStderr: returns false when debug is enabled", () => {
@@ -333,6 +348,17 @@ test("resolveFailureDetails: returns summary and no failedStepOutput without sum
   assert.equal(result.summary, "error msg");
   assert.equal(result.failedStepOutput, null);
   assert.equal(result.shouldPrintSummaryLine, true);
+});
+
+test("resolveFailureDetails: a pre-step error becomes the summary (no failed step to recap)", () => {
+  const result = resolveFailureDetails("", undefined, {
+    code: 1,
+    runDir: "/runs/x",
+    preStepError: 'argument "r": not valid JSON',
+  });
+  assert.equal(result.summary, 'argument "r": not valid JSON (exit 1)');
+  assert.equal(result.shouldPrintSummaryLine, true);
+  assert.doesNotMatch(result.summary, /no error output/);
 });
 
 test("resolveFailureDetails: sets shouldPrintSummaryLine false when failedStepOutput exists", () => {

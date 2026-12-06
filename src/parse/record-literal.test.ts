@@ -119,9 +119,12 @@ test("producing field forms: call, inline script, prompt, match (in a const lite
   assert.equal(byName.m, "match");
 });
 
-test("async in a field is E_PARSE", () => {
+test("async in a field is E_PARSE with the bind-first hint at the async column", () => {
   const err = parseErr(["const r = { a: async save(file) }"]);
   assert.equal(err?.code, "E_PARSE");
+  assert.match(err!.message, /async is not allowed in a record literal field; bind it first: const h = async s\(\)/);
+  // `async` begins at column 18 of `  const r = { a: async save(file) }`.
+  assert.equal(err?.col, 18);
 });
 
 // --- Multi-line and separators --------------------------------------------

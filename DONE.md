@@ -1653,3 +1653,22 @@ logs `caught: {"list":[{"path":3}]}`.
 - An e2e case extending the typed script results test (`e2e/tests/*script_returns*.sh`).
 - `docs/language.md` (typed script results and the `catch` / `recover` section) states that the binding includes the validation message. CHANGELOG entry under Unreleased.
 - `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
+
+## Typed records follow-up: fix three misleading diagnostics
+
+Completed: 2026-12-06
+
+Three typed-records error messages point the user the wrong way. Each fix is message-only; behaviour does not change.
+
+### Required behavior
+
+1. **`async` in a record literal field.** `const r = { a: async s() }` currently fails with `E_PARSE expected ':' after field "s" in record literal`. It must be `E_PARSE` `async is not allowed in a record literal field; bind it first: const h = async s()` at the `async` column.
+2. **Bad typed entry argument.** `jaiph run file.jh 'nope'` for `export def main(r: R)` prints `argument "r": not valid JSON: …` and then `Run failed (exit 1) with no error output; inspect run_summary.jsonl …`. The second line contradicts the first. When the run failed on a typed entry argument, print only the argument message (and the exit code), not the "no error output" hint. Check the same path for `serve` and `jaiph mcp` responses.
+3. **Unknown field wording.** `${r.nope}` says `field "nope" is not defined in the returns schema for "r"` even when `r` is a typed script capture, a record literal, a typed parameter, or a typed def result. Say `field "nope" is not defined on R for "r"` (type name, or `the record type` for an anonymous type), keeping the list of available fields.
+
+### Acceptance
+
+- Tests asserting each new message (parser test for 1, CLI test for 2 covering `jaiph run`, validator tests for 3 covering a script capture, a literal, a parameter, and a prompt capture).
+- Update affected fixtures and snapshots in `test-fixtures/compiler-txtar/` (`UPDATE_SNAPSHOTS=1`).
+- CHANGELOG entry under Unreleased.
+- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.

@@ -507,7 +507,7 @@ test("invalid: ${result.bogus} where bogus is not in schema fails at compile tim
     ]);
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /field "bogus" is not defined in the returns schema/,
+      /field "bogus" is not defined on the record type/,
     );
   });
 });

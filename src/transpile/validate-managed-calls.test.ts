@@ -114,7 +114,7 @@ test("bare dotted call arg: unknown field fails E_VALIDATE", () => {
     );
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /field "bogus" is not defined in the returns schema/,
+      /field "bogus" is not defined on the record type/,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

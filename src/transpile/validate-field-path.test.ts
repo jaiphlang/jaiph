@@ -60,12 +60,50 @@ function expectOk(body: string[]): void {
 
 // -- item 2: deep field access ----------------------------------------------
 
-test("unknown segment at depth 1 names the record's fields", () => {
-  expectError(['log "${r.bogus}"'], /field "bogus" is not defined in the returns schema for "r"; available fields: status, meta, list, opt/);
+test("unknown segment at depth 1 names the record type and its fields", () => {
+  expectError(['log "${r.bogus}"'], /field "bogus" is not defined on Review for "r"; available fields: status, meta, list, opt/);
 });
 
-test("unknown segment at depth 3 names that level's fields", () => {
-  expectError(['log "${r.meta.owner.bogus}"'], /field "bogus" is not defined in the returns schema for "r.meta.owner"; available fields: name, note/);
+test("unknown segment at depth 3 names that level's type and fields", () => {
+  expectError(['log "${r.meta.owner.bogus}"'], /field "bogus" is not defined on Owner for "r.meta.owner"; available fields: name, note/);
+});
+
+test("unknown field on a typed parameter names the parameter's type", () => {
+  withTempDir((root) => {
+    writeFileSync(
+      join(root, "m.jh"),
+      [
+        "type R = { a: string, b: string }",
+        "export def main(r: R) {",
+        '  log "${r.nope}"',
+        "}",
+        "",
+      ].join("\n"),
+    );
+    assert.throws(
+      () => buildScripts(join(root, "m.jh"), join(root, "out")),
+      /field "nope" is not defined on R for "r"; available fields: a, b/,
+    );
+  });
+});
+
+test("unknown field on an anonymous record literal says 'the record type'", () => {
+  withTempDir((root) => {
+    writeFileSync(
+      join(root, "m.jh"),
+      [
+        "export def main() {",
+        '  const r = { a: "x", b: "y" }',
+        '  log "${r.nope}"',
+        "}",
+        "",
+      ].join("\n"),
+    );
+    assert.throws(
+      () => buildScripts(join(root, "m.jh"), join(root, "out")),
+      /field "nope" is not defined on the record type for "r"; available fields: a, b/,
+    );
+  });
 });
 
 test("access through an array is E_VALIDATE", () => {
