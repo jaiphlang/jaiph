@@ -90,10 +90,11 @@ def ensure_gh_ci_passes(branch, workflow_name) {
   common.rm_file_simple(ci_log_file)
 }
 
-export def main(branch, workflow_name) {
-  const wf = match workflow_name {
+export def main(branch: string?, workflow_name: string?) {
+  const branch_name = branch ?? ""
+  const wf = match workflow_name ?? "" {
     "" => "CI"
     _ => workflow_name
   }
-  ensure_gh_ci_passes(branch, wf)
+  ensure_gh_ci_passes(branch_name, wf)
 }

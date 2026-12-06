@@ -11,8 +11,8 @@
 # MCP over stdio:
 #   jaiph mcp --env ANTHROPIC_API_KEY --env GITHUB_TOKEN .jaiph/main.jh
 #
-# Optional args use "" for the export def main (MCP/HTTP require every
-# declared parameter as a string). gh_ci_passes needs GITHUB_TOKEN or GH_TOKEN.
+# Optional args are `string?` and may be left off (an omitted arg behaves like
+# ""). gh_ci_passes needs GITHUB_TOKEN or GH_TOKEN.
 #
 import "./architect_review.jh" as arch_mod
 import "./docs_parity.jh" as docs_mod
@@ -44,6 +44,7 @@ export def docs_parity() {
 # Implement a task end-to-end: code, CI, docs, commit patch. Pass the full task
 # markdown (must start with a ## header). Does not read or write QUEUE.md —
 # queue-driven overnight runs use `.jaiph/engineer.jh` directly instead.
+# task: full task markdown, starting with a ## header line.
 export def engineer(task) {
   return eng_mod.implement_from_task(task)
 }
@@ -54,15 +55,17 @@ export def ensure_ci_passes() {
 }
 
 # Wait for GitHub Actions CI on the branch, pull failure logs, and repair until green.
-# branch="" uses the current branch; workflow_name="" defaults to "CI". Needs GITHUB_TOKEN.
-export def gh_ci_passes(branch, workflow_name) {
+# Needs GITHUB_TOKEN.
+# branch: branch to check; omitted or "" uses the current branch.
+# workflow_name: GitHub Actions workflow name; omitted or "" defaults to "CI".
+export def gh_ci_passes(branch: string?, workflow_name: string?) {
   gh_ci_mod.main(branch, workflow_name)
 }
 
 # OWASP ASI Top 10 security review; report under .jaiph/tmp/, HIGH/MEDIUM →
 # #dev-ready QUEUE.md tasks (committed when the queue changes). Overnight-safe.
 # scope: ""|"codebase"|"full" for whole tree, "diff" for uncommitted, or a git range.
-export def security_review(scope) {
+export def security_review(scope: string?) {
   sec_mod.main(scope)
 }
 
@@ -72,8 +75,9 @@ export def simplifier() {
 }
 
 # Stage a release: CHANGELOG review, version bump, installer ref, rebuild, registry.
-# version="" bumps the next patch from package.json; otherwise pass X.Y.Z. No tag/push.
-export def prepare_release(version) {
+# No tag/push.
+# version: X.Y.Z to release; omitted or "" bumps the next patch from package.json.
+export def prepare_release(version: string?) {
   return rel_mod.main(version)
 }
 

@@ -309,8 +309,8 @@ export def check_displayed_version(version) {
   assert_built_cli_version_equals(version)
 }
 
-export def main(arg) {
-  const version = resolve_version(arg)
+export def main(arg: string?) {
+  const version = resolve_version(arg ?? "")
   const old_version = read_pkg_version()
   log "Preparing release v${version} (current: v${old_version})"
 
