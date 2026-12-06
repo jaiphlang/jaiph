@@ -55,6 +55,12 @@ const definition_of_done = """
   acceptance bullet is verified by a test that fails when the contract is
   violated. "It works on my machine" or "the existing tests pass" is not
   acceptance.
+
+  You run unattended: no human reads your reply or answers questions. Never
+  stop to propose a plan, ask for confirmation, or offer options; implement
+  the whole task in this session, however large. If the task is truly
+  impossible as written, make no changes and explain why in your reply; the
+  workflow treats a run with no code changes as a failed task.
 """
 
 const code_philosophy = """
@@ -220,6 +226,12 @@ def select_role(role_name) {
   }
 }
 
+# Succeeds when the working tree has changes outside the queue views.
+# QUEUE.md / DONE.md alone (a regenerated view) do not count as an implementation.
+script implementation_changed = '''
+  test -n "$(git status --porcelain -- . ':(exclude)QUEUE.md' ':(exclude)DONE.md')"
+'''
+
 script task_text_has_header = '''
   printf '%s\n' "$1" | grep -q '^## '
 '''
@@ -370,6 +382,9 @@ def run_claimed_task(task, task_header) {
   log "Role: ${role_name}"
 
   implement(task, role_name)
+  implementation_changed() catch (err) {
+    fail "the implementation produced no code changes (the agent may have stopped to ask instead of implementing)"
+  }
 
   ci.ensure_ci_passes()
   docs.update_from_task(task)
