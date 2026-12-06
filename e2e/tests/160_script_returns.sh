@@ -71,3 +71,23 @@ fi
 e2e::assert_contains "${out}" 'script "bad" returns Config: port expected number, got string' \
   "shape mismatch names the nested JSON path"
 e2e::pass "typed script shape-mismatch failure"
+
+e2e::section "A typed-result failure is readable in the catch binding"
+
+e2e::file "catch_returns.jh" <<'EOF'
+type R = { list: [{ path: string }] }
+
+script bad = 'echo "{\"list\":[{\"path\":3}]}"' returns R
+
+export def main() {
+  bad() catch (e) { return "${e}" }
+}
+EOF
+
+e2e::run "catch_returns.jh" >/dev/null
+# Full return_value comparison: the catch binding is the failed step's merged
+# stdout then stderr, so it holds the script's raw JSON output followed by the
+# returns-check message appended as the last line of the stderr part.
+e2e::expect_run_file "catch_returns.jh" "return_value.txt" '{"list":[{"path":3}]}
+script "bad" returns R: list[0].path expected string, got number'
+e2e::pass "catch binding carries the raw output and the returns-check message"

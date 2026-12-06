@@ -1620,3 +1620,36 @@ Completed: 2026-12-06
 - Add the cases to `test-fixtures/compiler-txtar/parse-errors.txt` and refresh the snapshot (`UPDATE_SNAPSHOTS=1`).
 - `docs/grammar.md` validation catalog lists the case. CHANGELOG entry under Unreleased.
 - `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
+
+## Typed records follow-up: put the type error in the catch / recover binding
+
+Completed: 2026-12-06
+
+When a typed script's output fails its `returns T` check, the step fails and `catch` / `recover` run, but the binding only holds the script's raw stdout. The message that explains the failure (`script "bad" returns R: list[0].path expected string, got number`) reaches the console and not the binding, so a repair body cannot see why it failed. The same applies to `prompt … returns T` validation failures and typed mock failures if they share the path.
+
+### Current behavior
+
+```jh
+type R = { list: [{ path: string }] }
+script bad = 'echo "{\"list\":[{\"path\":3}]}"' returns R
+export def main() {
+  bad() catch (e) {
+    log "caught: ${e}"
+  }
+}
+```
+
+logs `caught: {"list":[{"path":3}]}`.
+
+### Required behavior
+
+1. For a typed-result failure (invalid JSON or shape mismatch) on a typed script or typed prompt, the failure binding's merged stream (stdout then stderr, per `docs/language.md` "catch and recover") also contains the error message, appended as the last line of the stderr part. The raw output stays in the binding before it, so a repair body can show both.
+2. The step's `.err` capture and the run journal record the same message.
+3. `recover` loops see the message on every failed attempt.
+
+### Acceptance
+
+- Runtime tests for a typed script and a typed prompt: `catch` binding contains the raw output and the message; `recover` repair body sees it on the first failed attempt and the retry succeeds.
+- An e2e case extending the typed script results test (`e2e/tests/*script_returns*.sh`).
+- `docs/language.md` (typed script results and the `catch` / `recover` section) states that the binding includes the validation message. CHANGELOG entry under Unreleased.
+- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
