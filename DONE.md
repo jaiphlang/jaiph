@@ -1889,3 +1889,52 @@ Rewrite every bare use of an optional value (`if r.name == ""`, `${r.opt}`, …)
   - `docs/jaiph-skill.md`: add an authoring-mistake bullet, "using an optional value without `??`". Then run `npm run build` to regenerate `src/runtime/embedded-assets.ts`.
 - CHANGELOG under Unreleased, marked **Breaking**, with a before/after snippet.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Breaking: optional parameters `name: T?` and strict entry arguments
+
+Completed: 2026-12-06
+
+Depends on the optional-values task (`T?`, `??`). Parameters become optional slots. Today an entry argument left off `jaiph run` is silently unbound (`bindEntryArgs` in `src/runtime/kernel/schema.ts` skips it).
+
+```jaiph
+def greet(name: string?) {
+  log "hello ${name ?? "world"}"
+}
+
+export def main(target, who: string?) {   # `jaiph run x.jh repo` leaves who absent
+  const r = load()
+  greet(r.user.name)                 # optional → optional parameter: passed as is
+  greet()                            # trailing optional argument omitted: absent
+  greet(who)
+}
+```
+
+### Rules
+
+1. **Declaring a parameter optional:** a def or named-prompt parameter is optional when its type ends in `?`, as in `name: string?`, `r: Review?`, or `tags: [string]?`. There is no untyped optional form. The bare `name?` is `E_PARSE optional is written on the type: name: string?`, and so is `name?: T`.
+2. **Optional parameters come after required ones:** `E_PARSE optional parameters must come after required ones`.
+3. **Inside the body,** an optional parameter is a `T?` source. Every rule from the optional-values task applies, so it needs `??` except in optional slots.
+4. **At call sites:**
+   - An optional parameter is an optional slot: it accepts a `T?` or a `T` argument.
+   - A required or untyped parameter needs `??` on an optional argument (already enforced).
+   - Trailing optional arguments may be left out, and they are then absent.
+   - Fewer arguments than the required parameters is `E_VALIDATE`; keep the existing arity message if one exists.
+   - Scripts have no typed parameters, so a script argument always needs a definite value.
+5. **Entry defs** (`jaiph run`, `jaiph mcp` `tools/call`, `jaiph serve` REST):
+   - A missing required argument fails before any step runs with `missing argument "<name>"`, on the same path and with the same exit behavior as typed-argument errors.
+   - A missing optional argument is absent. An explicit `""` is a present empty string for `string?`, and is a parse error for a record or array type (strict JSON rule).
+6. **No declaration-site defaults:** `name: string? = "x"` and `name = "x"` stay `E_PARSE`, with the message pointing at `??` at the use site.
+7. **Runtime:** absence passes through def-call arguments with the same representation as in the optional-values task, never as `""`.
+8. **Formatter:** emits `name: T?` and round-trips.
+
+### Migration in the same commit
+
+Check every `.jaiph/*.jh` entry def, `examples/*.jh` (for example, `examples/say_hello.test.jh` calls `hello.main()` with no argument on purpose: make that parameter `name_arg: string?` and keep the test's intended failure), and every e2e program for runs launched with fewer arguments than declared, and mark those parameters optional (with `??` at their uses). `jaiph compile .jaiph` and `jaiph test .jaiph` must pass. The engineer loop runs from `.jaiph/`, so an entry def that starts failing with `missing argument` would stop it.
+
+### Acceptance
+
+- Parser and validator tests with line and column for rules 1, 2, 4, and 6. Add them to `test-fixtures/compiler-txtar/` and refresh the snapshot (`UPDATE_SNAPSHOTS=1`).
+- Runtime tests: an optional parameter absent, present, and omitted at the call; absence passed through two def calls; a record-typed optional parameter.
+- Entry tests on `jaiph run`, MCP `tools/call`, and serve REST: a missing required argument fails with the message, a missing optional one is absent, and an explicit `""` behaves per rule 5.
+- Docs: `docs/language.md` typed parameters; `docs/grammar.md` EBNF and validation catalog; the `docs/cli.md` entry-argument rule; `docs/jaiph-skill.md`, where the "parameter default value" mistake bullet now reads "use `name: T?` and `??`" (run `npm run build` afterwards); and a dated note in the design doc. CHANGELOG under Unreleased, marked **Breaking**.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
