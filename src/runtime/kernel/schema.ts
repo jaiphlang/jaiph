@@ -287,9 +287,14 @@ export function bindEntryArgs(
   args: string[],
   world: TypeWorld,
 ): { ok: true } | { ok: false; error: string } {
+  const optional = new Set(def.paramOptional ?? []);
   for (let i = 0; i < def.params.length; i += 1) {
     if (i >= args.length) continue;
     const name = def.params[i]!;
+    // An optional parameter (`def f(x: T?)`) given no value — an empty positional
+    // arg from a caller that omitted it — is left unbound, not checked or bound as
+    // empty text. A present value is non-empty (a typed arg is canonical JSON).
+    if (args[i] === "" && optional.has(name)) continue;
     const declared = def.paramTypes?.[name];
     if (declared === undefined) {
       scope.vars.set(name, args[i]!);

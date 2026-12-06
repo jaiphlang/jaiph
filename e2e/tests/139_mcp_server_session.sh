@@ -38,9 +38,18 @@ fi
 # echo_msg round-trips its param through `return`; boom always fails.
 # ---------------------------------------------------------------------------
 e2e::file "tools.jh" <<'EOF'
+type Point = { x: number, y: number }
+
 # Echo the message argument straight back as the return value.
 export def echo_msg(message) {
   return message
+}
+
+# Echo a typed record parameter straight back as a definite record return, so a
+# tools/call sends an object argument and gets structuredContent back.
+# p: the point to echo
+export def echo_point(p: Point): Point {
+  return "${p}"
 }
 
 # Always fails so the tool call reports an error.
@@ -64,6 +73,7 @@ printf '%s\n' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
   '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo_msg","arguments":{"message":"round-trip-value"}}}' \
   '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"boom","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echo_point","arguments":{"p":{"x":2,"y":3}}}}' \
   | jaiph mcp "${TEST_DIR}/tools.jh" >"${mcp_out}" 2>"${mcp_err}" || mcp_exit=$?
 
 e2e::assert_equals "${mcp_exit}" "0" "jaiph mcp exits 0 on stdin close"
@@ -100,12 +110,34 @@ def result(i):
 
 echo = result(3)
 boom = result(4)
+point = result(5)
+
+# tools/list (id 2): the typed record-returning tool advertises outputSchema and
+# a typed inputSchema; the untyped echo_msg does not advertise outputSchema.
+tools = {t["name"]: t for t in result(2)["tools"]}
+ep = tools["echo_point"]
+if "outputSchema" not in ep:
+    sys.exit("echo_point tools/list entry is missing outputSchema")
+if ep["inputSchema"]["properties"]["p"].get("type") != "object":
+    sys.exit(f"echo_point param p is not an object schema: {ep['inputSchema']}")
+if ep["inputSchema"].get("required") != ["p"]:
+    sys.exit(f"echo_point required is not [p]: {ep['inputSchema']}")
+if "outputSchema" in tools["echo_msg"]:
+    sys.exit("echo_msg must not advertise outputSchema")
+
+# tools/call echo_point (id 5): the object argument round-trips as a canonical
+# record in structuredContent, with the same canonical JSON in the text block.
+sc = point.get("structuredContent")
+if sc != {"x": 2, "y": 3}:
+    sys.exit(f"echo_point structuredContent is {sc!r}, want {{'x':2,'y':3}}")
 
 print(len(lines))
 print(echo["content"][0]["text"])
 print("true" if echo.get("isError") else "false")
 print("true" if boom.get("isError") else "false")
 print(boom["content"][0]["text"].splitlines()[0])
+print(point["content"][0]["text"])
+print("true" if point.get("isError") else "false")
 PY
 )" || py_exit=$?
 
@@ -122,13 +154,17 @@ fi
   read -r p_echo_iserror
   read -r p_boom_iserror
   read -r p_boom_first_line
+  read -r p_point_text
+  read -r p_point_iserror
 } <<< "${parsed_raw}"
 
-e2e::assert_equals "${p_line_count}" "4" "stdout has exactly 4 JSON-RPC responses (no leakage)"
+e2e::assert_equals "${p_line_count}" "5" "stdout has exactly 5 JSON-RPC responses (no leakage)"
 e2e::assert_equals "${p_echo_text}" "round-trip-value" "tool result text equals the workflow return value"
 e2e::assert_equals "${p_echo_iserror}" "false" "successful tool call reports isError:false"
 e2e::assert_equals "${p_boom_iserror}" "true" "failing workflow yields isError:true (not a protocol error)"
 e2e::assert_equals "${p_boom_first_line}" "run boom failed (exit 1)" "failing tool result names the failure"
+e2e::assert_equals "${p_point_text}" '{"x":2,"y":3}' "typed tool result text is the canonical record JSON"
+e2e::assert_equals "${p_point_iserror}" "false" "typed record-returning tool call reports isError:false"
 
 # ---------------------------------------------------------------------------
 # Fixture 2 + regression leg: the shared launch path must still run `default`.

@@ -2,13 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Validator } from "@seriousme/openapi-schema-validator";
 import { parsejaiph } from "../../parser";
+import { buildTypeWorld } from "../../type-world";
 import { deriveTools, type McpToolSpec } from "../shared/mcp-tools";
 import { buildOpenApi } from "./openapi";
 
 const FILE = "/ws/tools.jh";
 
 function toolsFrom(source: string): McpToolSpec[] {
-  return deriveTools(parsejaiph(source, FILE), FILE).tools;
+  const ast = parsejaiph(source, FILE);
+  const world = buildTypeWorld(new Map([[FILE, { ast, imports: new Map<string, string>() }]]));
+  return deriveTools(ast, FILE, world).tools;
 }
 
 const SERVER_INFO = { title: "jaiph — tools.jh", version: "9.9.9" };
@@ -103,4 +106,29 @@ test("buildOpenApi validates for a multi-tool exported module too", async () => 
   const doc = buildOpenApi(tools, SERVER_INFO);
   const result = await new Validator().validate(doc);
   assert.equal(result.valid, true, `validation failed: ${JSON.stringify(result.errors)}`);
+});
+
+test("the Run schema documents result_json (nullable object) and a typed def's request body is the typed schema", () => {
+  const tools = toolsFrom(
+    [
+      "type Point = { x: number }",
+      "# Plots.",
+      "# p: the point",
+      "export def plot(p: Point): Point {",
+      '  return "${p}"',
+      "}",
+    ].join("\n"),
+  );
+  const doc = buildOpenApi(tools, SERVER_INFO) as any;
+  // result_json is documented on the shared Run schema as a nullable object.
+  assert.deepEqual(doc.components.schemas.Run.properties.result_json.type, ["object", "null"]);
+  // The typed request body is the typed inputSchema (expanded, no $ref).
+  const schema = doc.paths["/plot"].post.requestBody.content["application/json"].schema;
+  assert.deepEqual(schema.properties.p, {
+    type: "object",
+    properties: { x: { type: "number" } },
+    required: ["x"],
+    additionalProperties: false,
+    description: "the point",
+  });
 });

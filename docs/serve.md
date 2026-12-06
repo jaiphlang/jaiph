@@ -26,7 +26,7 @@ The defaults are `--host 127.0.0.1` and `--port 5247`; all logs go to stderr. St
 
 ## 2. Discover and invoke a def
 
-`POST /{name}` starts a run from a JSON object of the def's string parameters; a [typed parameter](language.md#typed-parameters) takes its string as JSON text, parsed before the run (a malformed value fails the run with `argument "<name>": …`). See [the `jaiph serve` reference](cli.md#jaiph-serve) for the full endpoint list, their capabilities, and the run resource:
+`POST /{name}` starts a run from a JSON object of the def's parameters. A [typed parameter](language.md#typed-parameters) is described in the OpenAPI request body by the JSON Schema of its declared type (the same mapping [MCP uses](mcp.md#5-understand-the-input-and-result)), and an **optional parameter** (`name: T?`) is left out of the body's `required` list so it may be omitted. A typed parameter is sent as a JSON value of that shape, or as a string holding that JSON; both go through the same strict entry check, so a bad body is a `400` with `argument "<name>": …`. See [the `jaiph serve` reference](cli.md#jaiph-serve) for the full endpoint list, their capabilities, and the run resource:
 
 ```bash
 # Async: 202 + a Location header pointing at the run resource.
@@ -36,7 +36,7 @@ curl -si -X POST http://127.0.0.1:5247/greet -H 'content-type: application/json'
 curl -s -X POST 'http://127.0.0.1:5247/greet?wait=true' -H 'content-type: application/json' -d '{"name":"world"}' | jq
 ```
 
-The run object's `result_text` is the same content an MCP client sees — the def's `return` value or its credential-redacted failure narrative (see [Architecture — Secret redaction](architecture.md#secret-redaction)). A def failure is not an HTTP error: a failed run comes back `200`/`202` with `status: "failed"`.
+The run object's `result_text` is the same content an MCP client sees — the def's `return` value or its credential-redacted failure narrative (see [Architecture — Secret redaction](architecture.md#secret-redaction)). For a def with a definite record return (`def f(): T`, `T` a record), the run object also carries `result_json`: the canonical record as a JSON value (`null` for other return types or a failed run), the serve counterpart of MCP's [`structuredContent`](mcp.md#5-understand-the-input-and-result). A def failure is not an HTTP error: a failed run comes back `200`/`202` with `status: "failed"`.
 
 ## 3. Watch a run and download artifacts
 

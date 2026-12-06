@@ -1,6 +1,6 @@
 import type { StepDef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
-import { parseDefReturnType, parseTypeExpr } from "../prompt-schema";
+import { parseDefReturnType } from "../prompt-schema";
 import type { Token } from "./lexer";
 import { fail, failTypeParse, parseParamList } from "./core";
 import { declHead, isPunct, keyOf } from "./body-cursor";
@@ -21,6 +21,12 @@ export interface DefHeader {
   returnTypeOptional?: boolean;
   /** Declared parameter types (`def apply(r: Review, note)`), by name; absent when none. */
   paramTypes?: Record<string, TypeExpr>;
+  /**
+   * Names of parameters declared optional with a trailing `?` (`def f(x: T?)`,
+   * optional parameters). Such a parameter may be omitted at the entry; absent
+   * when no parameter is optional.
+   */
+  paramOptional?: string[];
 }
 
 /**
@@ -130,20 +136,24 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
   }
 
   // Parameter types (`def apply(r: Review, note)`): a `name: type_expr`
-  // annotation is parsed through the shared grammar and collected by name. An
-  // unannotated parameter stays `string` (absent from the map).
+  // annotation is parsed through the shared grammar and collected by name. A
+  // trailing `?` (`def f(x: T?)`, optional parameters) marks the parameter
+  // optional and is recorded separately; the stored type is the definite `T`. An
+  // unannotated parameter stays required `string` (absent from both maps).
   const paramTypes: Record<string, TypeExpr> = {};
+  const paramOptional: string[] = [];
   const params = parseParamList(
     filePath,
     raw.slice(open!.col, close),
     lineNo,
     open!.col + 1,
     (paramName, typeText, typeLineNo, typeCol) => {
-      const parsed = parseTypeExpr(typeText);
+      const parsed = parseDefReturnType(typeText);
       if (!parsed.ok) {
         failTypeParse(filePath, parsed.code, parsed.message, typeLineNo, typeCol);
       }
       paramTypes[paramName] = parsed.type;
+      if (parsed.optional) paramOptional.push(paramName);
     },
   );
 
@@ -154,6 +164,7 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
     ...(returnType !== undefined ? { returnType } : {}),
     ...(returnTypeOptional ? { returnTypeOptional: true } : {}),
     ...(Object.keys(paramTypes).length > 0 ? { paramTypes } : {}),
+    ...(paramOptional.length > 0 ? { paramOptional } : {}),
   };
 }
 

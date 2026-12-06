@@ -1,17 +1,13 @@
 import { basename } from "node:path";
 import type { jaiphModule, Def } from "../../types";
+import type { TypeExpr } from "../../prompt-schema";
+import { expandType, type TypeWorld } from "../../type-world";
+import { typeToJsonSchema, UNTYPED_PARAM_SCHEMA, type JsonSchema } from "../../type-json-schema";
 
-/** JSON Schema fragment for one MCP tool parameter (all Jaiph params are strings). */
-export interface McpParamSchema {
-  type: "string";
-  /** From a `# <param>: text` line in the def's leading comment, when present. */
-  description?: string;
-}
-
-/** JSON Schema fragment for one MCP tool input (all Jaiph params are strings). */
+/** JSON Schema fragment for one MCP tool input, built from the def's parameter types. */
 export interface McpInputSchema {
   type: "object";
-  properties: Record<string, McpParamSchema>;
+  properties: Record<string, JsonSchema>;
   required?: string[];
   additionalProperties: false;
 }
@@ -26,6 +22,21 @@ export interface McpToolSpec {
   /** Declared parameter names, in call order. */
   params: string[];
   inputSchema: McpInputSchema;
+  /**
+   * Expanded declared type per typed parameter (named types inlined), keyed by
+   * name; only annotated parameters appear. Drives the strict entry check of a
+   * typed `tools/call` / request body. Absent when no parameter is annotated.
+   */
+  paramTypes?: Record<string, TypeExpr>;
+  /** Names of optional parameters (`def f(x: T?)`), omittable at the entry. */
+  optionalParams?: string[];
+  /**
+   * JSON Schema of a definite record return (`def f(): T`, `T` a record). Present
+   * only then; `tools/list` advertises it as `outputSchema` and a successful call
+   * carries `structuredContent`. Absent for scalar / array / `: T?` / untyped
+   * returns (MCP requires `outputSchema` to be an object).
+   */
+  outputSchema?: JsonSchema;
 }
 
 export interface DeriveToolsResult {
@@ -108,13 +119,54 @@ function describeDef(wf: Def, inputAbs: string): DefDescription {
   };
 }
 
-function schemaForParams(params: string[], descriptions: Record<string, string>): McpInputSchema {
-  const properties: Record<string, McpParamSchema> = {};
-  for (const p of params) {
-    properties[p] = p in descriptions ? { type: "string", description: descriptions[p] } : { type: "string" };
+/**
+ * Expand each annotated parameter's declared type (named / imported types inlined)
+ * for the entry check and the JSON schema. The module is validated before tool
+ * derivation, so an unexpandable type is not expected; defensively it is dropped,
+ * leaving that parameter untyped (`string`), matching {@link schemaForParams}.
+ */
+function expandParamTypes(wf: Def, modulePath: string, world: TypeWorld): Record<string, TypeExpr> {
+  const out: Record<string, TypeExpr> = {};
+  for (const [name, t] of Object.entries(wf.paramTypes ?? {})) {
+    const ex = expandType(t, modulePath, world);
+    if (ex.ok) out[name] = ex.type;
+  }
+  return out;
+}
+
+/**
+ * The `outputSchema` for a def that returns a definite record (`def f(): T`, `T`
+ * a record). `undefined` otherwise — scalar / array / `: T?` / untyped returns
+ * stay text-only, because MCP requires `outputSchema` to be an object type.
+ */
+function recordReturnSchema(wf: Def, modulePath: string, world: TypeWorld): JsonSchema | undefined {
+  if (wf.returnType === undefined || wf.returnTypeOptional) return undefined;
+  const ex = expandType(wf.returnType, modulePath, world);
+  if (!ex.ok || ex.type.kind !== "record") return undefined;
+  return typeToJsonSchema(ex.type);
+}
+
+/**
+ * Build the `inputSchema`: each parameter's property comes from its expanded type
+ * (an untyped parameter is `{ "type": "string" }`), with any `# <param>: text`
+ * description carried through, and `required` lists only the non-optional
+ * parameters so `name: T?` parameters are left out.
+ */
+function schemaForParams(
+  wf: Def,
+  expandedTypes: Record<string, TypeExpr>,
+  descriptions: Record<string, string>,
+): McpInputSchema {
+  const properties: Record<string, JsonSchema> = {};
+  const required: string[] = [];
+  const optional = new Set(wf.paramOptional ?? []);
+  for (const p of wf.params) {
+    const base = p in expandedTypes ? typeToJsonSchema(expandedTypes[p]!) : { ...UNTYPED_PARAM_SCHEMA };
+    properties[p] = p in descriptions ? { ...base, description: descriptions[p] } : base;
+    if (!optional.has(p)) required.push(p);
   }
   const schema: McpInputSchema = { type: "object", properties, additionalProperties: false };
-  if (params.length > 0) schema.required = [...params];
+  if (required.length > 0) schema.required = required;
   return schema;
 }
 
@@ -124,7 +176,14 @@ function schemaForParams(params: string[], descriptions: Record<string, string>)
  * `# <param>: text` description line. `jaiph mcp` / `jaiph serve` print these to
  * stderr; `jaiph run` never derives tools, so it never warns.
  */
-function buildTool(wf: Def, name: string, def: string, inputAbs: string, warnings: string[]): McpToolSpec {
+function buildTool(
+  wf: Def,
+  name: string,
+  def: string,
+  inputAbs: string,
+  world: TypeWorld,
+  warnings: string[],
+): McpToolSpec {
   const { description, paramDescriptions, hasDescription } = describeDef(wf, inputAbs);
   if (!hasDescription) {
     warnings.push(`def "${wf.name}" has no description comment; add a leading # comment line`);
@@ -134,12 +193,17 @@ function buildTool(wf: Def, name: string, def: string, inputAbs: string, warning
       warnings.push(`def "${wf.name}" parameter "${p}" has no description; add a "# ${p}: …" comment line`);
     }
   }
+  const expandedTypes = expandParamTypes(wf, inputAbs, world);
+  const outputSchema = recordReturnSchema(wf, inputAbs, world);
   return {
     name,
     def,
     description,
     params: [...wf.params],
-    inputSchema: schemaForParams(wf.params, paramDescriptions),
+    inputSchema: schemaForParams(wf, expandedTypes, paramDescriptions),
+    ...(Object.keys(expandedTypes).length > 0 ? { paramTypes: expandedTypes } : {}),
+    ...(wf.paramOptional && wf.paramOptional.length > 0 ? { optionalParams: [...wf.paramOptional] } : {}),
+    ...(outputSchema !== undefined ? { outputSchema } : {}),
   };
 }
 
@@ -151,7 +215,7 @@ function buildTool(wf: Def, name: string, def: string, inputAbs: string, warning
  *    file basename (`deploy.jh` → `deploy`). `main` stays the `jaiph run`
  *    entrypoint, not a public tool next to other exports.
  */
-export function deriveTools(mod: jaiphModule, inputAbs: string): DeriveToolsResult {
+export function deriveTools(mod: jaiphModule, inputAbs: string, world: TypeWorld): DeriveToolsResult {
   const warnings: string[] = [];
   const candidates = mod.defs.filter((w) => mod.exports.includes(w.name));
   if (candidates.length === 0) {
@@ -164,7 +228,7 @@ export function deriveTools(mod: jaiphModule, inputAbs: string): DeriveToolsResu
   const named = candidates.filter((w) => w.name !== "main");
 
   for (const wf of named) {
-    tools.push(buildTool(wf, wf.name, wf.name, inputAbs, warnings));
+    tools.push(buildTool(wf, wf.name, wf.name, inputAbs, world, warnings));
     taken.add(wf.name);
   }
 
@@ -178,7 +242,7 @@ export function deriveTools(mod: jaiphModule, inputAbs: string): DeriveToolsResu
       if (taken.has(slug)) {
         warnings.push(`def "main" skipped: tool name "${slug}" already taken`);
       } else {
-        tools.push(buildTool(mainWf, slug, "main", inputAbs, warnings));
+        tools.push(buildTool(mainWf, slug, "main", inputAbs, world, warnings));
       }
     }
   }

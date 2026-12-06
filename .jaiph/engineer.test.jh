@@ -40,6 +40,11 @@ test "implement_from_queue claims the next available task and archives it after 
   mock def git.commit(task) {
     log "committed"
   }
+  # implement is mocked (mock prompt), so it never edits the tree; stand in for
+  # the real before/after guard so it reports a change and the flow continues.
+  mock script eng.tree_fingerprint() {
+    printf 'changed\n'
+  }
   mock prompt {
     _ => "{\"role\":\"surgical\"}"
   }
@@ -74,6 +79,11 @@ test "implement_from_queue leaves the task in the queue when CI fails" {
   }
   mock def git.commit(task) {
     fail "COMMITTED before CI passed"
+  }
+  # implement is mocked (mock prompt), so it never edits the tree; stand in for
+  # the real before/after guard so the run reaches CI (which fails here).
+  mock script eng.tree_fingerprint() {
+    printf 'changed\n'
   }
   mock prompt {
     _ => "{\"role\":\"surgical\"}"

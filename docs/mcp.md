@@ -49,7 +49,9 @@ A tool's description comes from the `#` comment lines directly above the def, an
 
 ## 5. Understand the input and result
 
-Each parameter is a required string, and a successful `tools/call` returns the def's `return` value as a text block from a durable run under `.jaiph/runs/`; see [the `jaiph mcp` reference](cli.md#jaiph-mcp) for the input schema, failure results, and error codes. A [typed parameter](language.md#typed-parameters) still takes its string as JSON text, parsed before the run; a malformed value fails the call with `argument "<name>": …`.
+An untyped parameter is a required string. A [typed parameter](language.md#typed-parameters) is advertised in the tool's `inputSchema` with the JSON Schema of its declared type — `string` / `number` / `boolean` map to `{ "type": … }`, an enum to a string with an `enum` list, `[T]` to an array, and a record to an object with `properties`, its non-optional fields in `required`, and `additionalProperties: false` (named types are expanded inline, no `$ref`). An **optional parameter** (`name: T?`) is left out of the top-level `required`, so it may be omitted. A `tools/call` passes a typed parameter as a JSON value of that shape (an object, array, number, or boolean), or, for compatibility, as a string holding that JSON; both go through the same strict entry check, so a type error fails the call with an `isError` result carrying `argument "<name>": …` (not a protocol error).
+
+A successful `tools/call` returns the def's `return` value as a text block from a durable run under `.jaiph/runs/`. A def with a **definite record return** (`def f(): T`, where `T` is a record) additionally advertises an `outputSchema` in `tools/list`, and its result carries `structuredContent` (the canonical record) alongside a text block with the same canonical JSON. Other return types — scalars, arrays, and `: T?` — stay text-only, because MCP requires `outputSchema` to be an object. See [the `jaiph mcp` reference](cli.md#jaiph-mcp) for failure results and error codes.
 
 ## 6. Stream progress and cancel {#7-stream-progress-and-cancel-a-long-call}
 

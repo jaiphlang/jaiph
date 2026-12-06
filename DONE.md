@@ -1891,3 +1891,40 @@ Rewrite every bare use of an optional value (`if r.name == ""`, `${r.opt}`, …)
   - `docs/jaiph-skill.md`: add an authoring-mistake bullet, "using an optional value without `??`". Then run `npm run build` to regenerate `src/runtime/embedded-assets.ts`.
 - CHANGELOG under Unreleased, marked **Breaking**, with a before/after snippet.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Typed records follow-up: MCP and serve schemas from typed parameters and returns
+
+Completed: 2026-12-06
+
+Depends on the optional-parameters task. Typed entry-def parameters are parsed at the entry, but `jaiph mcp` advertises every parameter as a string in `tools/list` `inputSchema` (and `src/cli/shared/mcp-tools.ts` lists them all as `required`). `serve`'s OpenAPI document does not describe them either. The decisions below are made; implement them.
+
+### Rules
+
+1. **JSON Schema from types,** in one shared helper next to the type world (for example `src/type-json-schema.ts`), used by MCP and serve:
+   - `string`, `number`, and `boolean` map to `{ "type": … }`.
+   - An enum maps to `{ "type": "string", "enum": [ … ] }`.
+   - `[T]` maps to `{ "type": "array", "items": … }`.
+   - A record maps to `{ "type": "object", "properties": { … }, "required": [the non-optional fields, in declared order], "additionalProperties": false }`.
+   - Named types are expanded inline, without `$ref`.
+   - An untyped parameter is `{ "type": "string" }`.
+2. **`inputSchema`:** each parameter's property comes from rule 1, and the top-level `required` lists only the required parameters, so `name: T?` parameters are left out. Existing `# <param>: text` descriptions stay.
+3. **`tools/call` arguments:** a typed parameter accepts a JSON value of the declared shape (object, array, number, or boolean). For compatibility it also accepts a string holding that JSON. Both go through the existing strict entry check (`checkEntryArg`), so canonicalisation and errors are identical. A type error is a tool error result (`isError: true`) with the `argument "<name>": …` message, not a protocol error.
+4. **Structured output:** a def declared with a definite record return type (`: T`, where `T` is a record) gets `outputSchema` (rule 1) in `tools/list`. Its successful result carries `structuredContent` (the canonical record) and a text content block with the same canonical JSON. Other return types, including `: T?`, arrays, and scalars, keep today's text-only result, because MCP requires `outputSchema` to be an object.
+5. **serve:**
+   - The OpenAPI request-body schema per def comes from rules 1–2.
+   - Request bodies are checked with the rule 3 path, and fail with HTTP 400 and the message.
+   - For a record-returning def, the run response also carries the canonical record as a JSON value. Pick a field name consistent with the existing response shape, and document it in the OpenAPI response schema.
+   - HTTP MCP behaves exactly like stdio MCP.
+
+### Acceptance
+
+- Unit tests for the rule 1 schema helper, covering nested records, arrays of records, enums, optional fields, and named and imported types.
+- MCP tests (stdio, plus HTTP via serve):
+  - `tools/list` schemas: typed, untyped, and optional parameters, and `outputSchema` present only for record returns
+  - `tools/call` with an object argument and with a JSON-string argument, both producing the same canonical result
+  - a type error giving `isError` with the message
+  - `structuredContent` on a record-returning def
+- Serve tests: the OpenAPI document matches, a bad body gives 400, and a record-returning def's response includes the JSON value.
+- e2e: extend an existing MCP or serve e2e script with one typed tool (object argument in, structured output back).
+- Docs: `docs/mcp.md` and `docs/serve.md` cover typed parameters, optional parameters, and structured output. Move the follow-up in the design doc to an Implemented note. CHANGELOG under Unreleased.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

@@ -32,6 +32,24 @@ const NOARG_TOOL: McpToolSpec = {
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 };
 
+const POINT_RECORD = {
+  type: "object",
+  properties: { x: { type: "number" } },
+  required: ["x"],
+  additionalProperties: false,
+} as const;
+
+/** A def with a typed record parameter and a definite record return. */
+const POINT_TOOL: McpToolSpec = {
+  name: "point",
+  def: "point",
+  description: "Makes a point.",
+  params: ["p"],
+  inputSchema: { type: "object", properties: { p: { ...POINT_RECORD } }, required: ["p"], additionalProperties: false },
+  paramTypes: { p: { kind: "record", fields: [{ name: "x", optional: false, type: { kind: "scalar", type: "number" } }] } },
+  outputSchema: { ...POINT_RECORD },
+};
+
 type CallTool = (
   spec: McpToolSpec,
   args: Record<string, string>,
@@ -404,6 +422,7 @@ function seededRun(runId: string, owner: string): RunRecord {
     exit_status: 0,
     signal: null,
     result_text: "built",
+    result_json: null,
     run_dir: `/runs/${runId}`,
     cancelled: false,
     order: 0,
@@ -829,6 +848,7 @@ test("initialRuns seed the registry so a restarted server serves prior terminal 
     exit_status: 0,
     signal: null,
     result_text: "built earlier",
+    result_json: null,
     run_dir: "/runs/prior-1",
     cancelled: false,
     order: 0,
@@ -1654,4 +1674,81 @@ test("POST /mcp SSE hangup cancels the run through the shared cancel path", asyn
   await runPromise.catch(() => {});
   await streaming;
   assert.equal(bodyJson(await h.handleRequest(req("GET", `/runs/${runId}`))).status, "cancelled");
+});
+
+// === typed defs: request-body type check (400) and record result_json ===
+
+test("POST a typed def: a bad body is a 400 with the argument message", async () => {
+  const h = makeHandler({ tools: [POINT_TOOL] });
+  const res = await h.handleRequest(req("POST", "/point", { body: JSON.stringify({ p: { x: "nope" } }) }));
+  assert.equal(res.status, 400);
+  const b = bodyJson(res);
+  assert.equal(b.error.code, "E_BAD_ARGS");
+  assert.match(b.error.message, /^argument "p": /);
+});
+
+test("POST a typed def: a native object body is canonicalised for the run", async () => {
+  const seen: Array<Record<string, string>> = [];
+  const h = makeHandler({
+    tools: [POINT_TOOL],
+    callTool: async (_spec, args) => {
+      seen.push(args);
+      return { text: '{"x":1}', isError: false, exitStatus: 0, runDir: "/runs/x" };
+    },
+  });
+  const res = await h.handleRequest(req("POST", "/point?wait=true", { body: JSON.stringify({ p: { x: 1 } }) }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(seen, [{ p: '{"x":1}' }]);
+});
+
+test("POST a record-returning def: the run response carries result_json as a JSON value", async () => {
+  const h = makeHandler({
+    tools: [POINT_TOOL],
+    callTool: async () => ({ text: '{"x":1}', isError: false, exitStatus: 0, runDir: "/runs/x" }),
+  });
+  const res = await h.handleRequest(req("POST", "/point?wait=true", { body: JSON.stringify({ p: { x: 1 } }) }));
+  assert.equal(res.status, 200);
+  const b = bodyJson(res);
+  assert.equal(b.result_text, '{"x":1}');
+  assert.deepEqual(b.result_json, { x: 1 });
+});
+
+test("POST an untyped def: the run response has result_json null", async () => {
+  const h = makeHandler({ callTool: async () => ({ text: "built app", isError: false, exitStatus: 0, runDir: "/runs/x" }) });
+  const res = await h.handleRequest(req("POST", "/build?wait=true", { body: JSON.stringify({ target: "app" }) }));
+  assert.equal(res.status, 200);
+  assert.equal(bodyJson(res).result_json, null);
+});
+
+test("HTTP MCP: a typed tools/call over POST /mcp returns structuredContent, like stdio", async () => {
+  const h = makeHandler({
+    tools: [POINT_TOOL],
+    callTool: async () => ({ text: '{"x":1}', isError: false, exitStatus: 0, runDir: "/runs/x" }),
+  });
+  const res = await h.handleRequest(
+    req("POST", "/mcp", {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "point", arguments: { p: { x: 1 } } } }),
+    }),
+  );
+  assert.equal(res.status, 200);
+  const msg = bodyJson(res);
+  assert.equal(msg.result.isError, false);
+  assert.deepEqual(msg.result.content, [{ type: "text", text: '{"x":1}' }]);
+  assert.deepEqual(msg.result.structuredContent, { x: 1 });
+});
+
+test("HTTP MCP: a typed tools/call type error over POST /mcp is an isError result, not a JSON-RPC error", async () => {
+  const h = makeHandler({ tools: [POINT_TOOL] });
+  const res = await h.handleRequest(
+    req("POST", "/mcp", {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "point", arguments: { p: { x: "no" } } } }),
+    }),
+  );
+  assert.equal(res.status, 200);
+  const msg = bodyJson(res);
+  assert.equal(msg.error, undefined);
+  assert.equal(msg.result.isError, true);
+  assert.match(msg.result.content[0].text, /^argument "p": /);
 });

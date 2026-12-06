@@ -20,6 +20,7 @@ export {
 export { emitScriptsForModuleFromGraph } from "./transpile/emit-from-graph";
 // Compile/validate surface used by outside callers (CLI); curated, not a barrel.
 export { collectDiagnostics, validateReferences } from "./transpile/validate";
+export { buildWorld } from "./transpile/validate-types";
 export { walkjhFiles } from "./transpile/build";
 
 /**

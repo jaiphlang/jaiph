@@ -178,6 +178,87 @@ test("tools/call: a crashing callTool becomes an internal JSON-RPC error", async
   assert.equal(logged.length, 1);
 });
 
+// === typed parameters, type errors, and structured output ===
+
+const POINT_RECORD = {
+  type: "object",
+  properties: { x: { type: "number" } },
+  required: ["x"],
+  additionalProperties: false,
+} as const;
+
+/** A tool with a typed record parameter and a definite record return. */
+const POINT_TOOL: McpToolSpec = {
+  name: "point",
+  def: "point",
+  description: "Makes a point.",
+  params: ["p"],
+  inputSchema: { type: "object", properties: { p: { ...POINT_RECORD } }, required: ["p"], additionalProperties: false },
+  paramTypes: { p: { kind: "record", fields: [{ name: "x", optional: false, type: { kind: "scalar", type: "number" } }] } },
+  outputSchema: { ...POINT_RECORD },
+};
+
+test("tools/list: advertises outputSchema for a record-returning tool", async () => {
+  const { server, written } = makeServer({ tools: [POINT_TOOL] });
+  await initialize(server);
+  await server.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
+  const res = written[1] as { result: { tools: Array<Record<string, unknown>> } };
+  assert.deepEqual(res.result.tools[0].outputSchema, POINT_TOOL.outputSchema);
+  // The untyped BUILD_TOOL has no outputSchema key.
+  const { server: s2, written: w2 } = makeServer();
+  await initialize(s2);
+  await s2.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
+  const res2 = w2[1] as { result: { tools: Array<Record<string, unknown>> } };
+  assert.ok(!("outputSchema" in res2.result.tools[0]));
+});
+
+test("tools/call: a native object argument is canonicalised to JSON text for the run", async () => {
+  const seen: Array<Record<string, string>> = [];
+  const { server } = makeServer({
+    tools: [POINT_TOOL],
+    callTool: async (_spec, args) => {
+      seen.push(args);
+      return { text: '{"x":1}', isError: false };
+    },
+  });
+  await initialize(server);
+  await server.handleLine(
+    JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "point", arguments: { p: { x: 1 } } } }),
+  );
+  assert.deepEqual(seen, [{ p: '{"x":1}' }]);
+});
+
+test("tools/call: a type error is an isError result with the argument message, not a protocol error", async () => {
+  const { server, written } = makeServer({ tools: [POINT_TOOL] });
+  await initialize(server);
+  await server.handleLine(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "point", arguments: { p: { x: "not a number" } } },
+    }),
+  );
+  const res = written[1] as { result?: { isError: boolean; content: Array<{ text: string }> }; error?: unknown };
+  assert.equal(res.error, undefined);
+  assert.equal(res.result?.isError, true);
+  assert.match(res.result!.content[0].text, /^argument "p": /);
+});
+
+test("tools/call: a record-returning tool carries structuredContent plus the canonical text block", async () => {
+  const { server, written } = makeServer({
+    tools: [POINT_TOOL],
+    callTool: async () => ({ text: '{"x":1}', isError: false }),
+  });
+  await initialize(server);
+  await server.handleLine(
+    JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "point", arguments: { p: { x: 1 } } } }),
+  );
+  const res = written[1] as { result: { content: Array<{ type: string; text: string }>; structuredContent: unknown } };
+  assert.deepEqual(res.result.content, [{ type: "text", text: '{"x":1}' }]);
+  assert.deepEqual(res.result.structuredContent, { x: 1 });
+});
+
 // === progress notifications & cancellation ===
 
 test("tools/call with progressToken: monotonic progress before the response, none after", async () => {

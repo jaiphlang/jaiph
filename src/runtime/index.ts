@@ -25,6 +25,10 @@ export {
   buildStepDisplayParamPairs,
   type RuntimeGraph,
 } from "./kernel";
+// Typed entry-argument check + canonical JSON, shared with the CLI so `jaiph mcp`
+// and `jaiph serve` validate a typed `tools/call` / request body through the exact
+// same strict entry check the runner uses (identical canonicalisation and errors).
+export { checkEntryArg, canonicalJson, type RecordValue } from "./kernel/schema";
 export {
   isEnvAllowed,
   isRunnerEnvAllowed,

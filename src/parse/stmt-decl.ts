@@ -51,6 +51,7 @@ export function tryParseLocalDef(c: BlockCtx): BlockResult | null {
     ...(header.returnType !== undefined ? { returnType: header.returnType } : {}),
     ...(header.returnTypeOptional ? { returnTypeOptional: true } : {}),
     ...(header.paramTypes !== undefined ? { paramTypes: header.paramTypes } : {}),
+    ...(header.paramOptional !== undefined ? { paramOptional: header.paramOptional } : {}),
     loc,
   };
   const { steps, next } = c.parse.body(c, c.cursor.next(c.at), lineNo, { preserveBlankLines: true, inNestedDef: true });

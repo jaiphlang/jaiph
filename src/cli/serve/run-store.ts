@@ -57,6 +57,8 @@ interface PersistedRun {
   exit_status: number | null;
   signal: string | null;
   result_text: string | null;
+  /** Canonical record (JSON value) for a record-returning def; absent otherwise. */
+  result_json?: unknown;
   run_dir: string | null;
   /** Composite idempotency key (`principal\ndef\nkey`), when the create carried one. */
   idempotency_key?: string;
@@ -101,6 +103,7 @@ export function persistRunRecord(record: RunRecord): void {
     exit_status: record.exit_status,
     signal: record.signal,
     result_text: record.result_text,
+    ...(record.result_json != null ? { result_json: record.result_json } : {}),
     run_dir: record.run_dir,
     idempotency_key: record.idempotency_key,
     principal: record.principal,
@@ -242,6 +245,7 @@ function reloadRun(runDir: string): RunRecord | null {
     exit_status: parsed.exit_status,
     signal: parsed.signal,
     result_text: parsed.result_text,
+    result_json: parsed.result_json ?? null,
     // The scanned directory is authoritative — it is where events/artifacts live now.
     run_dir: runDir,
     cancelled: parsed.status === "cancelled",
@@ -282,6 +286,7 @@ function reconcileRun(runDir: string, nowIso: string): RunRecord | null {
     exit_status: null,
     signal: null,
     result_text: INTERRUPTED_RESULT_TEXT,
+    result_json: null,
     run_dir: runDir,
     cancelled: false,
     order: 0,
