@@ -141,7 +141,7 @@
       "line": 3,
       "col": 3,
       "code": "E_VALIDATE",
-      "message": "${result.bogus}: field \"bogus\" is not defined in the returns schema for \"result\"; available fields: type, risk"
+      "message": "${result.bogus}: field \"bogus\" is not defined on the record type for \"result\"; available fields: type, risk"
     }
   ],
   "validate-errors.txt > unknown import alias in rule reference": [
@@ -700,7 +700,7 @@
       "line": 3,
       "col": 3,
       "code": "E_VALIDATE",
-      "message": "${r.bogus}: field \"bogus\" is not defined in the returns schema for \"r\"; available fields: verdict"
+      "message": "${r.bogus}: field \"bogus\" is not defined on the record type for \"r\"; available fields: verdict"
     }
   ],
   "validate-errors.txt > match dot subject where var is not a typed prompt capture": [
@@ -718,7 +718,7 @@
       "line": 3,
       "col": 13,
       "code": "E_VALIDATE",
-      "message": "${r.bogus}: field \"bogus\" is not defined in the returns schema for \"r\"; available fields: verdict"
+      "message": "${r.bogus}: field \"bogus\" is not defined on the record type for \"r\"; available fields: verdict"
     }
   ],
   "validate-errors.txt > bare dotted call arg where var is not a typed prompt capture": [
@@ -736,7 +736,7 @@
       "line": 6,
       "col": 3,
       "code": "E_VALIDATE",
-      "message": "${result.bogus}: field \"bogus\" is not defined in the returns schema for \"result\"; available fields: role"
+      "message": "${result.bogus}: field \"bogus\" is not defined on the record type for \"result\"; available fields: role"
     }
   ],
   "validate-errors.txt > unquoted ${var.field} call arg is rejected": [
@@ -878,7 +878,7 @@
       "line": 4,
       "col": 5,
       "code": "E_VALIDATE",
-      "message": "${c.nope}: field \"nope\" is not defined in the returns schema for \"c\"; available fields: path"
+      "message": "${c.nope}: field \"nope\" is not defined on Change for \"c\"; available fields: path"
     }
   ],
   "validate-errors.txt > enum element literal check in if rejects an unknown literal": [

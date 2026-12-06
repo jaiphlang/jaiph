@@ -27,7 +27,7 @@ export type ScalarType = "string" | "number" | "boolean";
 export type TypeExpr =
   | { kind: "scalar"; type: ScalarType }
   | { kind: "enum"; values: string[] }
-  | { kind: "record"; fields: TypeField[] }
+  | { kind: "record"; fields: TypeField[]; name?: string }
   | { kind: "array"; element: TypeExpr }
   | { kind: "type_ref"; name: string; alias?: string };
 

@@ -57,7 +57,7 @@ test("field access on a typed script result is checked", () => {
 test("an unknown field on a typed script result is rejected", () => {
   expectError(
     ["const c = load()", 'log "${c.bogus}"'],
-    /field "bogus" is not defined in the returns schema for "c"; available fields: name, port/,
+    /field "bogus" is not defined on Config for "c"; available fields: name, port/,
   );
 });
 
@@ -126,7 +126,7 @@ test("an unknown field through an imported-type script result is rejected", () =
     );
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /field "bogus" is not defined in the returns schema for "c"; available fields: name, port/,
+      /field "bogus" is not defined on Config for "c"; available fields: name, port/,
     );
   });
 });

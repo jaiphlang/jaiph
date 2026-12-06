@@ -24,6 +24,8 @@ export type RunOutcome = {
   workspaceRoot: string;
   runDir: string | undefined;
   summaryFile: string | undefined;
+  /** A pre-step host failure reason (typed entry arg) to surface over the hint. */
+  preStepError?: string;
 };
 
 /**
@@ -34,7 +36,7 @@ export type RunOutcome = {
 export async function reportRunResult(outcome: RunOutcome): Promise<number> {
   const {
     capturedStderr, exitStatus, startedAt, runtimeEnv, emitter,
-    journalRunId, inputAbs, workspaceRoot, runDir, summaryFile,
+    journalRunId, inputAbs, workspaceRoot, runDir, summaryFile, preStepError,
   } = outcome;
   const elapsedMs = Date.now() - startedAt;
   const elapsedLabel = formatElapsedDuration(elapsedMs);
@@ -74,6 +76,7 @@ export async function reportRunResult(outcome: RunOutcome): Promise<number> {
   const failureDetails = resolveFailureDetails(capturedStderr, summaryFile, {
     code: exitStatus,
     runDir,
+    preStepError,
   });
   process.stderr.write("\n");
   process.stderr.write(

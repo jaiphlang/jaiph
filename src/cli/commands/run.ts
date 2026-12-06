@@ -189,8 +189,7 @@ export async function runWorkflow(rest: string[]): Promise<number> {
     // The run dir / summary file come from the launcher (which also persisted the
     // audit-chain key beside the journal).
     await exportRunTelemetry({
-      runDir: childExit.runDir, def: "main", exitStatus: childExit.status,
-      signal: childExit.signal, env: process.env,
+      runDir: childExit.runDir, def: "main", exitStatus: childExit.status, signal: childExit.signal, env: process.env,
     });
     return await reportRunResult({
       capturedStderr: runState.capturedStderr,
@@ -203,6 +202,7 @@ export async function runWorkflow(rest: string[]): Promise<number> {
       workspaceRoot,
       runDir: childExit.runDir,
       summaryFile: childExit.summaryFile,
+      preStepError: runState.preStepLogErr,
     });
   } finally {
     if (shouldCleanup) {

@@ -35,9 +35,10 @@ export function walkFieldPath(root: TypeExpr, segments: string[], baseName: stri
     const field = cur.fields.find((f) => f.name === seg);
     if (!field) {
       const names = cur.fields.map((f) => f.name).join(", ");
+      const typeLabel = cur.name ?? "the record type";
       return {
         ok: false,
-        message: `field "${seg}" is not defined in the returns schema for "${curPath}"; available fields: ${names}`,
+        message: `field "${seg}" is not defined on ${typeLabel} for "${curPath}"; available fields: ${names}`,
       };
     }
     const isLast = i === segments.length - 1;

@@ -18,7 +18,7 @@ export function colorPalette(): { green: string; red: string; dim: string; reset
 export function summarizeError(
   stderr: string,
   fallback?: string,
-  opts?: { code?: number; runDir?: string },
+  opts?: { code?: number; runDir?: string; preStepError?: string },
 ): string {
   const lines = stderr
     .split(/\r?\n/)
@@ -29,6 +29,14 @@ export function summarizeError(
   }
   const code = opts?.code;
   const runDir = opts?.runDir;
+  // A pre-step host failure (e.g. a typed entry argument that failed to parse)
+  // reported the real reason as a LOGERR before any step ran, so stderr carries
+  // no step output. Surface that reason with the exit code instead of the
+  // misleading "no error output" hint, which contradicts the line above it.
+  if (opts?.preStepError) {
+    const codePart = code !== undefined ? ` (exit ${code})` : "";
+    return `${opts.preStepError}${codePart}`;
+  }
   if (code !== undefined || runDir) {
     const codePart = code !== undefined ? ` (exit ${code})` : "";
     const dirPart = runDir
@@ -56,7 +64,7 @@ export type FailureDetails = {
 export function resolveFailureDetails(
   stderr: string,
   summaryPath?: string,
-  opts?: { code?: number; runDir?: string },
+  opts?: { code?: number; runDir?: string; preStepError?: string },
 ): FailureDetails {
   const summary = summarizeError(stderr, "Run failed.", opts);
   const failedStepOutput = summaryPath ? readFailedStepOutput(summaryPath) : null;

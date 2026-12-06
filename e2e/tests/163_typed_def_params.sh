@@ -51,6 +51,12 @@ fi
 # the parameter-naming LOGERR line is the stable part.
 e2e::assert_contains "$(<"${err_file}")" 'argument "r":' \
   "malformed typed argument names the parameter"
+# The failure summary must not contradict the argument message with the
+# "no error output" hint — a typed-entry-arg failure reported the real reason.
+if grep -q "no error output" "${err_file}"; then
+  printf "%s\n" "$(<"${err_file}")" >&2
+  e2e::fail "typed-entry-arg failure must not print the 'no error output' hint"
+fi
 e2e::pass "malformed typed entry argument rejected"
 
 e2e::section "A string call-site argument for a record parameter is a compile error"

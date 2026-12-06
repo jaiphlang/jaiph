@@ -141,6 +141,18 @@ function parseValue(r: Reader): Expr {
     return { kind: "literal", raw: head.slice(0, end + 1) };
   }
 
+  // `async` captures a call; it is a statement form, not a data value. Reject it
+  // with a bind-first hint instead of letting the bare-ref scan below swallow
+  // `async` and misreport the next token as a missing field separator.
+  if (head === "async" || head.startsWith("async ")) {
+    fail(
+      r.cursor.filePath,
+      "async is not allowed in a record literal field; bind it first: const h = async s()",
+      valueLoc.line,
+      valueLoc.col,
+    );
+  }
+
   // Producing forms — only in a const / return literal.
   if (head === "prompt" || head.startsWith("prompt ")) {
     if (!r.opts.allowProducing) rejectProducing(r);
