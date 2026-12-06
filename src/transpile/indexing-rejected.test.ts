@@ -15,13 +15,13 @@ const MSG = "indexing is not supported; iterate with for";
 // Each case: the program, and the `line:col` the indexing error points at.
 const CASES: { name: string; lineCol: string; src: string }[] = [
   // Item 1 — `${ident[…]}` / `${ident.field[…]}` inside an orchestration string.
-  { name: "log string", lineCol: "2:3", src: 'export def main(r) {\n  log "idx=${r.list[0]}"\n}\n' },
-  { name: "const string", lineCol: "2:3", src: 'export def main(r) {\n  const v = "idx=${r.list[0]}"\n  log v\n}\n' },
-  { name: "prompt string", lineCol: "2:3", src: 'export def main(r) {\n  const v = prompt "idx=${r.list[0]}"\n  log v\n}\n' },
-  { name: "return string", lineCol: "2:3", src: 'export def main(r) {\n  return "idx=${r.list[0]}"\n}\n' },
+  { name: "log string", lineCol: "2:12", src: 'export def main(r) {\n  log "idx=${r.list[0]}"\n}\n' },
+  { name: "const string", lineCol: "2:18", src: 'export def main(r) {\n  const v = "idx=${r.list[0]}"\n  log v\n}\n' },
+  { name: "prompt string", lineCol: "2:25", src: 'export def main(r) {\n  const v = prompt "idx=${r.list[0]}"\n  log v\n}\n' },
+  { name: "return string", lineCol: "2:15", src: 'export def main(r) {\n  return "idx=${r.list[0]}"\n}\n' },
   {
     name: "send payload string",
-    lineCol: "6:1",
+    lineCol: "6:13",
     src: 'def sink(x) {\n  log x\n}\nchannel out -> sink\nexport def main(r) {\n  send "idx=${r.list[0]}" -> out\n}\n',
   },
   {

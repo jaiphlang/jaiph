@@ -24,8 +24,6 @@ import { lookupKind, type RefTargetKind } from "./validate-ref-resolution";
 import { validatePromptStepReturns } from "./validate-prompt-schema";
 import {
   stripDoubleQuotes,
-  validateFailString,
-  validateLogString,
   validateSimpleInterpolationIdentifiers,
 } from "./validate-string";
 import type { ValidatorCtx } from "./validate-step-ctx";
@@ -114,7 +112,6 @@ function validateSayStep(s: StepDef, ctx: ValidatorCtx): void {
   if (s.level === "log" || s.level === "logerr" || s.level === "logwarn") {
     if (s.message.kind === "inline_script") return;
     if (s.message.kind === "literal") {
-      validateLogString(s.message.raw, ctx.ast.filePath, s.loc.line, s.loc.col, s.level);
       const inner = s.message.raw;
       validateInlineStringCaptures(inner, s.loc, ctx);
       if (ctx.scope.withPromptSchemas) {
@@ -151,7 +148,6 @@ function validateSayStep(s: StepDef, ctx: ValidatorCtx): void {
       "fail message must be a literal string",
     );
   }
-  validateFailString(s.message.raw, ctx.ast.filePath, s.loc.line, s.loc.col);
   const failInner = stripDoubleQuotes(s.message.raw);
   validateInlineStringCaptures(failInner, s.loc, ctx);
   if (ctx.scope.withPromptSchemas) {

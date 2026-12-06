@@ -7,7 +7,8 @@
 
 import type { MatchArmBody, MatchArmDef, MatchPatternDef } from "../types";
 import type { Token } from "./lexer";
-import { decodeQuotedInner, fail, findInterpolationIndexing, INDEXING_MESSAGE, rejectRemovedEscapes, SINGLE_QUOTE_MESSAGE } from "./core";
+import { decodeQuotedInner, fail, rejectRemovedEscapes, SINGLE_QUOTE_MESSAGE } from "./core";
+import { validateInterpolation } from "./interpolation-check";
 import { adjacent, isPunct, type BodyCursor } from "./body-cursor";
 import { parseCallRef } from "./call-args";
 import { SliceLexer, splitStatements, type SliceMode } from "./slice-lexer";
@@ -142,15 +143,15 @@ function armBody(
   col: number,
 ): { body: MatchArmBody; rest: Token | undefined } {
   const err = (message: string): never => fail(L.filePath, message, lineNo, col);
-  const rejectIndexing = (tok: Token): void => {
-    const idx = findInterpolationIndexing(tok.text);
-    if (idx >= 0) fail(L.filePath, INDEXING_MESSAGE, lineNo, tok.col + idx);
-  };
+  // Validate a quoted arm-string's interpolation (invalid `${…}`, indexing, bare
+  // `$name`, `\$` escape), reported at the `${` / `$` column.
+  const checkInterp = (tok: Token): void =>
+    validateInterpolation(tok.text.slice(1, -1), L.filePath, lineNo, tok.col + 1, "match arm");
   const first = L.at(from, BODY);
   if (!first) err("match arm body cannot be empty");
   if (first!.text.startsWith('"')) {
     if (first!.kind !== "string") err("unterminated string in match arm body");
-    rejectIndexing(first!);
+    checkInterp(first!);
     return { body: { kind: "literal", raw: first!.text }, rest: L.at(L.end(first!), BODY) };
   }
   const body = L.text.slice(L.rel(first!));
@@ -175,14 +176,17 @@ function armBody(
     if (dotted) return { body: { kind: "literal", raw: body }, rest: undefined };
     if (isCallBody(toks)) return { body: callArmBody(body, lineNo, col), rest: undefined };
   }
-  if (isInterpBody(toks)) return { body: { kind: "literal", raw: body }, rest: undefined };
+  if (isInterpBody(toks)) {
+    validateInterpolation(body, L.filePath, lineNo, head.col, "match arm");
+    return { body: { kind: "literal", raw: body }, rest: undefined };
+  }
   if (head.kind === "ident" && spaced) {
     if (head.text !== "fail") {
       const hint = head.text === "error" ? ' did you mean "fail"?' : "";
       err(`unknown match arm verb "${head.text}"; allowed: fail "...", ref(...).${hint}`);
     }
     if (toks.length === 2 && second!.kind === "string") {
-      rejectIndexing(second!);
+      checkInterp(second!);
       return { body: { kind: "fail", message: second!.text }, rest: undefined };
     }
   }

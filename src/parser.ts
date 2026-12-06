@@ -45,8 +45,8 @@ export {
 } from "./parse/scripts";
 export { canonicalizeTripleQuotedString } from "./parse/triple-quote";
 export {
-  validateJaiphStringContent,
   extractInlineCaptures,
   scanInlineCaptures,
+  validateInterpolation,
 } from "./parse/validate-string-content";
 export type { InlineCapture, InlineCaptureMatch } from "./parse/validate-string-content";

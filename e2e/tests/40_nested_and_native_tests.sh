@@ -111,7 +111,7 @@ printf '%s' "$1"
 '''
 export def main() {
   const result = prompt "e2e-unmatched-prompt-never-mocked"
-  print_result("$result")
+  print_result("${result}")
 }
 EOF
 

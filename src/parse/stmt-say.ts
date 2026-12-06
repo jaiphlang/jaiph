@@ -11,7 +11,7 @@ import {
   parseSendChannelArrow,
   rejectSingleQuotedString,
 } from "./core";
-import { readTripleQuoteBlock } from "./triple-quote";
+import { readTripleQuoteBlock, validateInterpolation } from "./triple-quote";
 import { parseAnonymousInlineScript } from "./inline-script";
 import { parsePromptStep } from "./prompt";
 import { parsePromptDefBlock } from "./prompt-def";
@@ -39,7 +39,7 @@ export function tryParseFail(c: BlockCtx): BlockResult | null {
   rejectSingleQuotedString(c.filePath, arg, c.innerNo, c.tokens[1]?.col ?? failCol);
   const stepLoc = { line: c.innerNo, col: failCol };
   if (c.tokens[1]?.text.startsWith('"""')) {
-    const { expr: message, next } = tripleQuotedArg(c, arg);
+    const { expr: message, next } = tripleQuotedArg(c, arg, "fail");
     return { step: { type: "say", level: "fail", message, loc: stepLoc }, next };
   }
   if (isJaiphInterpolationRef(arg.trim())) {
@@ -55,6 +55,7 @@ export function tryParseFail(c: BlockCtx): BlockResult | null {
     fail(c.filePath, 'multiline strings use triple quotes: fail """..."""', c.innerNo, failCol);
   }
   rejectTrailingAfterString(c, "fail", message, failCol);
+  validateInterpolation(message.text.slice(1, -1), c.filePath, message.line, message.col + 1, "fail");
   return {
     step: { type: "say", level: "fail", message: { kind: "literal", raw: message.text }, loc: stepLoc },
     next: c.cursor.next(c.at),
@@ -72,7 +73,7 @@ function parseSayBody(c: BlockCtx, level: "log" | "logerr" | "logwarn"): BlockRe
     return { step: { type: "say", level, message, loc: stepLoc }, next: result.next };
   }
   if (c.tokens[1]?.text.startsWith('"""')) {
-    const { expr: message, next } = tripleQuotedArg(c, arg);
+    const { expr: message, next } = tripleQuotedArg(c, arg, level);
     return { step: { type: "say", level, message, loc: stepLoc }, next };
   }
   const quoted = c.tokens[1];
@@ -85,6 +86,7 @@ function parseSayBody(c: BlockCtx, level: "log" | "logerr" | "logwarn"): BlockRe
     if (trailing) {
       fail(c.filePath, `unexpected content after ${level} string: '${trailing}'`, c.innerNo, col);
     }
+    validateInterpolation(quoted.text.slice(1, -1), c.filePath, quoted.line, quoted.col + 1, level);
     messageRaw = quoted.text;
   } else {
     messageRaw = parseLogMessageRhs(c.filePath, c.innerNo, col, arg, level);
@@ -131,11 +133,12 @@ export function tryParseSend(c: BlockCtx): BlockResult | null {
   if (!isKeywordForm(c, "send")) return null;
   const rest = c.inner.slice("send".length).trimStart();
   if (c.tokens[1]?.text.startsWith('"""')) {
-    const { body, next, afterClose } = readTripleQuoteBlock(c.cursor, c.at, rest);
+    const { body, next, afterClose, rawBody, bodyLine } = readTripleQuoteBlock(c.cursor, c.at, rest);
     const channel = parseSendChannelArrow(afterClose);
     if (!channel) {
       fail(c.filePath, "use 'send <payload> -> <channel>'", c.innerNo);
     }
+    validateInterpolation(rawBody, c.filePath, bodyLine, 1, "send");
     const value = makeTripleQuotedLiteral(c.trivia, body);
     return {
       step: { type: "send", channel, value, loc: { line: c.innerNo, col: 1 } },

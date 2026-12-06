@@ -20,7 +20,7 @@ import { parseCallRef, parseCallRefMultiline } from "./call-args";
 import { parseAnonymousInlineScript, startsScript } from "./inline-script";
 import { parsePromptStep } from "./prompt";
 import { parseMatchAfterKeyword } from "./match";
-import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw } from "./triple-quote";
+import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw, validateInterpolation } from "./triple-quote";
 
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
 const DOTTED_REF_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*/;
@@ -126,7 +126,8 @@ function parseValue(r: Reader): Expr {
 
   // Triple-quoted string literal (multi-line data value).
   if (head.startsWith('"""')) {
-    const { body, next, afterClose } = readTripleQuoteBlock(r.cursor, r.at, head);
+    const { body, next, afterClose, rawBody, bodyLine } = readTripleQuoteBlock(r.cursor, r.at, head);
+    validateInterpolation(rawBody, r.cursor.filePath, bodyLine, 1, "record field");
     const value: Expr = { kind: "literal", raw: tripleQuoteBodyToRaw(dedentTripleQuotedBody(body)) };
     r.trivia.setNode(value, { tripleQuoted: true, rawBody: body });
     repositionAfter(r, next, afterClose);
@@ -137,6 +138,7 @@ function parseValue(r: Reader): Expr {
   if (head.startsWith('"')) {
     const end = closingQuoteIndex(head);
     if (end === -1) fail(r.cursor.filePath, "unterminated string literal in record literal", lineNo(r), col(r));
+    validateInterpolation(head.slice(1, end), r.cursor.filePath, lineNo(r), col(r) + 1, "record field");
     r.pos += end + 1;
     return { kind: "literal", raw: head.slice(0, end + 1) };
   }

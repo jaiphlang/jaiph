@@ -20,7 +20,7 @@ test("parse: async produces exec/call with async flag on the body", () => {
 test("parse: async with args", () => {
   const src = [
     "export def main() {",
-    '  async other_wf("hello", "$x")',
+    '  async other_wf("hello", "\\$x")',
     "}",
   ].join("\n");
   const mod = parsejaiph(src, "test.jh");
@@ -30,7 +30,7 @@ test("parse: async with args", () => {
     assert.equal(step.body.callee.value, "other_wf");
     assert.deepEqual(step.body.args, [
       { kind: "literal", raw: '"hello"' },
-      { kind: "literal", raw: '"$x"' },
+      { kind: "literal", raw: '"\\$x"' },
     ]);
     assert.equal(step.body.async, true);
   }

@@ -11,9 +11,6 @@ import {
   findInterpolationIndexing,
   INDEXING_MESSAGE,
   stripDoubleQuotes,
-  validateJaiphStringContent,
-  validatePromptString,
-  validateReturnString,
   validateSimpleInterpolationIdentifiers,
 } from "./validate-string";
 import { validateMatchExpr } from "./validate-match";
@@ -136,7 +133,6 @@ function validateLiteralExpr(
 ): void {
   if (label === "send") {
     const inner = expr.raw.startsWith('"') && expr.raw.endsWith('"') ? expr.raw.slice(1, -1) : expr.raw;
-    validateJaiphStringContent(inner, ctx.ast.filePath, stepLoc.line, stepLoc.col, "send");
     validateInlineStringCaptures(inner, stepLoc, ctx);
     validateDotFieldRefs(inner, stepLoc, ctx);
     validateSimpleInterpolationIdentifiers(
@@ -154,7 +150,6 @@ function validateLiteralExpr(
     return;
   }
   if (label === "return") {
-    validateReturnString(expr.raw, ctx.ast.filePath, stepLoc.line, stepLoc.col);
     if (expr.raw.startsWith('"')) {
       const retInner = stripDoubleQuotes(expr.raw);
       validateInlineStringCaptures(retInner, stepLoc, ctx);
@@ -251,7 +246,6 @@ function validatePromptExpr(
       `scripts are not promptable; "${promptIdent}" is a script — use a string const instead`,
     );
   }
-  validatePromptString(expr.raw, ctx.ast.filePath, stepLoc.line, stepLoc.col);
   if (expr.returns !== undefined) {
     validatePromptReturnsSchema(expr.returns, ctx.ast.filePath, stepLoc.line, stepLoc.col);
   }

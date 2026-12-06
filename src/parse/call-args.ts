@@ -1,9 +1,10 @@
 import type { Arg } from "../types";
-import { fail, findInterpolationIndexing, indexedBareRefBracket, INDEXING_MESSAGE, isBareDottedIdentifier, isBareIdentifier, isRef } from "./core";
+import { fail, indexedBareRefBracket, INDEXING_MESSAGE, isBareDottedIdentifier, isBareIdentifier, isRef } from "./core";
 import { lex, type Token } from "./lexer";
 import type { BodyCursor } from "./body-cursor";
 import { blockBody, dedentTripleQuotedBody, tripleQuoteBodyToRaw } from "./triple-quote";
 import { parseDataLiteralTokens } from "./data-literal";
+import { validateInterpolation } from "./interpolation-check";
 
 /** Thrown when an argument list reaches end of input before its closing `)`. */
 class UnterminatedArgList extends Error {}
@@ -36,11 +37,14 @@ function argFromTokens(filePath: string, source: string, toks: Token[], out: Arg
   }
   const last = toks[toks.length - 1]!;
   const text = source.slice(toks[0]!.offset, last.offset + last.text.length);
-  // Indexing is not a grammar form: bare `foo(r.list[0])` or a quoted argument
-  // that embeds `${r.list[0]}`. Report at the `[` / `${`.
+  // Bare `foo(r.list[0])` indexing is not a grammar form; report at the `[`.
   const idx = indexedBareRefBracket(text);
-  const interpIdx = idx >= 0 ? idx : findInterpolationIndexing(text);
-  if (interpIdx >= 0) fail(filePath, INDEXING_MESSAGE, toks[0]!.line, toks[0]!.col + interpIdx);
+  if (idx >= 0) fail(filePath, INDEXING_MESSAGE, toks[0]!.line, toks[0]!.col + idx);
+  // A quoted-string argument: validate its interpolation (invalid `${…}`,
+  // indexing, bare `$name`, `\$` escape), reported at the `${` / `$` column.
+  if (toks[0]!.kind === "string") {
+    validateInterpolation(toks[0]!.text.slice(1, -1), filePath, toks[0]!.line, toks[0]!.col + 1, "call argument");
+  }
   if (isBareIdentifier(text) || isBareDottedIdentifier(text)) {
     out.push({ kind: "var", name: text });
     return;

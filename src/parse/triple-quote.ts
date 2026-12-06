@@ -51,12 +51,18 @@ function blockOpeningAt(cursor: BodyCursor, at: number): Token | undefined {
  * text after `log `). The block is one `triple_string` token: its body is the
  * lines between the quotes, blank lines next to either trimmed; `afterClose`
  * is the rest of the closing line (trimmed).
+ *
+ * `rawBody` is the verbatim text between the opener and closer lines (undedented,
+ * untrimmed, source `\n`s intact) and `bodyLine` is its first source line, so
+ * interpolation can be validated with accurate `${…}` columns. The validation
+ * itself runs in the callers (one layer up) to keep this module free of the
+ * parse cycle through `validate-string-content`.
  */
 export function readTripleQuoteBlock(
   cursor: BodyCursor,
   at: number,
   openText: string,
-): BlockEnd & { body: string; afterClose: string } {
+): BlockEnd & { body: string; afterClose: string; rawBody: string; bodyLine: number } {
   const filePath = cursor.filePath;
   const lineNo = cursor.lineNo(at);
   const openLine = openText.trim();
@@ -72,7 +78,13 @@ export function readTripleQuoteBlock(
   if (tok?.kind !== "triple_string") {
     fail(filePath, 'unterminated triple-quoted block: no closing """ before end of file', lineNo);
   }
-  return { body: blockBody(tok), afterClose: cursor.textAfter(tok).trim(), ...blockEnd(cursor, tok) };
+  return {
+    body: blockBody(tok),
+    afterClose: cursor.textAfter(tok).trim(),
+    rawBody: blockLines(tok),
+    bodyLine: lineNo + 1,
+    ...blockEnd(cursor, tok),
+  };
 }
 
 /**
@@ -133,8 +145,16 @@ export function canonicalizeTripleQuotedString(raw: string): string {
  * line at `at`. Errors if any content trails the closing `"""`. Returns the
  * message body and the position after the block.
  */
-export function consumeTripleQuotedArg(cursor: BodyCursor, at: number, arg: string): { body: string; next: number } {
-  const { body, next, closeLine, afterClose } = readTripleQuoteBlock(cursor, at, arg);
+export function consumeTripleQuotedArg(
+  cursor: BodyCursor,
+  at: number,
+  arg: string,
+): { body: string; next: number; rawBody: string; bodyLine: number } {
+  const { body, next, closeLine, afterClose, rawBody, bodyLine } = readTripleQuoteBlock(cursor, at, arg);
   if (afterClose) fail(cursor.filePath, 'unexpected content after closing """', closeLine);
-  return { body, next };
+  return { body, next, rawBody, bodyLine };
 }
+
+// Re-exported so parse sites that already import this module (const RHS, send
+// RHS, prompt) reach the interpolation check without a separate import source.
+export { validateInterpolation } from "./interpolation-check";

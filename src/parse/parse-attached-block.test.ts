@@ -51,7 +51,7 @@ function pickFor(steps: StepDef[]): StepDef | undefined {
 
 const FOR_BODY = [
   '    for line in items {',
-  '      log "$line"',
+  '      log "${line}"',
   '    }',
 ];
 

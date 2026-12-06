@@ -10,7 +10,7 @@ import {
   decodeQuotedInner,
   rejectRemovedEscapes,
 } from "./core";
-import { validateJaiphStringContent } from "./validate-string-content";
+import { validateInterpolation } from "./interpolation-check";
 
 const CONFIG_INTERPOLATION_RE = /\$\{[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?\}/;
 
@@ -84,8 +84,8 @@ function parseMetadataValue(
     const inner = value[0].text.slice(1, -1);
     rejectRemovedEscapes(filePath, inner, "config", lineNo, col);
     const content = decodeQuotedInner(inner);
-    if (configValueHasInterpolation(content)) {
-      validateJaiphStringContent(content, filePath, lineNo, col, "config");
+    if (configValueHasInterpolation(inner)) {
+      validateInterpolation(inner, filePath, lineNo, value[0].col + 1, "config");
     }
     return content;
   }
@@ -93,7 +93,7 @@ function parseMetadataValue(
     return `\${${only.text}}`;
   }
   if (isJaiphInterpolationRef(text)) {
-    validateJaiphStringContent(text, filePath, lineNo, col, "config");
+    validateInterpolation(text, filePath, lineNo, col, "config");
     return text;
   }
   return fail(

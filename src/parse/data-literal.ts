@@ -10,7 +10,7 @@
 import type { Expr, RecordLitField, SourceLoc } from "../types";
 import { fail } from "./core";
 import type { Token } from "./lexer";
-import { blockBody, dedentTripleQuotedBody, tripleQuoteBodyToRaw } from "./triple-quote";
+import { blockBody, dedentTripleQuotedBody, tripleQuoteBodyToRaw, validateInterpolation } from "./triple-quote";
 
 const PRODUCING_IN_DATA_MSG = "bind the call to a const first; calls cannot be nested inside call arguments";
 
@@ -40,10 +40,15 @@ function parseDataValueTok(p: TokParser): Expr {
   if (isPunctTok(t, "[")) return parseArrayTok(p, loc);
   if (t.kind === "string") {
     p.i += 1;
+    validateInterpolation(t.text.slice(1, -1), p.filePath, t.line, t.col + 1, "record field");
     return { kind: "literal", raw: t.text };
   }
   if (t.kind === "triple_string") {
     p.i += 1;
+    const nl = t.text.indexOf("\n");
+    const lastNl = t.text.lastIndexOf("\n");
+    const rawBody = nl >= 0 && lastNl > nl ? t.text.slice(nl + 1, lastNl) : "";
+    validateInterpolation(rawBody, p.filePath, t.line + 1, 1, "record field");
     return { kind: "literal", raw: tripleQuoteBodyToRaw(dedentTripleQuotedBody(blockBody(t))) };
   }
   if (t.kind === "number") {

@@ -302,7 +302,7 @@ def other_wf(a, b) {
   log "ok"
 }
 export def main() {
-  async other_wf("hello", "$x")
+  async other_wf("hello", "\$x")
 }
 
 === run async with qualified ref
@@ -659,7 +659,7 @@ def fix_it() {
 }
 
 export def main() {
-  ci_passes("$repo_dir") catch (failure) {
+  ci_passes("\$repo_dir") catch (failure) {
     fix_it()
   }
 }
@@ -1536,4 +1536,38 @@ export def main(rows: [[string]]) {
       log "${cell}"
     }
   }
+}
+
+=== escaped dollar for a literal $ in log
+# @expect ok
+--- input.jh
+export def main() {
+  log "cost \$5 and \${HOME} and \$(date)"
+}
+
+=== escaped dollar beside a real interpolation ref
+# @expect ok
+--- input.jh
+export def main(n) {
+  log "\$ then ${n}"
+}
+
+=== escaped dollar inside a triple-quoted prompt body
+# @expect ok
+--- input.jh
+export def main() {
+  prompt """
+  run \${HOME}/bin and \$(date)
+  """
+}
+
+=== bash script body keeps its own $var and ${arr[0]} syntax
+# @expect ok
+--- input.jh
+script sh = '''
+arr=(a b c)
+echo "${arr[0]} and ${missing:-default} and $HOME"
+'''
+export def main() {
+  sh()
 }
