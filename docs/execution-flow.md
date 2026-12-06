@@ -55,7 +55,7 @@ Messages are delivered one channel at a time, in the order in which each channel
 ## Labels
 
 - Keywords such as **def**, **script**, **prompt**, **send**, **fail**, **if**, and **match** are bold.
-- When a step stores its result, the variable comes first, e.g. `name = def valid_name(name_arg)`. Words that change how a step runs, such as `async` and `stdin`, come before the keyword.
+- When a step stores its result, the variable comes first, e.g. `name = def valid_name(name_arg ?? "")`. Words that change how a step runs, such as `async` and `stdin`, come before the keyword.
 - A prompt shows the first line of its text, and a `fail` shows the first line of its message. Text longer than 40 characters is cut at the end of a word and ends with `...`. A named prompt shows its call instead, e.g. `prompt review(diff)`.
 - Other labels are cut at 70 characters.
 - The chart leaves out `log`, `logerr`, `logwarn`, comments, and any `const` that only stores a plain value.
@@ -149,9 +149,10 @@ def valid_name(name_arg) {
   }
 }
 
-# jaiph run starts at export def main
-export def main(name_arg) {
-  const name = valid_name(name_arg)
+# jaiph run starts at export def main. name_arg is optional so the test can call
+# main() with no argument; an absent name falls back to "" and fails validation.
+export def main(name_arg: string?) {
+  const name = valid_name(name_arg ?? "")
 
   # a prompt calls an agent (Cursor by default)
   const response = prompt """
@@ -184,7 +185,7 @@ export def main(name_arg) {
   subgraph g1 ["&lt;b&gt;def&lt;/b&gt; main"]
     n1(["start"]):::term
     n2[/"in: name_arg"/]:::input
-    n3[["name = &lt;b&gt;def&lt;/b&gt; valid_name(name_arg)"]]:::def
+    n3[["name = &lt;b&gt;def&lt;/b&gt; valid_name(name_arg ?? #quot;#quot;)"]]:::def
     n9["response = &lt;b&gt;prompt&lt;/b&gt; #quot;Say hello to $#123;name#125; and provide a fun...#quot;"]:::prompt
     n10(["end"]):::term
   end
@@ -558,9 +559,10 @@ def valid_name(name_arg) {
   }
 }
 
-# jaiph run starts at export def main
-export def main(name_arg) {
-  const name = valid_name(name_arg)
+# jaiph run starts at export def main. name_arg is optional so the test can call
+# main() with no argument; an absent name falls back to "" and fails validation.
+export def main(name_arg: string?) {
+  const name = valid_name(name_arg ?? "")
 
   # a prompt calls an agent (Cursor by default)
   const response = prompt """
@@ -584,7 +586,7 @@ export def main(name_arg) {
   subgraph g1 ["&lt;b&gt;def&lt;/b&gt; main"]
     n1(["start"]):::term
     n2[/"in: name_arg"/]:::input
-    n3[["name = &lt;b&gt;def&lt;/b&gt; valid_name(name_arg)"]]:::defx
+    n3[["name = &lt;b&gt;def&lt;/b&gt; valid_name(name_arg ?? #quot;#quot;)"]]:::defx
     n4["response = &lt;b&gt;prompt&lt;/b&gt; #quot;Say hello to $#123;name#125; and provide a fun...#quot;"]:::prompt
     n5(["end"]):::term
   end

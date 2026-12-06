@@ -88,3 +88,19 @@ test("positionalToolArgs drops a trailing omitted optional (so the entry binds i
   assert.deepEqual(positionalToolArgs(s, { p: '{"x":1}' }), ['{"x":1}']);
   assert.deepEqual(positionalToolArgs(s, { p: '{"x":1}', note: '"hi"' }), ['{"x":1}', '"hi"']);
 });
+
+test("an optional string? parameter given \"\" is a present empty string, not absent (rule 5)", () => {
+  const s = spec({ params: ["p", "note"], paramTypes: { p: POINT, note: { kind: "scalar", type: "string" } }, optionalParams: ["note"] });
+  const r = validateToolArgs(s, { p: { x: 1 }, note: "" });
+  assert.ok(r.ok);
+  assert.deepEqual(r.args, { p: '{"x":1}', note: '""' });
+  // The present-empty slot is canonical "" (not empty), so the positional is kept, not dropped.
+  assert.deepEqual(positionalToolArgs(s, r.args), ['{"x":1}', '""']);
+});
+
+test("an optional record parameter given \"\" is a type error (strict JSON, rule 5)", () => {
+  const s = spec({ params: ["p"], paramTypes: { p: POINT }, optionalParams: ["p"] });
+  const r = validateToolArgs(s, { p: "" });
+  assert.ok(!r.ok);
+  assert.equal(r.kind, "type");
+});

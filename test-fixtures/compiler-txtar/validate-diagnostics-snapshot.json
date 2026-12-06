@@ -286,6 +286,33 @@
       "message": "def \"check\" expects 1 argument(s) (x), but got 0"
     }
   ],
+  "validate-errors.txt > optional parameters: fewer than the required count is an arity error": [
+    {
+      "file": "input.jh",
+      "line": 5,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "def \"helper\" expects 1 to 2 argument(s) (a, b), but got 0"
+    }
+  ],
+  "validate-errors.txt > optional parameters: more than the declared count is an arity error": [
+    {
+      "file": "input.jh",
+      "line": 5,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "def \"helper\" expects 1 to 2 argument(s) (a, b), but got 3"
+    }
+  ],
+  "validate-errors.txt > optional argument to a required parameter needs ??": [
+    {
+      "file": "input.jh",
+      "line": 5,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "\"who\" is optional; write who ?? <default>"
+    }
+  ],
   "validate-errors.txt > route target with wrong parameter count": [
     {
       "file": "input.jh",

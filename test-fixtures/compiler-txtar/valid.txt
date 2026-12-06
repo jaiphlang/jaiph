@@ -1641,6 +1641,25 @@ export def main() {
   log "${a} ${a2} ${c} ${bb} ${ee} ${empty} ${some} ${rec}"
 }
 
+=== optional parameters: declared, used with ?? in the body, passed to optional slots
+# @expect ok
+--- input.jh
+type Review = { status: string }
+def greet(name: string?) {
+  log "hello ${name ?? "world"}"
+}
+def take(r: Review?) {
+  const rr = r ?? { status: "none" }
+  log "status=${rr.status}"
+}
+export def main(target, who: string?, r: Review?) {
+  greet(who)
+  greet()
+  greet(who ?? "fallback")
+  take(r)
+  log "t=${target}"
+}
+
 === optional values: map chaining through one and two optional segments
 # @expect ok
 --- input.jh

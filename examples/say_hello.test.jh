@@ -19,8 +19,8 @@ test "with name, returns greeting and logs response" {
   const expected_response = "Hello Alice! Fun fact: Alice in Wonderland was written by Lewis Carroll."
   mock prompt expected_response
 
-  # When
-  const response = hello.main("Alice")
+  # When — main's name_arg is now string?, so the entry argument is strict JSON
+  const response = hello.main("\"Alice\"")
 
   # Then
   expect_equal response expected_response

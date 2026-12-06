@@ -22,6 +22,9 @@ import { classifyLiteralField } from "../literal-field";
 /** Resolvers the inference reads: the record-type map plus call / prompt result types. */
 export interface LiteralTypeCtx {
   recordTypes: Map<string, TypeExpr>;
+  /** Optional-valued bindings (`name: T?` parameters / optional captures); their
+   *  definite type `T` is used when an optional source is inferred (optional values). */
+  optionalTypes?: Map<string, TypeExpr>;
   resolveCallType: (ref: string) => TypeExpr | undefined;
   resolvePromptType: (expr: Extract<Expr, { kind: "prompt" }>) => TypeExpr | undefined;
 }
@@ -38,7 +41,7 @@ const BARE_INTERP_RE = /^\$\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)
 /** The static type of a bare / dotted reference `path` (a record binding, else `string`). */
 function refType(path: string, ctx: LiteralTypeCtx): InferType {
   const [base, ...segments] = path.split(".");
-  const root = ctx.recordTypes.get(base!);
+  const root = ctx.recordTypes.get(base!) ?? ctx.optionalTypes?.get(base!);
   if (!root) return STRING;
   if (segments.length === 0) return widen(root);
   const res = walkFieldPath(root, segments, base!);
