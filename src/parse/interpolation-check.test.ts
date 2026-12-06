@@ -83,3 +83,30 @@ test("maps the column across newlines in a \"\"\" body", () => {
     },
   );
 });
+
+// -- Optional-value coalesce interpolation `${path ?? default}` (rule 7) --------
+
+test("accepts ${name ?? \"default\"} and ${name ?? \"\"}", () => {
+  assert.doesNotThrow(() => validateInterpolation('hi ${r.name ?? "anon"}', FILE, 1, 1, "log"));
+  assert.doesNotThrow(() => validateInterpolation('${name ?? ""}', FILE, 1, 1, "log"));
+});
+
+test("accepts a coalesce with a bare-name / number / boolean default", () => {
+  assert.doesNotThrow(() => validateInterpolation("${r.name ?? fallback}", FILE, 1, 1, "log"));
+  assert.doesNotThrow(() => validateInterpolation("${r.count ?? 0}", FILE, 1, 1, "log"));
+  assert.doesNotThrow(() => validateInterpolation("${r.ok ?? true}", FILE, 1, 1, "log"));
+});
+
+test("a coalesce default string may contain an escaped \\\" and a } without ending the form", () => {
+  assert.doesNotThrow(() => validateInterpolation('${r.name ?? "a\\"b"}', FILE, 1, 1, "log"));
+  assert.doesNotThrow(() => validateInterpolation('${r.name ?? "a}b"}', FILE, 1, 1, "log"));
+});
+
+test("a coalesce default string keeps \\$ escapes working", () => {
+  assert.doesNotThrow(() => validateInterpolation('${r.name ?? "cost \\$5"}', FILE, 1, 1, "log"));
+});
+
+test("a bare optional read without ?? is still a valid simple interpolation form (optionality is the validator's)", () => {
+  // `${r.name}` parses fine here; the optional-use error is raised by the validator.
+  assert.doesNotThrow(() => validateInterpolation("${r.name}", FILE, 1, 1, "log"));
+});

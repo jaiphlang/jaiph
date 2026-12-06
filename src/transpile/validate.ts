@@ -19,6 +19,7 @@ import {
   validatePromptDefs,
   buildWorld,
   defReturnRecordType,
+  expandType,
   returnsType,
   validateChannelRoutePayloads,
   validateScriptReturns,
@@ -202,6 +203,16 @@ export function validateModuleInto(
     return defReturnRecordType(spec.returnType, spec.modulePath, typeWorld);
   };
 
+  // The expanded definite type a `: T?` def returns (optional values), for binding
+  // `const n = pick_name(r)` as an optional value. `undefined` for a definite or
+  // untyped def. Nested defs resolve from lexical scope in `validate-def-scope`.
+  const resolveDefReturnOptional = (ref: string): TypeExpr | undefined => {
+    const spec = resolveDefReturnSpec(ref, ast, refCtx);
+    if (!spec || spec.returnType === undefined || !spec.returnTypeOptional) return undefined;
+    const exp = expandType(spec.returnType, spec.modulePath, typeWorld);
+    return exp.ok ? exp.type : undefined;
+  };
+
   // A typed script's `returns` must resolve and name a record — checked once per
   // declaration (named scripts and `import script` aliases), like a prompt's.
   for (const s of ast.scripts) {
@@ -249,6 +260,7 @@ export function validateModuleInto(
     resolvePromptReturnType,
     resolveScriptReturnType,
     resolveDefReturnType,
+    resolveDefReturnOptional,
   };
 
   for (const workflow of ast.defs) {

@@ -94,6 +94,12 @@ export interface MatchArmDef {
 
 export interface MatchExprDef {
   subject: string;
+  /**
+   * Set when the subject is `subject ?? default` (optional values): a match on an
+   * optional field coalesced to a definite value. `coalesce.source` equals
+   * `subject`.
+   */
+  coalesce?: Coalesce;
   arms: MatchArmDef[];
   loc: SourceLoc;
 }
@@ -119,7 +125,13 @@ export type Arg =
    * fields (calls, prompts) are rejected at parse time; the runtime widens the
    * built value to canonical JSON for the argv element.
    */
-  | { kind: "record_lit"; value: Expr };
+  | { kind: "record_lit"; value: Expr }
+  /**
+   * `<optional source> ?? <default>` passed as a call argument (optional values,
+   * breaking): `f(r.verdict ?? "pass")`. Every parameter is a required slot until
+   * optional parameters land, so an optional source must be coalesced here.
+   */
+  | { kind: "coalesce"; coalesce: Coalesce };
 
 /**
  * One expression — used wherever a value can appear:
@@ -161,7 +173,14 @@ export type Expr =
   | { kind: "shell"; command: string; loc: SourceLoc }
   | { kind: "bare_ref"; ref: DefRef }
   | { kind: "record_lit"; fields: RecordLitField[]; loc: SourceLoc }
-  | { kind: "array_lit"; elements: Expr[]; loc: SourceLoc };
+  | { kind: "array_lit"; elements: Expr[]; loc: SourceLoc }
+  /**
+   * `<optional source> ?? <default>` as a whole value (optional values,
+   * breaking): `const m = r.meta ?? { owner: "x" }`, `return x ?? ""`,
+   * `send p ?? "d" -> ch`, `stdin r.x ?? "d" -> s()`. The definite result has the
+   * source's declared type.
+   */
+  | { kind: "coalesce"; coalesce: Coalesce };
 
 /** One `name: value` field of a record literal (`Expr.record_lit`). */
 export interface RecordLitField {
@@ -169,6 +188,37 @@ export interface RecordLitField {
   value: Expr;
   loc: SourceLoc;
 }
+
+/**
+ * `<optional source> ?? <default>` — turns an optional value (`T?`) into a
+ * definite value of type `T` (optional values, breaking). `source` is the
+ * optional source: a bare name or a dotted field path (`r.user.name`). The
+ * coalesce has the source's declared definite type, not the default's.
+ * `opLoc` is the column of `??` (where rule-4/5 errors are reported).
+ *
+ * Positions: a `coalesce` {@link Expr} (`const` / `return` / `send` / `say` /
+ * `stdin`), a `coalesce` {@link Arg} (call arguments), and a `coalesce?` field
+ * on `if` / `for_each` / match subjects (whose `subject` / `sourceVar` string is
+ * the source). Inside a `${…}` string the coalesce stays raw text, interpreted
+ * by the interpolation engine.
+ */
+export interface Coalesce {
+  source: string;
+  sourceLoc: SourceLoc;
+  opLoc: SourceLoc;
+  default: CoalesceDefault;
+}
+
+/**
+ * The `<default>` of a `??`. A literal (a quoted string keeps its quotes, a
+ * number / boolean its text), a bare name of a definite binding, or a record /
+ * array data literal. A call, prompt, inline script, nested `??`, or
+ * parenthesised form is `E_PARSE` at parse time.
+ */
+export type CoalesceDefault =
+  | { kind: "literal"; raw: string }
+  | { kind: "name"; name: string }
+  | { kind: "data_lit"; value: Expr };
 
 /**
  * A nested declaration inside a def body (`local_decl` step). Reuses the same
@@ -225,6 +275,13 @@ export interface Def {
    * value of this type. Absent for an untyped def (result is a string, as today).
    */
   returnType?: TypeExpr;
+  /**
+   * Set when the declared return type is optional (`def f(): T?`, optional
+   * values). The body may `return` a `T?` or a `T`; a call to such a def yields
+   * an optional value that the caller must coalesce with `??`. Absent for a
+   * definite return type or an untyped def.
+   */
+  returnTypeOptional?: boolean;
   /** Optional workflow-scoped config (overrides module-level config for steps inside this workflow). */
   metadata?: DefMetadata;
   loc: SourceLoc;
@@ -359,6 +416,12 @@ export type StepDef =
       subject: string;
       operator: "==" | "!=" | "=~" | "!~";
       operand: { kind: "string_literal"; value: string } | { kind: "regex"; source: string };
+      /**
+       * Set when the subject is `subject ?? default` (optional values). `??` binds
+       * tighter than the comparison operator, so the coalesced value is the
+       * subject compared against `operand`. `coalesce.source` equals `subject`.
+       */
+      coalesce?: Coalesce;
       body: StepDef[];
       /** Optional `else { ... }` branch on `} else {`. */
       elseBody?: StepDef[];
@@ -378,6 +441,12 @@ export type StepDef =
       iterVar: string;
       sourceVar: string;
       sourceLoc: SourceLoc;
+      /**
+       * Set when the source is `sourceVar ?? default` (optional values): an
+       * optional array field iterated with a default. `coalesce.source` equals
+       * `sourceVar`; `default` is an array literal (`[]` or `[ … ]`).
+       */
+      coalesce?: Coalesce;
       body: StepDef[];
       loc: SourceLoc;
     }

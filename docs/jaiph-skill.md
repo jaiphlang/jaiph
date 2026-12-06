@@ -108,6 +108,7 @@ This skill is published independently of the Jaiph repository. Open the absolute
 - Writing `if` without a comparison (use `if x == "value" { … }`, where the right side is a string or regex literal) — see [https://jaiph.org/reference/grammar](https://jaiph.org/reference/grammar).
 - Giving a parameter a default value (parameters are bare names, optionally typed with a record type like `r: Review`) — see [https://jaiph.org/reference/grammar](https://jaiph.org/reference/grammar).
 - Trying to turn a JSON string into a record in the program (there is no `as`; declare `returns T` on the prompt or script that produced it) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
+- Using an optional value without `??` (reading a `T?` field, binding, or return bare is `E_VALIDATE`; write `<expr> ?? <default>`, where the default is a literal or a bare name) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Capturing without `const`, or rebinding an immutable name — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - `$name`, `$(…)`, or `${var:-default}` in an orchestration string instead of a script body — use `${name}` for a reference, or `\$` for a literal `$` (`\${HOME}`, `cost \$5`) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Interpolating a prompt result into shell code instead of passing it through argv or `stdin` — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).

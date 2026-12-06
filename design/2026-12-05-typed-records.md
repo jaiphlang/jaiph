@@ -187,8 +187,8 @@ There is still no field assignment, spread, or arithmetic. A literal is a value;
 | Field access | `r.a.b.c`, any depth, every segment checked statically. Allowed wherever `IDENT.IDENT` is allowed today: `${…}`, bare in `return` / call args / `if` / `match` subjects, and as a literal field value. |
 | Reading a scalar or enum field | Its text (`number` uses JSON number text, `boolean` is `true` / `false`). |
 | Reading a record or array field | A record value of that type. In a string context it widens to canonical JSON. |
-| Reading an absent optional field | `""` in a string context, and it compares as `""`. There is no null value. |
-| Optional record or array fields | Usable only in string contexts in the first version. Reaching through one (`r.opt.x`), binding it, or passing it to a typed parameter is `E_VALIDATE` (`"opt" is optional; read it as text or make it required`). |
+| Reading an optional field | The value has type `T?`. It flows as-is through a `const`, a `: T?` return, or an optional literal field; every other use reads it to a definite `T` with `?? <default>`. There is no implicit `""` and no null value (see the [2026-12-06 note](#note-2026-12-06-optional-values-flow)). |
+| Optional values of any type | Flow through `const`, `: T?` returns, and optional literal fields, and turn definite with `?? <default>` everywhere else. Reaching through an optional segment keeps the whole path optional (map semantics): `r.user.name` is `string?` when `user` or `name` is optional, and is absent when any segment along the way is absent (see the [2026-12-06 note](#note-2026-12-06-optional-values-flow)). |
 | `if` / `match` on an enum field | The literal on the right of `==` / `!=`, and every `match` arm string, must be one of the enum literals (`E_VALIDATE`, listing them). Regex arms are unchecked. |
 | `if` / `match` on a whole record or array | `E_VALIDATE`. Compare a field. |
 | `const r2 = r` | `r2` keeps type `T`. Today a bare-identifier const desugars to `"${r}"` (a string). For record-typed sources it must not. |
@@ -299,3 +299,39 @@ The grammar lives in one place, `src/prompt-schema.ts`, so the compiler and runt
 - a bare optional type such as `type X = T?` → `E_VALIDATE a type cannot be optional; write ? where the type is used`
 
 Typed records are unreleased, so there is no compatibility form. Optional values flowing through the program, `??`, optional parameters, and optional returns build on this change in later work.
+
+
+### 2026-12-06 — optional values flow; use them with `??` {#note-2026-12-06-optional-values-flow}
+
+**Breaking.** `T?` is now a **static type** that flows through the program, not a string-only field read. This ships the "Optional record fields as typed bindings" [follow-up](#follow-ups-not-queued) above — without a narrowing rule: the default is supplied at the use site with `??`, not inferred from a flow analysis.
+
+- **`T?` is a type.** An optional value can be stored in a `const` or returned from a `def … : T?` as-is. Optionality propagates through field paths with **map semantics**: `r.user.name` is `string?` when `user` **or** `name` is optional, and is absent when any segment along the way is absent. There is no `.?` operator, no null, no narrowing, no `exists`, and no implicit `""`.
+- **Every other use needs `??`.** A bare optional is `E_VALIDATE` (`"<path>" is optional; write <path> ?? <default>`) in `${…}`, an `if` / `match` subject, a `for` source, a call argument, `send`, a `return` in a def **without** `?`, `stdin`, and a required record-literal field.
+- **`<optional expr> ?? <default>` has the definite type `T`** — the source's declared type, not the default's. `r.verdict ?? "pass"` keeps the enum type; `r.meta ?? { … }` is a record. A `??` whose left side is already definite is `E_VALIDATE` at the `??` column (`"<path>" is never missing; remove ?? and its default`).
+- **Defaults** are a literal (`""`, `"pass"`, a number, `true` / `false`, `[]`, `[ … ]`, `{ … }`) or a bare name of a definite binding. A call, prompt, inline script, nested `??`, or parenthesised form is `E_PARSE` (`?? default must be a literal or a name`). The default must be assignable to `T` (an enum default must be a member, `[]` fits any array, a record literal has exactly the declared fields); a mismatch uses the usual assignability message prefixed `default for "<path>": `.
+- **Precedence.** `??` binds tighter than `==`, `!=`, `=~`, `!~`, so `if r.verdict ?? "pass" == "fail"` means `(r.verdict ?? "pass") == "fail"`.
+- **Inside `${…}`** a string-literal default parses — `"hi ${r.name ?? "anon"}"`, `"${name ?? ""}"` — with `\$` escapes and a `}` inside the default string working. The valid `${…}` forms are `${name}`, `${name.field…}`, `${ref(args)}`, and now `${<optional expr> ?? <default>}` (single spaces around `??`).
+- `def f(): T?` is allowed; a `return` in the body may give a `T?` or a `T`.
+- The formatter emits `a ?? b` and `): T?` with single spaces and round-trips. `jaiph graph` shows the expression text unchanged.
+- Canonical JSON (`${r}`) still omits absent / null fields and keeps present-empty ones (`{"f":""}`, `{"f":[]}`, `{"f":{}}`).
+
+```jh
+type User = { name: string? }
+type R = { title: string, user: User?, verdict: "pass" | "fail"?, tags: [string]?, meta: { owner: string }? }
+
+def pick_name(r: R): string? {
+  return r.user.name                 # optional chain → string?; allowed because the return type is optional
+}
+
+export def main() {
+  const r = load()
+  const name = r.user.name           # const carries string?
+  log "hello ${name ?? "Josh"}"
+  const n = pick_name(r)             # string?
+  if r.verdict ?? "pass" == "fail" { … }
+  for t in r.tags ?? [] { … }
+  const m = r.meta ?? { owner: "nobody" }   # m: { owner: string }
+  const copy = { title: r.title, user: r.user }   # optional field of a literal: passed as is
+  log "${r}"                         # whole record: absent fields omitted, no ?? needed
+}
+```

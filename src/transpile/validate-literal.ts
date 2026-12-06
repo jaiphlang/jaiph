@@ -70,6 +70,11 @@ export function inferExprType(expr: Expr, ctx: LiteralTypeCtx): InferResult {
   if (expr.kind === "inline_script" || expr.kind === "match" || expr.kind === "shell" || expr.kind === "bare_ref") {
     return { ok: true, type: STRING };
   }
+  if (expr.kind === "coalesce") {
+    // `source ?? default` is definite of the source's declared type (optional
+    // values). The default-assignability check lives in the coalesce validator.
+    return { ok: true, type: refType(expr.coalesce.source, ctx) };
+  }
   // literal
   const whole = WHOLE_INTERP_RE.exec(expr.raw);
   if (whole) return { ok: true, type: refType(whole[1]!, ctx) };

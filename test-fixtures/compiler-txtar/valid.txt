@@ -1571,3 +1571,85 @@ echo "${arr[0]} and ${missing:-default} and $HOME"
 export def main() {
   sh()
 }
+
+=== optional values: slots accept optional as-is, ?? everywhere else
+# @expect ok
+--- input.jh
+type User = { name: string? }
+type R = {
+  title: string,
+  user: User?,
+  verdict: "pass" | "fail"?,
+  tags: [string]?,
+  meta: { owner: string }?,
+  count: number?,
+  ok: boolean?,
+}
+def pick_name(r: R): string? {
+  return r.user.name
+}
+def whole(r: R): User? {
+  return r.user
+}
+export def main() {
+  const r = prompt "x" returns R
+  const name = r.user.name
+  const u = r.user
+  const n = pick_name(r)
+  log "hi ${name ?? "Josh"}"
+  log "hi ${r.user.name ?? "Josh"}"
+  log "n=${n ?? "none"}"
+  if r.verdict ?? "pass" == "fail" {
+    log "f"
+  }
+  const v = match r.verdict ?? "pass" {
+    "pass" => "a"
+    _ => "b"
+  }
+  for t in r.tags ?? [] {
+    log "${t}"
+  }
+  const m = r.meta ?? { owner: "nobody" }
+  log "${m.owner}"
+  const copy = { title: r.title, user: r.user }
+  log "${copy}"
+  log "${r}"
+}
+
+=== optional values: every ?? default kind and default-is-name
+# @expect ok
+--- input.jh
+type R = {
+  s: string?,
+  n: number?,
+  b: boolean?,
+  e: "a" | "b"?,
+  xs: [string]?,
+  m: { x: string }?,
+}
+export def main() {
+  const r = prompt "x" returns R
+  const d = "fallback"
+  const a = r.s ?? "D"
+  const a2 = r.s ?? d
+  const c = r.n ?? 7
+  const bb = r.b ?? true
+  const ee = r.e ?? "b"
+  const empty = r.xs ?? []
+  const some = r.xs ?? ["d"]
+  const rec = r.m ?? { x: "d" }
+  log "${a} ${a2} ${c} ${bb} ${ee} ${empty} ${some} ${rec}"
+}
+
+=== optional values: map chaining through one and two optional segments
+# @expect ok
+--- input.jh
+type Inner = { name: string? }
+type Mid = { inner: Inner? }
+type R = { mid: Mid? }
+export def main() {
+  const r = prompt "x" returns R
+  const one = r.mid.inner ?? { name: "x" }
+  log "one ${one}"
+  log "two ${r.mid.inner.name ?? "anon"}"
+}

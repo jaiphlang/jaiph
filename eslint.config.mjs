@@ -99,7 +99,7 @@ export default [
     files: ["src/runtime/kernel/node-workflow-runtime.ts"],
     rules: {
       "import/max-dependencies": ["error", { max: 27, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 1941, skipBlankLines: true, skipComments: true }],
+      "max-lines": ["error", { max: 2127, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -118,7 +118,34 @@ export default [
     files: ["src/parse/stmt-return.ts"],
     rules: {
       "import/max-dependencies": ["error", { max: 9, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 157, skipBlankLines: true, skipComments: true }],
+      "max-lines": ["error", { max: 161, skipBlankLines: true, skipComments: true }],
+    },
+  },
+  {
+    // 454 counted lines + 6 distinct runtime imports (measured 2026-12-06): the
+    // single recursive block-scoped def walk. Optional values (T? flow with ??)
+    // added the per-const / per-call / per-return optionality binding and the
+    // `?? default` for-source element typing; the coalesce checker itself lives in
+    // the validate-coalesce.ts sibling, not here. Splitting the descend walk into
+    // sibling binders is a multi-file decomposition deferred as follow-up. Maxima
+    // pinned to the measured values; lower them on split.
+    files: ["src/transpile/validate-def-scope.ts"],
+    rules: {
+      "import/max-dependencies": ["error", { max: 6, ignoreTypeImports: true }],
+      "max-lines": ["error", { max: 454, skipBlankLines: true, skipComments: true }],
+    },
+  },
+  {
+    // 408 counted lines + 7 distinct runtime imports (measured 2026-12-06): the
+    // shared call-shape / string-content / channel validator helpers. Optional
+    // values added the coalesce call-arg branch and the string-coalesce entry
+    // (`validateStringOptionals`, which itself lives in validate-coalesce.ts). A
+    // split of this helper grab-bag is deferred as follow-up. Maxima pinned to the
+    // measured values; lower them on split.
+    files: ["src/transpile/validate-step-helpers.ts"],
+    rules: {
+      "import/max-dependencies": ["error", { max: 7, ignoreTypeImports: true }],
+      "max-lines": ["error", { max: 408, skipBlankLines: true, skipComments: true }],
     },
   },
 ];

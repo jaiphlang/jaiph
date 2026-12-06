@@ -1,6 +1,6 @@
 import type { StepDef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
-import { parseTypeExpr } from "../prompt-schema";
+import { parseDefReturnType, parseTypeExpr } from "../prompt-schema";
 import type { Token } from "./lexer";
 import { fail, failTypeParse, parseParamList } from "./core";
 import { declHead, isPunct, keyOf } from "./body-cursor";
@@ -17,6 +17,8 @@ export interface DefHeader {
   exported: boolean;
   /** Declared return type (`def name(params): T { … }`), absent when untyped. */
   returnType?: TypeExpr;
+  /** Set when the declared return type is optional (`def f(): T?`). */
+  returnTypeOptional?: boolean;
   /** Declared parameter types (`def apply(r: Review, note)`), by name; absent when none. */
   paramTypes?: Record<string, TypeExpr>;
 }
@@ -72,8 +74,10 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
     );
   }
 
-  // Optional `: type_expr` return annotation between `)` and `{`.
+  // Optional `: type_expr` return annotation between `)` and `{`. A trailing `?`
+  // (`def f(): T?`) makes the return optional (optional values).
   let returnType: TypeExpr | undefined;
+  let returnTypeOptional = false;
   let braceText = after;
   if (close !== -1) {
     const ann = splitReturnAnnotation(after);
@@ -83,7 +87,7 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
       if (typeText === "") {
         fail(filePath, `def return type is empty: write the type after ':' (def ${name}(): Review { … })`, lineNo, colonCol);
       }
-      const parsed = parseTypeExpr(typeText);
+      const parsed = parseDefReturnType(typeText);
       if (!parsed.ok) {
         failTypeParse(filePath, parsed.code, parsed.message, lineNo, colonCol + 1);
       }
@@ -91,6 +95,7 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
         fail(filePath, `def declarations require braces: def ${name}(): ${typeText} { … }`, lineNo, colonCol);
       }
       returnType = parsed.type;
+      returnTypeOptional = parsed.optional;
       braceText = ann.bodyRest;
     }
   }
@@ -147,6 +152,7 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
     params,
     exported: head.at === 1,
     ...(returnType !== undefined ? { returnType } : {}),
+    ...(returnTypeOptional ? { returnTypeOptional: true } : {}),
     ...(Object.keys(paramTypes).length > 0 ? { paramTypes } : {}),
   };
 }

@@ -1,5 +1,5 @@
 import type { NodeTrivia, Trivia } from "../parser";
-import type { Arg, Expr, TypeRef } from "../types";
+import type { Arg, Coalesce, CoalesceDefault, Expr, TypeRef } from "../types";
 
 // Small formatter helpers shared by the module/declaration emitter (`emit.ts`)
 // and the step/expression emitter (`emit-steps.ts`). Kept in a dependency-free
@@ -29,6 +29,7 @@ export function formatArgs(args: Arg[] | undefined, closeIndent = "", bodyIndent
     .map((a) => {
       if (a.kind === "var") return a.name;
       if (a.kind === "record_lit") return emitDataLiteralInline(a.value);
+      if (a.kind === "coalesce") return emitCoalesce(a.coalesce);
       if (a.raw.startsWith('"') && a.raw.includes("\n")) {
         const body = decodeTripleQuotedInner(a.raw)
           .split("\n")
@@ -65,6 +66,18 @@ function emitDataValueInline(expr: Expr): string {
   if (expr.kind === "record_lit" || expr.kind === "array_lit") return emitDataLiteralInline(expr);
   if (expr.kind === "literal") return expr.raw;
   return "";
+}
+
+/** Render a coalesce `source ?? default` with single spaces around `??`. */
+export function emitCoalesce(c: Coalesce): string {
+  return `${c.source} ?? ${emitCoalesceDefault(c.default)}`;
+}
+
+/** Render a `??` default: a literal raw, a bare name, or an inline data literal. */
+export function emitCoalesceDefault(d: CoalesceDefault): string {
+  if (d.kind === "literal") return d.raw;
+  if (d.kind === "name") return d.name;
+  return emitDataLiteralInline(d.value);
 }
 
 /** The `{head}` first line plus `tail` continuation lines of an Expr value. */

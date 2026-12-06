@@ -1,7 +1,7 @@
 import type { Expr, DefRef } from "../types";
 import { createTrivia, type Trivia } from "./trivia";
 import { fail, indexedBareRefBracket, INDEXING_MESSAGE, rejectTrailingContent } from "./core";
-import { parseCallRefMultiline, parseCallRef } from "./call-args";
+import { parseCallRefMultiline, parseCallRef, coalesceFromText } from "./call-args";
 import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw, validateInterpolation } from "./triple-quote";
 import { parseAnonymousInlineScript, startsScript } from "./inline-script";
 import type { BodyCursor } from "./body-cursor";
@@ -170,6 +170,14 @@ export function parseConstRhs(
       value: { kind: "call", callee, args: call.args },
       next: call.next,
     };
+  }
+  // `const x = <optional source> ?? <default>` (optional values): a top-level `??`
+  // on a plain value RHS. Checked after the keyword / string / call dispatches so a
+  // `??` inside a `match` subject or a string is handled there, not here.
+  const headCol = col + (rhs.length - head.length);
+  const coalesce = coalesceFromText(head, filePath, lineNo, headCol);
+  if (coalesce) {
+    return { value: { kind: "coalesce", coalesce }, next: cursor.next(at) };
   }
   validateConstBashExpr(filePath, head, lineNo, col);
   // Indexing a record / array field (`r.list[0]`) is not a grammar form.

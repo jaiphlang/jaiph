@@ -869,7 +869,7 @@
       "line": 5,
       "col": 12,
       "code": "E_VALIDATE",
-      "message": "\"changes\" is optional; make it required to iterate it"
+      "message": "\"r.changes\" is optional; write r.changes ?? <default>"
     }
   ],
   "validate-errors.txt > for over a def-local const string is rejected (arrays only)": [
@@ -1005,6 +1005,114 @@
       "col": 3,
       "code": "E_VALIDATE",
       "message": "array elements cannot be optional"
+    }
+  ],
+  "validate-errors.txt > optional values: bare optional in interpolation needs ?? (rule 3)": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "\"r.name\" is optional; write r.name ?? <default>"
+    }
+  ],
+  "validate-errors.txt > optional values: bare optional if subject needs ?? (rule 3)": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "\"r.name\" is optional; write r.name ?? <default>"
+    }
+  ],
+  "validate-errors.txt > optional values: bare optional match subject needs ?? (rule 3)": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 13,
+      "code": "E_VALIDATE",
+      "message": "\"r.verdict\" is optional; write r.verdict ?? <default>"
+    }
+  ],
+  "validate-errors.txt > optional values: bare optional for source needs ?? (rule 3)": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 12,
+      "code": "E_VALIDATE",
+      "message": "\"r.tags\" is optional; write r.tags ?? <default>"
+    }
+  ],
+  "validate-errors.txt > optional values: bare optional call argument needs ?? (rule 3)": [
+    {
+      "file": "input.jh",
+      "line": 7,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "\"r.name\" is optional; write r.name ?? <default>"
+    }
+  ],
+  "validate-errors.txt > optional values: bare optional return in a definite def needs ?? (rule 3)": [
+    {
+      "file": "input.jh",
+      "line": 3,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "\"r.name\" is optional; write r.name ?? <default>"
+    }
+  ],
+  "validate-errors.txt > optional values: map chaining through an optional segment is optional (rule 3)": [
+    {
+      "file": "input.jh",
+      "line": 5,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "\"r.user.name\" is optional; write r.user.name ?? <default>"
+    }
+  ],
+  "validate-errors.txt > optional values: ?? on a definite field is E_VALIDATE (rule 4)": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 22,
+      "code": "E_VALIDATE",
+      "message": "\"r.name\" is never missing; remove ?? and its default"
+    }
+  ],
+  "validate-errors.txt > optional values: ?? default must be assignable (rule 5, scalar)": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 22,
+      "code": "E_VALIDATE",
+      "message": "default for \"r.name\": expected string, got number"
+    }
+  ],
+  "validate-errors.txt > optional values: ?? default must be an enum member (rule 5, enum)": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 23,
+      "code": "E_VALIDATE",
+      "message": "default for \"r.verdict\": \"nope\" is not one of \"pass\" | \"fail\""
+    }
+  ],
+  "validate-errors.txt > optional values: ?? default bare name must be a definite binding (rule 5)": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 20,
+      "code": "E_VALIDATE",
+      "message": "default for \"r.name\": unknown name \"missing\""
+    }
+  ],
+  "validate-errors.txt > optional values: ?? default cannot be a call (rule 5, E_PARSE)": [
+    {
+      "file": "input.jh",
+      "line": 7,
+      "col": 23,
+      "code": "E_PARSE",
+      "message": "?? default must be a literal or a name"
     }
   ],
   "validate-errors-multi-module.txt > duplicate import alias": [

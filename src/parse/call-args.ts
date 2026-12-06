@@ -4,6 +4,8 @@ import { lex, type Token } from "./lexer";
 import type { BodyCursor } from "./body-cursor";
 import { blockBody, dedentTripleQuotedBody, tripleQuoteBodyToRaw } from "./triple-quote";
 import { parseDataLiteralTokens } from "./data-literal";
+import { buildCoalesce, findCoalesceToken } from "./coalesce";
+export { coalesceFromText } from "./coalesce";
 import { validateInterpolation } from "./interpolation-check";
 
 /** Thrown when an argument list reaches end of input before its closing `)`. */
@@ -23,6 +25,14 @@ function tripleStringRaw(tok: Token): string {
 /** One argument from its tokens: a bare (dotted) identifier is a variable, anything else a literal. */
 function argFromTokens(filePath: string, source: string, toks: Token[], out: Arg[]): void {
   if (toks.length === 0) return;
+  // `f(<optional source> ?? <default>)` (optional values): a coalesce argument.
+  if (findCoalesceToken(toks) !== -1) {
+    const coalesce = buildCoalesce(toks, filePath);
+    if (coalesce) {
+      out.push({ kind: "coalesce", coalesce });
+      return;
+    }
+  }
   // A `{ … }` / `[ … ]` argument is a data-only record / array literal.
   if (toks[0]!.kind === "punct" && (toks[0]!.text === "{" || toks[0]!.text === "[")) {
     out.push({ kind: "record_lit", value: parseDataLiteralTokens(toks, filePath) });

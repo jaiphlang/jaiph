@@ -2,6 +2,11 @@ import type { Diagnostics } from "../diagnostics";
 import { findJaiphInterpolation, isJaiphInterpolationRef, jaiphInterpolationInScriptMessage, parseNestedCallArg, scanInlineCaptures } from "../parser";
 import { schemaFieldNames } from "../prompt-schema";
 import { validateDottedRef, validateFieldAccess } from "./validate-field-path";
+import { validateCoalesce, validateStringOptionals } from "./validate-coalesce";
+// Re-exported so the step / expr validators reach the optional-value helpers
+// through this single already-imported module (keeps their fan-out at the cap).
+export { validateCoalesce } from "./validate-coalesce";
+export { optionalUseMessage, resolveSourceInfo } from "./validate-field-path";
 import { classifyLiteralField } from "../literal-field";
 export { checkSubjectLeaf, resolveForSource, resolveSubjectLeaf, validateDottedRef, wholeInterpolationPath } from "./validate-field-path";
 import type { Arg, Expr, jaiphModule, TypeRef } from "../types";
@@ -97,8 +102,11 @@ export function validateDotFieldRefs(
   loc: { line: number; col: number },
   ctx: ValidatorCtx,
 ): void {
-  for (const ref of extractDotFieldRefs(content)) {
-    validateFieldAccess(ref.varName, ref.segments, loc, ctx, "string");
+  // `${path ?? default}` coalesces and bare optional `${name}` uses are validated
+  // and blanked out first (optional values); the remainder is dot-field refs.
+  const stripped = validateStringOptionals(content, loc, ctx);
+  for (const ref of extractDotFieldRefs(stripped)) {
+    validateFieldAccess(ref.varName, ref.segments, loc, ctx, "use");
   }
 }
 
@@ -179,6 +187,12 @@ export function validateArgVarRefs(
       validateDataLiteralArgRefs(a.value, loc, knownVars, recoverBindings, ctx);
       continue;
     }
+    if (a.kind === "coalesce") {
+      // `f(<optional source> ?? <default>)` — every parameter is a required slot
+      // (optional values), so the argument must be coalesced; validate it.
+      validateCoalesce(a.coalesce, ctx);
+      continue;
+    }
     if (a.kind === "literal") {
       // Unquoted `${…}` is only valid inside strings. Call args must use bare
       // identifiers / bare IDENT.IDENT (or a quoted string that embeds ${…}).
@@ -200,7 +214,7 @@ export function validateArgVarRefs(
     if (a.name.includes(".")) {
       // Bare IDENT.… — deep record field access passed as an argument (value
       // context: passing an optional record/array field is rejected).
-      validateDottedRef(a.name, loc, ctx, "value");
+      validateDottedRef(a.name, loc, ctx, "use");
       continue;
     }
     if (recoverBindings?.has(a.name)) continue;
@@ -244,7 +258,7 @@ function validateDataLiteralArgRefs(
       validateDotFieldRefs(cls.inner, loc, ctx);
     } else if (cls.kind === "ref") {
       if (cls.path.includes(".")) {
-        validateDottedRef(cls.path, loc, ctx, "value");
+        validateDottedRef(cls.path, loc, ctx, "slot");
       } else if (!knownVars.has(cls.path) && !recoverBindings?.has(cls.path)) {
         ctx.diag.error(
           ctx.ast.filePath,
@@ -412,11 +426,11 @@ export function resolveDefReturnSpec(
   ref: string,
   ast: jaiphModule,
   refCtx: RefResolutionContext,
-): { returnType?: TypeExpr; modulePath: string } | undefined {
+): { returnType?: TypeExpr; returnTypeOptional?: boolean; modulePath: string } | undefined {
   const parts = ref.split(".");
   const pick = (mod: jaiphModule | undefined, name: string, modulePath: string) => {
     const d = mod?.defs.find((x) => x.name === name);
-    return d ? { returnType: d.returnType, modulePath } : undefined;
+    return d ? { returnType: d.returnType, returnTypeOptional: d.returnTypeOptional, modulePath } : undefined;
   };
   if (parts.length === 1) return pick(ast, parts[0]!, ast.filePath);
   if (parts.length === 2) {

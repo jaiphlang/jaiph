@@ -11,7 +11,7 @@ import {
   isReservedBuiltinName,
   SINGLE_QUOTE_MESSAGE,
 } from "./core";
-import { parseCallRef } from "./call-args";
+import { parseCallRef, coalesceFromText } from "./call-args";
 import { parseAnonymousInlineScript } from "./inline-script";
 import { firstToken, startsScript } from "./slice-lexer";
 import { parseConstValue, tryParseAnnotatedConst } from "./const-literal";
@@ -104,6 +104,18 @@ function tryParsePipelineStage(c: BlockCtx, col: number, s: string): { expr: Exp
   };
 }
 
+/** Index of the first `->` outside a double-quoted string in `s`, or -1. */
+function arrowOutsideQuotes(s: string): number {
+  let inStr = false;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i]!;
+    if (ch === "\\") { i += 1; continue; }
+    if (ch === '"') inStr = !inStr;
+    else if (!inStr && ch === "-" && s[i + 1] === ">") return i;
+  }
+  return -1;
+}
+
 /** The `stdin` producer: a call / inline script whose output streams in, or a value. */
 function parseStdinProducer(
   c: BlockCtx,
@@ -122,6 +134,17 @@ function parseStdinProducer(
       ...(producerCall.args ? { args: producerCall.args } : {}),
     };
     return { stdin, afterOperand: producerCall.rest.trimStart(), producerIsCall: true };
+  }
+  // `stdin <optional source> ?? <default> -> ref()` (optional values): the value
+  // spans spaces up to the first top-level `->`, so split there before tokenizing.
+  if (t.includes("??")) {
+    const arrow = arrowOutsideQuotes(t);
+    if (arrow !== -1) {
+      const coalesce = coalesceFromText(t.slice(0, arrow).trim(), c.filePath, c.innerNo, stdinCol);
+      if (coalesce) {
+        return { stdin: { kind: "coalesce", coalesce }, afterOperand: t.slice(arrow).trimStart(), producerIsCall: false };
+      }
+    }
   }
   const { operand, rest } = takeStdinOperand(c.filePath, t);
   const stdin = stdinOperandToExpr(c.filePath, c.innerNo, stdinCol, operand, c.trivia);

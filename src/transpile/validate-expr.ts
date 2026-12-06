@@ -21,11 +21,14 @@ import {
   extractConstScriptName,
   makeImportedKindLookup,
   makeSubEnv,
+  optionalUseMessage,
   promptBareIdentifier,
   resolvePromptDef,
+  resolveSourceInfo,
   resolveSubjectLeaf,
   validateArgVarRefs,
   validateArity,
+  validateCoalesce,
   validateDotFieldRefs,
   validateDottedRef,
   validateInlineStringCaptures,
@@ -75,12 +78,25 @@ export function validateExpr(
         validateCallable({ kind: "call", callee: arm.body.callee, args: arm.body.args }, ctx);
       }
     }
+    const matchProbe = {
+      kind: "match" as const,
+      literals: expr.match.arms.flatMap((arm) => stringLiteralPatterns(arm.pattern)),
+    };
+    // `match subject ?? default { … }` (optional values): validate the coalesce and
+    // check arm literals against the source's definite type `T`.
+    if (expr.match.coalesce) {
+      const t = validateCoalesce(expr.match.coalesce, ctx);
+      if (t) checkSubjectLeaf({ kind: "leaf", type: t, name: expr.match.subject }, expr.match.loc, ctx, matchProbe);
+      return;
+    }
+    const info = resolveSourceInfo(expr.match.subject, ctx);
+    if (info.kind === "typed" && info.optional) {
+      ctx.diag.error(ctx.ast.filePath, expr.match.loc.line, expr.match.loc.col, "E_VALIDATE", optionalUseMessage(expr.match.subject));
+      return;
+    }
     const leaf = resolveSubjectLeaf(expr.match.subject, expr.match.loc, ctx);
     if (leaf.kind === "leaf") {
-      checkSubjectLeaf(leaf, expr.match.loc, ctx, {
-        kind: "match",
-        literals: expr.match.arms.flatMap((arm) => stringLiteralPatterns(arm.pattern)),
-      });
+      checkSubjectLeaf(leaf, expr.match.loc, ctx, matchProbe);
     }
     validateSubjectForwardConst(expr.match.subject, expr.match.loc, ctx);
     return;
@@ -91,6 +107,10 @@ export function validateExpr(
   }
   if (expr.kind === "record_lit" || expr.kind === "array_lit") {
     validateLiteralRefs(expr, stepLoc, ctx, (v, loc, c) => validateExpr(v, loc, "const", c));
+    return;
+  }
+  if (expr.kind === "coalesce") {
+    validateCoalesce(expr.coalesce, ctx);
     return;
   }
   if (expr.kind === "bare_ref") {
@@ -154,7 +174,15 @@ function validateLiteralExpr(
       const retInner = stripDoubleQuotes(expr.raw);
       validateInlineStringCaptures(retInner, stepLoc, ctx);
       if (ctx.scope.withPromptSchemas) {
-        validateDotFieldRefs(retInner, stepLoc, ctx);
+        // A whole-value return path (`return r.user.name`) is a return slot: an
+        // optional value is allowed here and the `: T?` rule is enforced in
+        // `validate-def-scope`. Interpolated-string refs stay a `use` (need `??`).
+        const retPath = wholeInterpolationPath(expr.raw);
+        if (retPath !== undefined && retPath.includes(".")) {
+          validateDottedRef(retPath, stepLoc, ctx, "slot");
+        } else {
+          validateDotFieldRefs(retInner, stepLoc, ctx);
+        }
       }
       validateSimpleInterpolationIdentifiers(
         retInner,
@@ -196,7 +224,7 @@ function validateLiteralExpr(
     // array field is rejected (reading one as text in a string stays legal).
     const bindPath = label === "const" ? wholeInterpolationPath(expr.raw) : undefined;
     if (bindPath !== undefined && bindPath.includes(".")) {
-      validateDottedRef(bindPath, stepLoc, ctx, "value");
+      validateDottedRef(bindPath, stepLoc, ctx, "slot");
     } else {
       validateDotFieldRefs(inner, stepLoc, ctx);
     }

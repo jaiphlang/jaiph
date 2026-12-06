@@ -62,7 +62,7 @@ function validateFieldValue(
   }
   if (cls.kind === "ref") {
     if (cls.path.includes(".")) {
-      validateDottedRef(cls.path, stepLoc, ctx, "value");
+      validateDottedRef(cls.path, stepLoc, ctx, "slot");
     } else if (!ctx.knownVars.has(cls.path) && !ctx.recoverBindings?.has(cls.path)) {
       ctx.diag.error(
         ctx.ast.filePath,

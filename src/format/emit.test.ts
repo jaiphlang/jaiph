@@ -63,6 +63,30 @@ describe("emitModule", () => {
     assert.equal(roundTrip(source), source);
   });
 
+  it("formats optional def return types and ?? coalesce with single spaces (optional values)", () => {
+    const source = [
+      'type R = { name: string?, verdict: "pass" | "fail"?, tags: [string]? }',
+      "",
+      "def pick(r: R): string? {",
+      "  return r.name",
+      "}",
+      "",
+      "export def main(r: R) {",
+      '  log "hi ${r.name ?? "Josh"}"',
+      '  const d = r.name ?? "D"',
+      "  const m = r.meta ?? { owner: \"nobody\" }",
+      "  if r.verdict ?? \"pass\" == \"fail\" {",
+      "    log \"f\"",
+      "  }",
+      "  for t in r.tags ?? [] {",
+      '    log "${t}"',
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
   it("formats array and scalar def return types", () => {
     const source = [
       "def tags(): [string] {",

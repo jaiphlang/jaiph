@@ -11,10 +11,13 @@ import type { StepDef } from "../types";
 import {
   checkSubjectLeaf,
   makeImportedKindLookup,
+  optionalUseMessage,
   resolveForSource,
   resolveScriptDef,
+  resolveSourceInfo,
   resolveSubjectLeaf,
   validateChannelRef,
+  validateCoalesce,
   validateDotFieldRefs,
   validateInlineStringCaptures,
   validateSubjectForwardConst,
@@ -305,21 +308,40 @@ function validateIfStep(s: StepDef, ctx: ValidatorCtx): void {
       );
     }
   }
+  const probe = { kind: "if" as const, operator: s.operator, operand: s.operand };
+  // `if subject ?? default <op> operand` (optional values): validate the coalesce
+  // and check the comparison against the source's definite type `T`.
+  if (s.coalesce) {
+    const t = validateCoalesce(s.coalesce, ctx);
+    if (t) checkSubjectLeaf({ kind: "leaf", type: t, name: s.subject }, s.loc, ctx, probe);
+    return;
+  }
+  const info = resolveSourceInfo(s.subject, ctx);
+  if (info.kind === "typed" && info.optional) {
+    ctx.diag.error(ctx.ast.filePath, s.loc.line, s.loc.col, "E_VALIDATE", optionalUseMessage(s.subject));
+    return;
+  }
   const leaf = resolveSubjectLeaf(s.subject, s.loc, ctx);
   if (leaf.kind === "leaf") {
-    checkSubjectLeaf(leaf, s.loc, ctx, { kind: "if", operator: s.operator, operand: s.operand });
+    checkSubjectLeaf(leaf, s.loc, ctx, probe);
   }
   validateSubjectForwardConst(s.subject, s.loc, ctx);
 }
 
 function validateForEachStep(s: StepDef, ctx: ValidatorCtx): void {
   if (s.type !== "for_each") return;
+  // `for x in <source> ?? <default>` (optional values): validate the coalesce; the
+  // source must be an optional array and the default an assignable array.
+  if (s.coalesce) {
+    validateCoalesce(s.coalesce, ctx);
+    return;
+  }
   // `for` iterates typed arrays only: an array binding, array parameter, or a
   // dotted field whose type is `[T]` binds each element. A string, a record, an
   // optional array, a non-array field, or an unknown name is rejected, reported
   // at the source token (the name after `in`). The element type seeds the body
   // scope in `validate-def-scope.ts`, which reuses the same `resolveForSource`.
-  const src = resolveForSource(s.sourceVar, ctx.recordTypes, ctx.knownVars);
+  const src = resolveForSource(s.sourceVar, ctx, ctx.knownVars);
   if (src.kind === "error") {
     ctx.diag.error(ctx.ast.filePath, s.sourceLoc.line, s.sourceLoc.col, "E_VALIDATE", src.message);
   }

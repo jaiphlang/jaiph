@@ -2,7 +2,7 @@
 
 import type { Expr } from "../types";
 import { fail, indexedBareRefBracket, INDEXING_MESSAGE, rejectSingleQuotedString, rejectTrailingContent, SINGLE_QUOTE_MESSAGE } from "./core";
-import { parseCallRefMultiline } from "./call-args";
+import { parseCallRefMultiline, coalesceFromText } from "./call-args";
 import { parseAnonymousInlineScript } from "./inline-script";
 import { parsePromptStep } from "./prompt";
 import { parseMatchAfterKeyword } from "./match";
@@ -88,6 +88,11 @@ export function tryParseReturn(c: BlockCtx): BlockResult | null {
   if (!/^\s/.test(after)) return null;
   const returnValue = after.trim();
   const value = c.tokens[1]!;
+  // `return <optional source> ?? <default>` (optional values): a top-level `??`.
+  const coalesce = coalesceFromText(returnValue, c.filePath, c.innerNo, value.col);
+  if (coalesce) {
+    return { step: { type: "return", value: { kind: "coalesce", coalesce }, loc: retLoc }, next: c.cursor.next(c.at) };
+  }
   rejectSingleQuotedString(c.filePath, returnValue, c.innerNo, value.col);
   // Record / array literal: `return { … }` / `return [ … ]`.
   if (returnValue.startsWith("{") || returnValue.startsWith("[")) {

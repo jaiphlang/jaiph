@@ -30,6 +30,41 @@ const SIMPLE_REF_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 const INDEXING_REF_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\[/;
 /** `${ref(args)}` inline managed call shape — a ref then a parenthesised list. */
 const INLINE_CALL_RE = /^\$\{[A-Za-z_][A-Za-z0-9_.]*\s*\([^}]*\)\}/;
+/** A field path at the start of a coalesce interpolation `${path ?? default}`. */
+const COALESCE_PATH_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*/;
+/** A bare-name / number / boolean coalesce default inside `${…}`. */
+const COALESCE_NAME_DEFAULT_RE = /^(?:-?[0-9]+(?:\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*)/;
+
+/**
+ * If `${…}` at `start` is a valid coalesce interpolation `${path ?? default}`
+ * (single spaces around `??`; default a quoted string or a bare name / number /
+ * boolean), return the index just past its closing `}`. Otherwise `null`. A
+ * quoted default may contain `}` and `\"` / `\$` escapes; the scan honors them so
+ * the real closing `}` is found. Optional values.
+ */
+function matchCoalesceInterp(content: string, start: number): number | null {
+  let p = start + 2;
+  const pm = COALESCE_PATH_RE.exec(content.slice(p));
+  if (!pm) return null;
+  p += pm[0].length;
+  if (content.slice(p, p + 4) !== " ?? ") return null;
+  p += 4;
+  if (content[p] === '"') {
+    p += 1;
+    for (;;) {
+      if (p >= content.length || content[p] === "\n") return null;
+      if (content[p] === "\\") { p += 2; continue; }
+      if (content[p] === '"') { p += 1; break; }
+      p += 1;
+    }
+  } else {
+    const nm = COALESCE_NAME_DEFAULT_RE.exec(content.slice(p));
+    if (!nm) return null;
+    p += nm[0].length;
+  }
+  if (content[p] !== "}") return null;
+  return p + 1;
+}
 
 interface InterpIssue {
   /** Offset of the offending `$` within the scanned content. */
@@ -83,6 +118,13 @@ function scanInterpolation(content: string, context: string): InterpIssue | null
       };
     }
     if (next === "{") {
+      // A coalesce interpolation `${path ?? default}` is valid; skip past the
+      // whole region so a `$` / `}` inside the default string is not re-scanned.
+      const coEnd = matchCoalesceInterp(content, i);
+      if (coEnd !== null) {
+        i = coEnd - 1;
+        continue;
+      }
       const issue = classifyBrace(content, i);
       if (issue) return issue;
       continue;
