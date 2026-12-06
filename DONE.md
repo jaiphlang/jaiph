@@ -1805,3 +1805,87 @@ Rewrite every `name?:` record field in `src/**/*.test.ts` jh snippets, `test-fix
 - Runtime tests unchanged except for spelling, and still green.
 - `docs/language.md`, `docs/grammar.md` (EBNF), `docs/spec-typed-records.md`, the design doc (a dated note), and `docs/jaiph-skill.md` use `T?`; run `npm run build` to regenerate `src/runtime/embedded-assets.ts`. CHANGELOG entry under Unreleased, marked **Breaking**.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Breaking: optional values `T?` flow through the program; use them with `??`
+
+Completed: 2026-12-06
+
+Depends on the `T?` suffix task. Today an absent optional field silently reads as `""`, so a missing string and a present `""` look the same. Optional records and arrays can't be used as typed values (`"meta" is optional; read it as text or make it required`). New model: **`T?` is a static type.** An optional value can be stored or returned as it is. Every other use turns it into a definite value with `??` and a default of type `T`. **Anything else is a compile error.** There is no null, no narrowing, no `exists`, no `.?`, and no implicit `""`. Optional *parameters* and entry arguments are the next task.
+
+```jaiph
+type User = { name: string? }
+type R = { title: string, user: User?, verdict: "pass" | "fail"?, tags: [string]?, meta: { owner: string }? }
+
+def pick_name(r: R): string? {
+  return r.user.name                 # optional chain → string?; allowed because the return type is optional
+}
+
+export def main() {
+  const r = load()
+  const name = r.user.name           # const carries string?
+  log "hello ${name ?? "Josh"}"
+  log "hello ${r.user.name ?? "Josh"}"
+  const n = pick_name(r)             # string?
+  if r.verdict ?? "pass" == "fail" { … }
+  for t in r.tags ?? [] { … }
+  const m = r.meta ?? { owner: "nobody" }   # m: { owner: string }
+  const copy = { title: r.title, user: r.user }   # optional field of a literal: passed as is
+  log "${r}"                         # whole record: absent fields omitted, no ?? needed
+}
+```
+
+### Rules
+
+1. **Optional sources** have type `T?`:
+   - a field path in which **any** segment is optional. This is map semantics: `r.user.name` is `string?` when `user` or `name` is optional, and it is absent when any segment along the way is absent. No `.?` operator.
+   - a `const` bound from an optional source
+   - a call to a def declared `: T?`
+   - a `for` iterator's field paths, by the same rule
+2. **Optional slots** accept a `T?` value as it is, carrying absence:
+   - a `const` initialiser
+   - the value of an optional field in a record literal; an absent value omits the key
+   - `return` in a def declared `: T?`
+3. **Every other use needs `??`.** That covers `${…}` in any orchestration string, `if` / `match` subjects, call arguments (until the next task adds optional parameters, every parameter is a required slot), `return` in a def without `?`, `send` payloads, required record-literal fields, `for` sources, and `stdin`. A bare use is `E_VALIDATE "<path>" is optional; write <expr> ?? <default>`, which replaces today's `read it as text or make it required` and `make it required to iterate it` messages. Interpolating or passing a **whole** definite record (`${r}`, `f(r)`) is not a use of its optional fields.
+4. **`<optional expr> ?? <default>`** has the definite type `T`, the declared one rather than the default's. `r.verdict ?? "pass"` keeps the enum type, and `r.meta ?? {…}` is a record. Errors, `E_VALIDATE` at the `??` column:
+   - the left side is definite: `"<path>" is never missing; remove ?? and its default`
+5. **Defaults:** a literal (`""`, `"pass"`, a number, `true` / `false`, `[]`, `[ … ]`, `{ … }`) or a bare name of a definite binding. A call, a prompt, an inline script, a nested `??`, or a parenthesised `(a ?? b).x` is `E_PARSE ?? default must be a literal or a name`. The default must be assignable to `T` under the existing assignability rules: an enum default must be one of its members, `[]` fits any array, and a record literal has exactly the declared fields. A mismatch uses the existing message, prefixed `default for "<path>": `.
+6. **Precedence:** `??` binds tighter than `==`, `!=`, `=~`, and `!~`.
+7. **Inside `${…}`,** a string-literal default parses: `"hi ${r.name ?? "anon"}"` and `"${name ?? ""}"`. The strict-interpolation task already made every `${` either a valid form or `E_PARSE`. Add `${<optional expr> ?? <default>}` (single spaces around `??`) to its list of valid forms, and keep `\$` escapes working inside a default string. Test an escaped `\"` and a `}` inside the default.
+8. **Def return type `: T?`.** `def f(): T?` is allowed. In the body, `return` may give a `T?` or a `T`. If the body ends without `return`, that is the existing rule for typed defs; keep it.
+9. **Runtime:** represent absence explicitly, never as `""`. For example, use a per-scope absent set or a sentinel distinct from every string, carried through const bindings and `: T?` returns (`StepResult.returnRecord` or the equivalent gains an absent flag). A path walk returns absent at the first absent segment. `??` yields the default when the value is absent, and otherwise the stored value. Record and array defaults are built with `src/runtime/kernel/build-literal.ts`. Field presence uses own-property checks (`Object.hasOwn`), never `in`.
+10. **Formatter:** emits `a ?? b` and `): T?` with single spaces, and round-trips. `jaiph graph` shows expression text unchanged.
+
+### Migration in the same commit
+
+Rewrite every bare use of an optional value (`if r.name == ""`, `${r.opt}`, …) in `src/**/*.test.ts` jh snippets, `test-fixtures/`, `e2e/`, `.jaiph/*.jh`, `docs/`, and `plugins/*/test/fixtures/`. `jaiph compile .jaiph` and `jaiph test .jaiph` must pass.
+
+### Acceptance
+
+- Validator tests with line and column for every error in rules 3–5, including each use position in rule 3, plus positive tests for each slot in rule 2, each default kind in rule 5, map chaining through one and two optional segments, and `: T?` returns. Add them to `test-fixtures/compiler-txtar/` and refresh the snapshot (`UPDATE_SNAPSHOTS=1`).
+- Runtime tests, each with the value absent and present:
+  - string, enum, array (`for` over `[]` runs zero times), and record defaults
+  - a chained `r.user.name` with `user` absent, with `user` present and `name` absent, and with both present
+  - an optional value through a const
+  - a `: T?` def returning absent and present, used with `??` at the call site
+  - an absent value in an optional literal field omitting the key
+  - `${r}` still omitting absent fields
+- **Presence matrix** (a table-driven runtime test, run on the typed-script path, the `prompt … returns` path (mocked), and the typed entry-argument path). For each optional field type `string?`, `number?`, `boolean?`, `"a" | "b"?`, `[string]?`, and `{ x: string? }?`, with defaults `"D"`, `7`, `true`, `"b"`, `["d"]`, and `{ x: "d" }`:
+  - **present-empty input** (`""`, `0`, `false`, `"a"`, `[]`, `{}`): `f ?? default` yields the **stored value**, never the default. In particular, `{"name":""}` gives `""`, `[]` iterates zero times without using the default, and `{}` is a present record.
+  - **present non-empty input:** yields the stored value.
+  - **key absent (`{}`):** yields the default.
+  - **`null` (`{"f":null}`):** yields the default; null means absent.
+  - **nested `{"f":{"x":null}}`:** `f` is present, and `f.x ?? "d"` gives `"d"`.
+  - **required twins** (`string`, `[string]`, `{ x: string? }`): `""`, `[]`, and `{}` are accepted with no runtime error, while absent or `null` fails with `missing required field "f"`.
+  - **elements:** a `null` array element is always a type error (`f[0] expected string, got null`).
+  - **canonical JSON:** `${r}` keeps present-empty values (`{"f":""}`, `{"f":[]}`, `{"f":{}}`) and omits absent or null ones.
+
+  Today's behavior already matches these rules at the parse and canonical-JSON level (verified on 2026-12-06 against `dist/`). The new part is that a read through `??` must tell present-empty and absent apart.
+- Formatter round-trip tests, and parser tests for rule 7.
+- Docs:
+  - `design/2026-12-05-typed-records.md`: replace the rows "Reading an absent optional field" and "Optional record or array fields", and add a dated note.
+  - `docs/language.md`: dot-notation row, the `for` "Not iterable" row, and a new "Optional values" subsection with the example above.
+  - `docs/grammar.md`: EBNF for `??` and `: T?`, and validation catalog rows.
+  - `docs/spec-typed-records.md`: one paragraph on why use-site defaults beat null or narrowing.
+  - `docs/jaiph-skill.md`: add an authoring-mistake bullet, "using an optional value without `??`". Then run `npm run build` to regenerate `src/runtime/embedded-assets.ts`.
+- CHANGELOG under Unreleased, marked **Breaking**, with a before/after snippet.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
