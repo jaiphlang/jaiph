@@ -5,7 +5,7 @@ import { SliceLexer } from "./slice-lexer";
 import type { BodyCursor } from "./body-cursor";
 import { parseCallRef } from "./call-args";
 import { coalesceFromText } from "./coalesce";
-import { parseDataLiteralTokens } from "./data-literal";
+import { parseComprehensionFromTokens, parseDataLiteralTokens, tokensAreComprehension } from "./comprehension";
 import { lex } from "./lexer";
 import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw, validateInterpolation } from "./triple-quote";
 
@@ -40,7 +40,10 @@ export function parseSendRhs(
   // channel arrow was already split off, so parse the payload text from tokens.
   if (t.startsWith("{") || t.startsWith("[")) {
     const toks = [...lex(t, filePath, { startAt: { line: lineNo, col } })];
-    const value = parseDataLiteralTokens(toks, filePath);
+    // `send [ <expr> for x in xs … ] -> channel` is a comprehension (data-only element).
+    const value = tokensAreComprehension(toks)
+      ? parseComprehensionFromTokens(toks, t, filePath)
+      : parseDataLiteralTokens(toks, filePath);
     return { value, next: defaultNext };
   }
   if (t.startsWith('"""')) {

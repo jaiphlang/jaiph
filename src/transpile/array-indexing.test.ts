@@ -165,6 +165,16 @@ test(".length on a string is E_VALIDATE", () => {
   assert.match(msg, /E_VALIDATE.*\.length is only valid on arrays; "s" is not an array/);
 });
 
+test("an untyped-const index hints to declare it as a number", () => {
+  const msg = compileError('export def main() {\n  const xs: [string] = ["a"]\n  const i = 1\n  log "${xs[i] ?? "x"}"\n}\n');
+  assert.match(msg, /index "i" must be a non-negative integer or a number; declare it const i: number = 1/);
+});
+
+test("a string index inside `?? ` reports the real index problem", () => {
+  const msg = compileError('export def main(r) {\n  const x = r.xs["a"] ?? ""\n}\n');
+  assert.match(msg, /E_PARSE.*an index must be a non-negative integer literal or a number-typed name/);
+});
+
 // -- The bash carve-out is unchanged -----------------------------------------
 
 test("a bash script body keeps `${arr[0]}`: compiles and runs", () => {

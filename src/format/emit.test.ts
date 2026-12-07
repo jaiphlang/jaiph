@@ -1127,4 +1127,35 @@ describe("emitModule", () => {
     assert.equal(once, source);
     assert.equal(roundTrip(once), once);
   });
+
+  it("round-trips list comprehensions on one line", () => {
+    const source = [
+      "export def main(r) {",
+      "  const names = [f.name for f in r.files]",
+      "  const reviews = [review(f) for f in r.files]",
+      "  const fast = [async review(f) for f in r.files]",
+      '  const owners = [f.owner ?? "-" for f in r.files]',
+      '  const src = [f.path for f in r.files if f.kind == "src"]',
+      "  const safe = [f.name for f in r.files ?? []]",
+      "  return names",
+      "}",
+      "",
+    ].join("\n");
+    const once = roundTrip(source);
+    assert.equal(once, source);
+    assert.equal(roundTrip(once), once);
+  });
+
+  it("round-trips a comprehension as a call argument and a send payload", () => {
+    const source = [
+      "channel out",
+      "",
+      "export def main(r) {",
+      "  show([f.name for f in r.files])",
+      "  send [f.path for f in r.files] -> out",
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
 });

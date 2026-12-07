@@ -44,7 +44,9 @@ function grammarBody(): { lines: string[]; text: string } {
 // Body-line cap for grammar.md. The pre-split page was ~508 body lines; once the
 // semantic tables move to language.md the EBNF-only page fits well under this.
 // The cap is what keeps a future edit from pasting a language.md table back.
-const GRAMMAR_BODY_CAP = 380;
+// 380 -> 381: one new EBNF production (`comprehension`) for list comprehensions —
+// a syntax production, not a semantic table (meaning lives in language.md).
+const GRAMMAR_BODY_CAP = 381;
 
 test("docs-split: grammar.md body is at most 380 lines (semantic tables removed)", () => {
   const { lines } = grammarBody();

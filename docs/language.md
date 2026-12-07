@@ -501,7 +501,7 @@ const responses = {
 | Type of a literal | Without an expected type a literal gets its own anonymous type, and a plain string literal keeps its string-literal type (`"approve"`), so an unannotated `const r = { status: "approve" }` still fills an enum through `const r2: Review = r`. `"${x}"` is `string` and cannot fill an enum. An unannotated `[]`, or an array whose elements share no common type (`["a", 1]`), is `E_VALIDATE`. |
 | Annotated const | `const name: type_expr = value` checks the value is **assignable** to the type and gives the binding that type — over any value, not only literals. A value of type `S` is assignable to `T` when: `S` is the same scalar; a string literal fills `string` or an enum that contains it; an enum is a subset of the target enum (or `string`); a record has every required field of `T`, no extra field, and each field assignable; an array's element is assignable, and `[]` fills any array type. A mismatch is `E_VALIDATE` naming the field path (`changes[1].note: expected string, got number`); a string value for a record type reads `"r" is Review, got string; text becomes a record only through a prompt or script that declares returns Review`. |
 | `catch` / `recover` | Not allowed on a literal step (`E_PARSE`: bind the call to its own `const` to handle its failure). |
-| Runtime | The value is built field by field in source order, nested literals depth first. A producing field is a [force site](#value-types): its output handle is read in full, and a record never holds a handle. An `async` field instead starts in source order (each is its own child step in the run tree, labelled with its field path) while plain fields stay sequential; the literal joins every field before it is built, with no cancellation when one fails. If a field fails, the step fails with the error of the **first failing field in source order** (not the first to finish), its field path prefixed (`responses.agent2: …`); a failing plain field also stops the remaining fields. The finished value is stored canonical in the record scope and widens to canonical JSON wherever a string is expected. |
+| Runtime | The value is built field by field in source order, nested literals depth first. A producing field is a [force site](#value-types): its output handle is read in full, and a record never holds a handle. An `async` field instead starts in source order (each is its own child step in the run tree, labelled with its field path) while plain fields stay sequential; the literal joins every field before it is built, with no cancellation when one fails. At most [`run.max_async`](configuration.md#concurrency-cap-for-async-branches) `async` fields run at once. If a field fails, the step fails with the error of the **first failing field in source order** (not the first to finish), its field path prefixed (`responses.agent2: …`); a failing plain field also stops the remaining fields. The finished value is stored canonical in the record scope and widens to canonical JSON wherever a string is expected. |
 
 There is no field assignment, spread, or arithmetic — a literal is a value. To change a field, write a new literal.
 
@@ -718,6 +718,46 @@ export def main() {
 | Async handles | A typed `Handle<[T]>` source is resolved first, then iterated. A bare untyped (string) handle is a string, so iterating it is `E_VALIDATE`. |
 | Iterator name | Block-scoped to the loop body. After the loop it is out of scope, so naming it is `E_VALIDATE`. An iterator name that collides with an existing binding is `E_VALIDATE` (`for loop iterator "<x>" conflicts with an existing binding`). |
 | Allowed in | Defs. |
+
+## Comprehensions — map an array to a new array
+{: #comprehensions}
+
+A list comprehension is the value-producing form of `for`: it maps an array to a
+new array, with an optional filter. The block `for` stays the form for side
+effects — use a comprehension to **build a list**, not a `for` that appends.
+
+```jaiph
+export def main(r) {
+  # Map a field; one producing step per element, in order; concurrent with async.
+  const names = [f.name for f in r.files]
+  const reviews = [review(f) for f in r.files]
+  const fast = [async review(f) for f in r.files]
+  # A record element, a coalesced optional element, and an `if` filter.
+  const rows = [{ path: f.path, kind: f.kind } for f in r.files]
+  const owners = [f.owner ?? "-" for f in r.files]
+  const src = [f.path for f in r.files if f.kind == "src"]
+  return names
+}
+```
+
+The grammar is `[ <element> for <name> in <source> [ if <subject> <op> <operand> ] ]`.
+The loop variable is scoped to the comprehension, and a comprehension is allowed
+wherever an array literal is: `const`, `return`, call arguments, record-literal
+fields, and `send`. In a call argument or `send` payload the element is data only
+(a field path, literal, or nested data literal), the same restriction a plain
+array literal has there; in a `const` / `return` / record-literal field it may be
+a call, a prompt, or `async` plus a call or prompt.
+
+| Aspect | Rule |
+|---|---|
+| Result type | `[T]`, where `T` is the element's static type. An array cannot hold an absent value, so a `T?` element (an optional field or an index) is `E_VALIDATE` unless coalesced: `[f.owner ?? "-" for f in xs]`. With an annotation (`const xs: [Item] = […]`) the result is checked like an array literal. |
+| Source | Must be an array, exactly like a block [`for`](#for-iterate-the-elements-of-an-array). An optional array source needs `?? []`. |
+| Element | Anything a record-literal field can hold: a field path, a `??` coalesce, a literal, a record or array literal, a string with interpolation, a call, or `async` plus a call / prompt. |
+| Filter | Reuses the `if` condition exactly (`==` / `!=` against a string, `=~` / `!~` against a regex), with the loop variable in scope. A filtered-out element runs no step. |
+| Sequential | Without `async`, elements run in input order; each element's step is a child step labelled with its index (`[0]`, `[1]`, …). An empty source gives `[]`. |
+| Per-element `async` | `[async f(x) for x in xs]` follows the join rules of [async record-literal fields](#record-literals): every branch starts in input order, the comprehension waits for all of them (no cancellation), results stay in input order, and a failure reports the first failing element by index. The filter runs before an element starts. `catch` / `recover` on the step is disallowed, as for literals. |
+| Concurrency | At most [`run.max_async`](configuration.md#concurrency-cap-for-async-branches) branches run at once. |
+| Allowed in | `const`, `return`, call arguments, record-literal fields, `send`. |
 
 ## String interpolation
 

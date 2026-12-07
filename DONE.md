@@ -2098,3 +2098,65 @@ Acceptance:
 - Formatter round-trip.
 - Docs: `docs/language.md` field paths and the optional-values section; `docs/grammar.md` EBNF and the validation catalog; the `docs/jaiph-skill.md` mistake list where it says `for` is the only access path (run `npm run build` afterwards); an Implemented note in the design doc. CHANGELOG under Unreleased.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## List comprehensions `[expr for x in xs if cond]` with per-element `async`
+
+Completed: 2026-12-07
+
+Design agreed 2026-12-07. Implement the whole task in one session, without asking.
+
+Add a list comprehension, the value-producing form of `for`. It maps an array to a new array, with an optional filter. The block `for` stays the form for side effects. There are no lambdas; the element part is an ordinary expression.
+
+```jaiph
+const names   = [f.name for f in r.files]
+const reviews = [review(f) for f in r.files]                 # one step per element, in order
+const fast    = [async review(f) for f in r.files]           # concurrent; results in input order
+const rows    = [{ path: f.path, owner: f.meta.owner ?? "-" } for f in r.files]
+const src     = [f.path for f in r.files if f.kind == "src"]
+```
+
+Semantics:
+1. **Grammar:** `"[" elem_expr "for" IDENT "in" source [ "if" subject_ref if_op if_operand ] "]"`.
+   - The source is any array-typed value a block `for` accepts: a name, a field path, an index, or a `?? []` coalesce.
+   - The element expression is anything allowed as a record-literal field value: a field path, a `??` coalesce, a literal, a record or array literal, a string with interpolation, a call, or `async` plus a call.
+   - The filter reuses the `if` condition exactly (`==`, `!=`, `=~`, `!~` against a string or regex), with the loop variable in scope. Add no new operators.
+   - The loop variable is scoped to the comprehension.
+   - Allowed wherever an array literal is: `const`, `return`, call arguments, record-literal fields, and `send`.
+2. **Typing:**
+   - The result is `[T]`, where `T` is the element expression's static type. An array cannot hold absent values, so a `T?` element (an optional field, an index) is E_VALIDATE unless coalesced: `[f.owner ?? "-" for f in xs]`.
+   - The source must be an array. An optional array source needs `?? []`, like a block `for`.
+   - With an annotation (`const xs: [Item] = [...]`), the result is checked like an array literal.
+3. **Sequential:** without `async`, elements are evaluated in input order. A filtered-out element runs no step. A step in the element (a call or prompt) is a child step in the run tree, labelled with its index (`[0]`, `[1]`, …). An empty source gives `[]`.
+4. **Per-element `async`** (`[async f(x) for x in xs]`) follows the join rules of async record-literal fields (commit 993b37ee); reuse that builder rather than writing a second one.
+   - Elements start in input order, and the comprehension waits for all of them, with no cancellation.
+   - Results stay in input order.
+   - A failure reports the error of the first failing element by index.
+   - The filter is evaluated before an element starts.
+   - `catch` / `recover` on the comprehension step is disallowed, as for literals.
+5. **Concurrency cap:** add a config key `run.max_async` (positive integer; default 8) that limits how many `async` branches run at once, for comprehensions and for async literal fields (and `async` statements, if they share the scheduler; say in the docs whether they do). Waiting branches start in input order as slots free up. Document it in `docs/configuration.md` and wherever config keys are listed.
+6. **Formatter:** round-trips; a long comprehension stays on one line (no wrapping rule yet).
+
+Two small index diagnostics to fix in the same pass (review of dc7ef5d0):
+- An index that is an untyped const (`const i = 1` then `xs[i]`) fails with `index "i" must be a non-negative integer or a number`. Add the hint: `declare it const i: number = 1`.
+- `r.xs["a"] ?? ""` fails with `E_PARSE ?? needs an optional value on the left`. Report the real problem: `an index must be a non-negative integer literal or a number-typed name`.
+
+Acceptance:
+- Parser and validator tests: every grammar form above; a `T?` element without `??`; a non-array source; an optional source without `?? []`; the loop variable not visible after the comprehension; `async` on a non-call; `catch` on the step.
+- Runtime tests:
+  - sequential order
+  - the filter (a skipped element runs no step)
+  - an empty source
+  - async elements run concurrently (wall time well under the sum)
+  - results stay in input order when later elements finish first
+  - first-by-index failure when a later element fails first
+  - `run.max_async = 2` with 5 sleeping elements takes about three rounds
+  - run-tree labels `[i]`
+  - a comprehension inside a record literal and as a call argument
+- An e2e test with a mocked prompt fan-out: `[async prompt … for f in files]`.
+- Docs:
+  - `docs/language.md` (a Comprehensions section next to `for`)
+  - `docs/grammar.md` EBNF and the validation catalog
+  - `docs/jaiph-skill.md`: add "map a list with a comprehension, not a for that appends"; run `npm run build` afterwards
+  - the design doc Follow-ups
+  - CHANGELOG under Unreleased
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

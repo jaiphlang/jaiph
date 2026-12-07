@@ -55,7 +55,12 @@ export function walkFieldPath(
       }
       const digits = /^[0-9]+$/.test(hop.raw);
       if (!digits && isNumberName && !isNumberName(hop.raw)) {
-        return { ok: false, message: `index "${hop.raw}" must be a non-negative integer or a number` };
+        // `hop.raw` is a name here (a non-digit index is grammar-restricted to an
+        // identifier); an untyped const needs a `number` annotation to index.
+        return {
+          ok: false,
+          message: `index "${hop.raw}" must be a non-negative integer or a number; declare it const ${hop.raw}: number = 1`,
+        };
       }
       cur = cur.element;
       curName = `${curName}[${hop.raw}]`;

@@ -7,6 +7,7 @@
 - **You can build records in a program and pass them safely:** You can write a record literal, annotate a const with its type, send a record over a typed channel, or pass one to a typed def, and each use is checked at compile time. Text becomes a record only where data enters the program, through a `prompt` or `script` that declares `returns`, or a typed entry argument, never through a silent conversion.
 - **Optional values must be handled before use:** An optional field has the type `T?`. It can flow through a const, a `: T?` return, and an optional literal field, but every other use needs `<expr> ?? <default>` to supply a value when it is absent. A missing value stays distinct from a present empty string, array, or record, and an optional parameter such as `def greet(name: string?)` lets a caller leave off the trailing argument.
 - **Better support for tools and tests:** `jaiph mcp` and `jaiph serve` now build real JSON Schemas from a typed entry def, and they return structured output for a record return. In a test, a mock is checked against the declared type as soon as it is used, so it cannot drift from the real shape.
+- **Map a list with a comprehension:** Write `[f.name for f in r.files]` to turn an array into a new array, with an optional `[… if f.kind == "src"]` filter — the value-producing form of `for`. Put `async` on the element (`[async review(f) for f in r.files]`) to fan the work out concurrently, joined back in input order; the new `run.max_async` config (default 8) caps how many `async` branches run at once.
 
 ### Breaking changes
 

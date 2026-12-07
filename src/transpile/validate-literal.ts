@@ -79,6 +79,7 @@ export function inferExprType(expr: Expr, ctx: LiteralTypeCtx): InferResult {
     // values). The default-assignability check lives in the coalesce validator.
     return { ok: true, type: refType(expr.coalesce.source, ctx) };
   }
+  if (expr.kind === "comprehension") return inferComprehensionType(expr, ctx);
   // literal
   const whole = WHOLE_INTERP_RE.exec(expr.raw);
   if (whole) return { ok: true, type: refType(whole[1]!, ctx) };
@@ -91,6 +92,23 @@ export function inferExprType(expr: Expr, ctx: LiteralTypeCtx): InferResult {
   if (cls.kind === "number") return { ok: true, type: { kind: "scalar", type: "number" as ScalarType } };
   if (cls.kind === "boolean") return { ok: true, type: { kind: "scalar", type: "boolean" as ScalarType } };
   return { ok: true, type: refType(cls.path, ctx) };
+}
+
+/**
+ * Infer a list comprehension's static type: `[T]`, where `T` is the element
+ * expression's type with the loop variable bound to the source's element type.
+ */
+function inferComprehensionType(expr: Extract<Expr, { kind: "comprehension" }>, ctx: LiteralTypeCtx): InferResult {
+  const srcPath = expr.coalesce ? expr.coalesce.source : expr.sourceVar;
+  const srcType = refType(srcPath, ctx);
+  const elementType = srcType.kind === "array" ? srcType.element : STRING;
+  const childCtx: LiteralTypeCtx = {
+    ...ctx,
+    recordTypes: new Map(ctx.recordTypes).set(expr.iterVar, toTypeExpr(elementType)),
+  };
+  const et = inferExprType(expr.element, childCtx);
+  if (!et.ok) return et;
+  return { ok: true, type: { kind: "array", element: et.type } };
 }
 
 /** Infer the anonymous type of a record / array literal. */

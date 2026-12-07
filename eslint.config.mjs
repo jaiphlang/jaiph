@@ -111,7 +111,16 @@ export default [
       // 2151 -> 2155: array indexing / length — the shared `pathHops` helper that
       // resolves `[name]` indices before a record walk (subject / optional-source /
       // for-each all route through it).
-      "max-lines": ["error", { max: 2155, skipBlankLines: true, skipComments: true }],
+      // 2155 -> 2264: list comprehensions — the interpreter owns `buildComprehension`
+      // (map a source array through the element with the loop var bound, filter, and
+      // the `async` fan-out join), the shared `run.max_async` semaphore
+      // (`withAsyncSlot` / `resolveMaxAsync`, also gating async literal fields), the
+      // `resolveArraySource` / `bindIterVar` helpers now shared with `for_each`, and
+      // the `conditionMet` helper shared with `if`. The `Scope` type and
+      // `blockChildScope` are private to this file, so extracting to a sibling would
+      // export those internals or form a value-level import cycle (worse for
+      // analyzability than the bounded growth here).
+      "max-lines": ["error", { max: 2264, skipBlankLines: true, skipComments: true }],
     },
   },
   {

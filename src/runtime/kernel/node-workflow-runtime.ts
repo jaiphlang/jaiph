@@ -33,7 +33,7 @@ import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, canonicalText
 import { bindRecordConst, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, FIELD_PATH_SRC } from "./record-path";
 import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
-import { buildLiteralValue, type LiteralBuildHost, type BuildResult } from "./build-literal";
+import { buildLiteralValue, buildFieldValue, RECLIT_FIELD_CAPTURE, type LiteralBuildHost, type BuildResult, type FieldResult } from "./build-literal";
 import {
   decodeCallArgLiteral,
   interpolate,
@@ -202,6 +202,24 @@ type WorkflowContext = {
 /** Classified result of running an `exec` step body under its catch/recover policy. */
 type ExecOutcome = { kind: "value" | "swallowed" | "terminal"; result: StepResult };
 
+/** The value / failure a producing expression settles to (an element / literal field). */
+type ProducerResult =
+  | { ok: true; value: string; output: string; record?: RecordValue; absent?: boolean }
+  | { ok: false; result: StepResult; output: string };
+
+/** Evaluate an `if` / comprehension-filter comparison against a resolved subject value. */
+function conditionMet(
+  operator: "==" | "!=" | "=~" | "!~",
+  operand: { kind: "string_literal"; value: string } | { kind: "regex"; source: string },
+  value: string,
+): boolean {
+  if (operator === "==" && operand.kind === "string_literal") return value === operand.value;
+  if (operator === "!=" && operand.kind === "string_literal") return value !== operand.value;
+  if (operator === "=~" && operand.kind === "regex") return new RegExp(operand.source).test(value);
+  if (operator === "!~" && operand.kind === "regex") return !new RegExp(operand.source).test(value);
+  return false;
+}
+
 export class NodeWorkflowRuntime {
   private readonly env: NodeJS.ProcessEnv;
   private readonly cwd: string;
@@ -221,6 +239,15 @@ export class NodeWorkflowRuntime {
   private stepLabelOverride = new AsyncLocalStorage<string | undefined>();
   /** Monotonic branch index for `async` record-literal fields (cosmetic run-tree subscript). */
   private literalAsyncIndex = 0;
+  /**
+   * Concurrency gate shared by every `async` branch of a record / array literal
+   * field and a list comprehension (`run.max_async`, default 8). A branch starts
+   * (its promise is created) in input order, then waits here for a slot; waiting
+   * branches acquire slots FIFO, so they begin in input order as slots free up.
+   * `async` *statements* (`run async`) have their own implicit-join semantics and
+   * are not gated here.
+   */
+  private asyncSlots?: { max: number; active: number; waiters: (() => void)[] };
   private inboxSeq = 0;
   /**
    * Root def-context stack for the synchronous (non-async-branch) execution
@@ -511,15 +538,7 @@ export class NodeWorkflowRuntime {
     let out = "";
     let err = "";
     for (const element of elements) {
-      const iterScope = blockChildScope(scope);
-      if (element !== null && typeof element === "object") {
-        (iterScope.records ??= new Map()).set(step.iterVar, element);
-        iterScope.vars.delete(step.iterVar);
-        iterScope.absent?.delete(step.iterVar);
-      } else {
-        iterScope.records?.delete(step.iterVar);
-        iterScope.vars.set(step.iterVar, canonicalText(element));
-      }
+      const iterScope = this.bindIterVar(scope, step.iterVar, element);
       const bodyResult = await this.executeSteps(iterScope, step.body, io);
       if (bodyResult.status !== 0 || this.stepReturned(bodyResult)) {
         return { ...bodyResult, output: out + bodyResult.output, error: err + bodyResult.error };
@@ -1175,30 +1194,174 @@ export class NodeWorkflowRuntime {
    * sites, and path-prefixed failures live in `build-literal.ts`; this binds the
    * two runtime callbacks it needs (interpolation and producing-value evaluation).
    */
+  /** The callbacks the record / array literal and comprehension builders run against. */
+  private literalBuildHost(filePath: string): LiteralBuildHost<Scope> {
+    return {
+      interpolate: (s, text) => this.interpolateWithCaptures(text, s),
+      evaluate: (s, e, captureName, stepIo) => this.evaluateExpr(s, e, captureName, stepIo as StepIO | undefined),
+      // Start an `async` field / element in its own branch — a sibling child step of
+      // the enclosing def, labelled `fieldPath` — and return its settling promise;
+      // the builder joins it rather than binding a handle. The actual work waits for
+      // an `async` slot so a fan-out honours `run.max_async`.
+      startAsync: (s, e, fieldPath, stepIo) => {
+        this.literalAsyncIndex += 1;
+        return this.runInAsyncBranch(this.literalAsyncIndex, () =>
+          this.stepLabelOverride.run(fieldPath, () =>
+            this.withAsyncSlot(filePath, () => this.runAsyncProducer(s, e, stepIo as StepIO | undefined)),
+          ),
+        );
+      },
+    };
+  }
+
   private buildLiteralValue(
     scope: Scope,
     expr: Extract<Expr, { kind: "record_lit" | "array_lit" }>,
     io: StepIO | undefined,
     path = "",
   ): Promise<BuildResult> {
-    const host: LiteralBuildHost<Scope> = {
-      interpolate: (s, text) => this.interpolateWithCaptures(text, s),
-      evaluate: (s, e, captureName, stepIo) => this.evaluateExpr(s, e, captureName, stepIo as StepIO | undefined),
-      // Start an `async` field in its own branch — a sibling child step of the
-      // enclosing def, labelled with the field path — and return its settling
-      // promise; the literal builder joins it rather than binding a handle.
-      startAsync: (s, e, fieldPath) => {
-        this.literalAsyncIndex += 1;
-        return this.runInAsyncBranch(this.literalAsyncIndex, () =>
-          this.stepLabelOverride.run(fieldPath, async () => {
-            const r = await this.executeRunRef(s, e.callee.value, e.args);
-            if (r.status !== 0) return { ok: false as const, result: r, output: "" };
-            return { ok: true as const, value: forceValue(r), output: "", record: r.returnRecord };
-          }),
+    return buildLiteralValue(this.literalBuildHost(scope.filePath), scope, expr, io, path);
+  }
+
+  /**
+   * Resolve a `for` / comprehension array source to its elements: a `?? default`
+   * coalesce, a dotted field reference, a record / array binding, or a typed
+   * `Handle<[T]>`. A non-array source fails (defensive — the validator proves the
+   * source is statically `[T]`; this only fires on an unchecked `--raw` run).
+   */
+  private async resolveArraySource(
+    scope: Scope,
+    sourceVar: string,
+    coalesce: Coalesce | undefined,
+  ): Promise<{ ok: true; elements: RecordValue[] } | { ok: false; result: StepResult }> {
+    if (coalesce) {
+      // `?? <default>`: the stored array when present, else the default. A
+      // present-empty `[]` iterates zero times without the default.
+      const cr = await this.resolveCoalesce(scope, coalesce);
+      if (!cr.ok) return { ok: false, result: cr.result };
+      return { ok: true, elements: Array.isArray(cr.record) ? cr.record : [] };
+    }
+    const { base, hops } = this.pathHops(scope, sourceVar);
+    const handleId = hops.length === 0 ? scope.handles?.get(base) : undefined;
+    const arraySource =
+      hops.length > 0 ||
+      scope.records?.has(base) === true ||
+      (handleId !== undefined &&
+        asyncHandleYieldsRecord(this.graph, this.typeWorld(), scope.filePath, scope.locals, this.handles.refOf(handleId)));
+    if (!arraySource) {
+      return { ok: false, result: { status: 1, output: "", error: `for iterates arrays only; "${sourceVar}" is not an array` } };
+    }
+    if (scope.handles?.has(base)) {
+      // Force a typed `Handle<[T]>` so its array can be read; a record source is bound already.
+      const hr = await this.resolveHandleVar(scope, base);
+      if (hr.status !== 0) return { ok: false, result: hr };
+    }
+    const value = scope.records ? readRecordValue(scope.records, base, hops) : undefined;
+    return { ok: true, elements: Array.isArray(value) ? value : [] };
+  }
+
+  /** Bind one loop-iteration variable (a record element as a record binding, a scalar as text). */
+  private bindIterVar(scope: Scope, iterVar: string, element: RecordValue): Scope {
+    const iterScope = blockChildScope(scope);
+    if (element !== null && typeof element === "object") {
+      (iterScope.records ??= new Map()).set(iterVar, element);
+      iterScope.vars.delete(iterVar);
+      iterScope.absent?.delete(iterVar);
+    } else {
+      iterScope.records?.delete(iterVar);
+      iterScope.vars.set(iterVar, canonicalText(element));
+    }
+    return iterScope;
+  }
+
+  /** Run one `async` producer (a `call` / `prompt`) for a literal field or comprehension element. */
+  private async runAsyncProducer(
+    scope: Scope,
+    expr: Extract<Expr, { kind: "call" | "prompt" }>,
+    io: StepIO | undefined,
+  ): Promise<ProducerResult> {
+    if (expr.kind === "call") {
+      const r = await this.executeRunRef(scope, expr.callee.value, expr.args);
+      if (r.status !== 0) return { ok: false, result: r, output: "" };
+      return { ok: true, value: forceValue(r), output: "", record: r.returnRecord };
+    }
+    // `async prompt …`: evaluate in an isolated child scope so a temp capture never
+    // collides with a sibling branch, then read its typed record back.
+    const branch = blockChildScope(scope);
+    const r = await this.evaluateExpr(branch, { ...expr, async: false }, RECLIT_FIELD_CAPTURE, io);
+    if (!r.ok) return { ok: false, result: r.result, output: r.output };
+    return { ok: true, value: r.value, output: r.output, record: branch.records?.get(RECLIT_FIELD_CAPTURE) };
+  }
+
+  /** Evaluate a comprehension `if` filter in the iteration scope: true keeps the element. */
+  private async evalComprehensionFilter(
+    scope: Scope,
+    filter: Extract<Expr, { kind: "comprehension" }>["filter"],
+  ): Promise<{ ok: true; keep: boolean } | { ok: false; result: StepResult }> {
+    if (!filter) return { ok: true, keep: true };
+    const resolved = filter.coalesce
+      ? await this.resolveCoalesce(scope, filter.coalesce).then((r) =>
+          r.ok ? { ok: true as const, value: r.value } : { ok: false as const, result: r.result })
+      : await this.resolveSubjectValue(scope, filter.subject);
+    if (!resolved.ok) return { ok: false, result: resolved.result };
+    return { ok: true, keep: conditionMet(filter.operator, filter.operand, resolved.value) };
+  }
+
+  /**
+   * Build a list comprehension value: map `source` through `element` with the loop
+   * variable bound, keeping the `filter`-passing elements in input order. A plain
+   * element runs sequentially (one child step `[i]` per element, in order); an
+   * `async` element starts in input order and all branches join before the array
+   * is assembled (no cancellation). The first failing element in INPUT order wins.
+   */
+  private async buildComprehension(
+    scope: Scope,
+    expr: Extract<Expr, { kind: "comprehension" }>,
+    io: StepIO | undefined,
+  ): Promise<{ ok: true; value: RecordValue[]; output: string } | { ok: false; result: StepResult; output: string }> {
+    const src = await this.resolveArraySource(scope, expr.sourceVar, expr.coalesce);
+    if (!src.ok) return { ok: false, result: src.result, output: "" };
+    const host = this.literalBuildHost(scope.filePath);
+    const isAsync = (expr.element.kind === "call" || expr.element.kind === "prompt") && expr.element.async === true;
+    // Each kept element settles to a FieldResult (reusing the record-literal field
+    // builder). An async element starts in its own branch (input order) and the join
+    // below awaits every branch; a plain element runs now, labelled `[i]`.
+    const pending: Promise<FieldResult>[] = [];
+    let syncFail: StepResult | undefined;
+    for (let i = 0; i < src.elements.length && !syncFail; i += 1) {
+      const iterScope = this.bindIterVar(scope, expr.iterVar, src.elements[i]!);
+      // The filter is evaluated before the element starts; a filtered-out element runs no step.
+      const keep = await this.evalComprehensionFilter(iterScope, expr.filter);
+      if (!keep.ok) return { ok: false, result: keep.result, output: "" };
+      if (!keep.keep) continue;
+      const label = `[${i}]`;
+      if (isAsync) {
+        pending.push(
+          host.startAsync(iterScope, expr.element as Extract<Expr, { kind: "call" | "prompt" }>, label, io).then((r) =>
+            r.ok ? { ok: true as const, value: r.record !== undefined ? r.record : r.value, output: r.output } : r,
+          ),
         );
-      },
-    };
-    return buildLiteralValue(host, scope, expr, io, path);
+      } else {
+        const fr = await this.stepLabelOverride.run(label, () => buildFieldValue(host, iterScope, expr.element, io, label));
+        pending.push(Promise.resolve(fr));
+        if (!fr.ok) syncFail = fr.result; // a sequential failure stops later elements.
+      }
+    }
+    // Join every started element in input order; the first failure by index wins.
+    let output = "";
+    const results: FieldResult[] = [];
+    for (const p of pending) {
+      const fr = await p;
+      results.push(fr);
+      output += fr.output;
+    }
+    for (const fr of results) {
+      if (!fr.ok) return { ok: false, result: fr.result, output };
+    }
+    if (syncFail) return { ok: false, result: syncFail, output };
+    // An array cannot hold an absent value (validator-enforced); skip defensively.
+    const value = results.filter((fr): fr is Extract<FieldResult, { value: RecordValue }> => fr.ok && !("absent" in fr && fr.absent)).map((fr) => fr.value);
+    return { ok: true, value, output };
   }
 
   private async evaluateExpr(
@@ -1243,6 +1406,11 @@ export class NodeWorkflowRuntime {
       const r = await this.resolveCoalesce(scope, expr.coalesce);
       if (!r.ok) return { ok: false, result: r.result, output: "" };
       return { ok: true, value: r.value, output: "", record: r.record };
+    }
+    if (expr.kind === "comprehension") {
+      const built = await this.buildComprehension(scope, expr, io);
+      if (!built.ok) return { ok: false, result: built.result, output: built.output };
+      return { ok: true, value: canonicalText(built.value), output: built.output, record: built.value };
     }
     if (expr.kind === "prompt") {
       const inv = await this.resolvePromptInvocation(scope, expr);
@@ -1446,6 +1614,11 @@ export class NodeWorkflowRuntime {
           const r = await this.resolveCoalesce(scope, sendValue.coalesce);
           if (!r.ok) return this.mergeStepResult(accOut, accErr, r.result);
           payload = r.value;
+        } else if (sendValue.kind === "comprehension") {
+          const built = await this.buildComprehension(scope, sendValue, io);
+          accOut += built.output;
+          if (!built.ok) return this.mergeStepResult(accOut, accErr, built.result);
+          payload = canonicalText(built.value);
         } else {
           return this.mergeStepResult(accOut, accErr, {
             status: 1,
@@ -1685,17 +1858,7 @@ export class NodeWorkflowRuntime {
               r.ok ? { ok: true as const, value: r.value } : { ok: false as const, result: r.result })
           : await this.resolveSubjectValue(scope, step.subject);
         if (!resolved.ok) return this.mergeStepResult(accOut, accErr, resolved.result);
-        const subjectVal = resolved.value;
-        let condMet = false;
-        if (step.operator === "==" && step.operand.kind === "string_literal") {
-          condMet = subjectVal === step.operand.value;
-        } else if (step.operator === "!=" && step.operand.kind === "string_literal") {
-          condMet = subjectVal !== step.operand.value;
-        } else if (step.operator === "=~" && step.operand.kind === "regex") {
-          condMet = new RegExp(step.operand.source).test(subjectVal);
-        } else if (step.operator === "!~" && step.operand.kind === "regex") {
-          condMet = !new RegExp(step.operand.source).test(subjectVal);
-        }
+        const condMet = conditionMet(step.operator, step.operand, resolved.value);
         const branch = condMet ? step.body : step.elseBody;
         if (branch) {
           const bodyResult = await this.executeSteps(blockChildScope(scope), branch, io);
@@ -1708,55 +1871,12 @@ export class NodeWorkflowRuntime {
         continue;
       }
       if (step.type === "for_each") {
-        // `for x in <source> ?? <default>`: iterate the coalesced array — the
-        // stored array when the source is present, else the default (optional
-        // values). A present-empty `[]` iterates zero times without the default.
-        if (step.coalesce) {
-          const cr = await this.resolveCoalesce(scope, step.coalesce);
-          if (!cr.ok) return this.mergeStepResult(accOut, accErr, cr.result);
-          const forEls = Array.isArray(cr.record) ? cr.record : [];
-          const term = await this.runForBody(scope, step, forEls, io);
-          if (term) {
-            if (term.status !== 0 || this.stepReturned(term)) return this.mergeStepResult(accOut, accErr, term);
-            accOut += term.output;
-            accErr += term.error;
-          }
-          continue;
-        }
-        const { base, hops } = this.pathHops(scope, step.sourceVar);
-        // `for` iterates typed arrays only; the validator proves the source is
-        // statically an array (`[T]`). The runtime reads it as a dotted field
-        // reference, a record / array binding, or a typed `Handle<[T]>`. A string
-        // is never a loop source — a string is always a string.
-        const handleId = hops.length === 0 ? scope.handles?.get(base) : undefined;
-        const arraySource =
-          hops.length > 0 ||
-          scope.records?.has(base) === true ||
-          (handleId !== undefined &&
-            asyncHandleYieldsRecord(this.graph, this.typeWorld(), scope.filePath, scope.locals, this.handles.refOf(handleId)));
-        if (!arraySource) {
-          // Defensive: validation rejects a non-array `for` source, so this only
-          // fires if a non-array value reached the loop unchecked (e.g. `--raw`).
-          return this.mergeStepResult(accOut, accErr, {
-            status: 1,
-            output: "",
-            error: `for iterates arrays only; "${step.sourceVar}" is not an array`,
-          });
-        }
-        if (scope.handles?.has(base)) {
-          // Force a typed `Handle<[T]>` (`for c in h` / `for c in h.changes`) so
-          // its array can be read; a non-handle record source is bound already.
-          const hr = await this.resolveHandleVar(scope, base);
-          if (hr.status !== 0) return this.mergeStepResult(accOut, accErr, hr);
-        }
-        const value = scope.records ? readRecordValue(scope.records, base, hops) : undefined;
-        const elements = Array.isArray(value) ? value : [];
-        const term = await this.runForBody(scope, step, elements, io);
-        if (term) {
-          if (term.status !== 0 || this.stepReturned(term)) return this.mergeStepResult(accOut, accErr, term);
-          accOut += term.output;
-          accErr += term.error;
-        }
+        const src = await this.resolveArraySource(scope, step.sourceVar, step.coalesce);
+        if (!src.ok) return this.mergeStepResult(accOut, accErr, src.result);
+        const term = await this.runForBody(scope, step, src.elements, io);
+        if (term.status !== 0 || this.stepReturned(term)) return this.mergeStepResult(accOut, accErr, term);
+        accOut += term.output;
+        accErr += term.error;
         continue;
       }
     }
@@ -1937,7 +2057,15 @@ export class NodeWorkflowRuntime {
         continue;
       }
       if (arg.kind === "record_lit") {
-        // A data-only record / array literal argument widens to canonical JSON.
+        // A comprehension argument produces its array through the general evaluator
+        // (its value is already canonical text); a data-only record / array literal
+        // widens to canonical JSON.
+        if (arg.value.kind === "comprehension") {
+          const r = await this.evaluateExpr(scope, arg.value, undefined, undefined);
+          if (!r.ok) return r.result;
+          resolved.push(r.value);
+          continue;
+        }
         const litExpr = arg.value as Extract<Expr, { kind: "record_lit" | "array_lit" }>;
         const built = await this.buildLiteralValue(scope, litExpr, undefined);
         if (!built.ok) return built.result;
@@ -2783,6 +2911,34 @@ export class NodeWorkflowRuntime {
     }
     const moduleMeta = this.graph.modules.get(filePath)?.ast.metadata;
     return moduleMeta?.run?.recoverLimit ?? 10;
+  }
+
+  /** The `run.max_async` concurrency cap (def > module > default 8), read once per run. */
+  private resolveMaxAsync(filePath: string): number {
+    const defCtxStack = this.getDefCtxStack();
+    const fromDef = defCtxStack[defCtxStack.length - 1]?.defMeta?.run?.maxAsync;
+    const fromModule = this.graph.modules.get(filePath)?.ast.metadata?.run?.maxAsync;
+    const n = fromDef ?? fromModule ?? 8;
+    return n >= 1 ? Math.floor(n) : 8;
+  }
+
+  /**
+   * Run `fn` under the shared `async` concurrency gate. The caller has already
+   * created its branch promise in input order; this blocks until a slot is free
+   * (FIFO, so waiters start in input order), caps concurrency at `run.max_async`,
+   * and transfers a freed slot straight to the next waiter.
+   */
+  private async withAsyncSlot<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
+    const slots = (this.asyncSlots ??= { max: this.resolveMaxAsync(filePath), active: 0, waiters: [] });
+    if (slots.active < slots.max) slots.active += 1;
+    else await new Promise<void>((resolve) => slots.waiters.push(resolve));
+    try {
+      return await fn();
+    } finally {
+      const next = slots.waiters.shift();
+      if (next) next();
+      else slots.active -= 1;
+    }
   }
 
   private async executeManagedStep(

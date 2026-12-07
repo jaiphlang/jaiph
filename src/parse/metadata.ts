@@ -29,6 +29,7 @@ const ALLOWED_KEYS = new Set([
   "run.logs_dir",
   "run.debug",
   "run.recover_limit",
+  "run.max_async",
   "module.name",
   "module.version",
   "module.description",
@@ -45,6 +46,7 @@ const KEY_TYPES: Record<string, "string" | "boolean" | "number"> = {
   "run.logs_dir": "string",
   "run.debug": "boolean",
   "run.recover_limit": "number",
+  "run.max_async": "number",
   "module.name": "string",
   "module.version": "string",
   "module.description": "string",
@@ -136,6 +138,7 @@ const KEY_SETTERS: Record<string, (out: DefMetadata, value: ConfigValue) => void
   "run.logs_dir": (m, v) => ((m.run ??= {}).logsDir = v as string),
   "run.debug": (m, v) => ((m.run ??= {}).debug = v as boolean),
   "run.recover_limit": (m, v) => ((m.run ??= {}).recoverLimit = v as number),
+  "run.max_async": (m, v) => ((m.run ??= {}).maxAsync = v as number),
   "module.name": (m, v) => ((m.module ??= {}).name = v as string),
   "module.version": (m, v) => ((m.module ??= {}).version = v as string),
   "module.description": (m, v) => ((m.module ??= {}).description = v as string),
@@ -162,6 +165,9 @@ function assignConfigKey(
     }
     (out.agent ??= {}).backend = value as "cursor" | "claude" | "codex";
     return;
+  }
+  if (key === "run.max_async" && typeof value === "number" && (!Number.isInteger(value) || value < 1)) {
+    fail(filePath, "run.max_async must be a positive integer", lineNo, col);
   }
   KEY_SETTERS[key]?.(out, value);
 }

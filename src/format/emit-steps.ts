@@ -10,6 +10,7 @@ import { encodeQuoted, type Trivia } from "../parser";
 import {
   decodeTripleQuotedInner,
   emitCoalesce,
+  emitComprehension,
   emitComments,
   emitFencedScriptBodyLines,
   emitLiteralLines,
@@ -204,12 +205,13 @@ function emitExprFirstLine(
     return { head: `${langTag}'${expr.body}'(${formatArgs(expr.args)})`, tail: [] };
   }
   if (expr.kind === "prompt") {
+    const asyncMod = expr.async ? "async " : "";
     if (expr.name !== undefined) {
-      return { head: `prompt ${expr.name}(${formatArgs(expr.args)})`, tail: [] };
+      return { head: `${asyncMod}prompt ${expr.name}(${formatArgs(expr.args)})`, tail: [] };
     }
     const returns = returnsClause(expr);
     if (valueTrivia.bodyKind === "identifier" && valueTrivia.bodyIdentifier) {
-      return { head: `prompt ${valueTrivia.bodyIdentifier}${returns}`, tail: [] };
+      return { head: `${asyncMod}prompt ${valueTrivia.bodyIdentifier}${returns}`, tail: [] };
     }
     if (valueTrivia.bodyKind === "triple_quoted") {
       const inner = decodeTripleQuotedInner(expr.raw);
@@ -218,9 +220,9 @@ function emitExprFirstLine(
       if (expr.returns || expr.returnsRef) {
         tail.push(`${ci}${returnsClause(expr, "")}`);
       }
-      return { head: 'prompt """', tail };
+      return { head: `${asyncMod}prompt """`, tail };
     }
-    return { head: `prompt ${expr.raw}${returns}`, tail: [] };
+    return { head: `${asyncMod}prompt ${expr.raw}${returns}`, tail: [] };
   }
   if (expr.kind === "match") {
     const tail: string[] = [];
@@ -238,6 +240,9 @@ function emitExprFirstLine(
   }
   if (expr.kind === "coalesce") {
     return { head: emitCoalesce(expr.coalesce), tail: [] };
+  }
+  if (expr.kind === "comprehension") {
+    return { head: emitComprehension(expr, (e) => emitExprFirstLine(e, trivia, ci, pad).head), tail: [] };
   }
   // bare_ref
   return { head: expr.ref.value, tail: [] };
