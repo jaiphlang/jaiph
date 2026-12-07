@@ -313,7 +313,7 @@ jaiph use <version|nightly> [--force]
 | Argument | Effect |
 |---|---|
 | `nightly` | Reinstalls from the rolling `nightly` prerelease. |
-| `<version>` (e.g. `0.16.4`) | Reinstalls the release binary for tag `v<version>`. |
+| `<version>` (e.g. `0.17.0`) | Reinstalls the release binary for tag `v<version>`. |
 | `--force` | Install the standalone binary even when `jaiph` was installed from npm. |
 
 When the running CLI came from an npm install (its real path is under a `node_modules/jaiph` directory or the npm global prefix), `jaiph use` does **not** download a standalone binary — that would shadow the npm-managed `jaiph` on `PATH`. It prints the matching `npm i -g jaiph@<version>` (or `jaiph@nightly`) command and exits non-zero. Pass `--force`, or set `JAIPH_INSTALL_COMMAND`, to run the binary installer anyway.
