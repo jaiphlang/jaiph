@@ -63,6 +63,17 @@ describe("emitModule", () => {
     assert.equal(roundTrip(source), source);
   });
 
+  it("round-trips an async field in a record literal", () => {
+    const source = [
+      "export def main() {",
+      "  const r = { a: async f(), b: g() }",
+      '  return "${r.a}"',
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
   it("formats optional def return types and ?? coalesce with single spaces (optional values)", () => {
     const source = [
       'type R = { name: string?, verdict: "pass" | "fail"?, tags: [string]? }',

@@ -211,6 +211,12 @@ export class NodeWorkflowRuntime {
   private stack: Frame[] = [];
   private asyncFrameStack = new AsyncLocalStorage<Frame[]>();
   private asyncIndicesStorage = new AsyncLocalStorage<number[]>();
+  /** Display-name override for the next managed step a branch creates: an `async`
+   *  record-literal field sets it to the field path so the child step reads as the
+   *  field, not the callee ref. `executeManagedStep` consumes and clears it. */
+  private stepLabelOverride = new AsyncLocalStorage<string | undefined>();
+  /** Monotonic branch index for `async` record-literal fields (cosmetic run-tree subscript). */
+  private literalAsyncIndex = 0;
   private inboxSeq = 0;
   /**
    * Root def-context stack for the synchronous (non-async-branch) execution
@@ -267,6 +273,17 @@ export class NodeWorkflowRuntime {
 
   private getAsyncIndices(): number[] {
     return this.asyncIndicesStorage.getStore() ?? [];
+  }
+
+  /** Run `fn` as an interleaved async branch: its own copy of the frame stack, the
+   *  async-index chain (`index` appended), and the def-context stack, so a branch's
+   *  state never leaks across siblings. Shared by `async` captures / statements and
+   *  `async` record-literal fields. */
+  private runInAsyncBranch<T>(index: number, fn: () => Promise<T>): Promise<T> {
+    return this.asyncFrameStack.run([...this.getFrameStack()], () =>
+      this.asyncIndicesStorage.run([...this.getAsyncIndices(), index], () =>
+        this.asyncDefCtxStack.run([...this.getDefCtxStack()], fn)),
+    );
   }
 
   /**
@@ -1154,6 +1171,19 @@ export class NodeWorkflowRuntime {
     const host: LiteralBuildHost<Scope> = {
       interpolate: (s, text) => this.interpolateWithCaptures(text, s),
       evaluate: (s, e, captureName, stepIo) => this.evaluateExpr(s, e, captureName, stepIo as StepIO | undefined),
+      // Start an `async` field in its own branch — a sibling child step of the
+      // enclosing def, labelled with the field path — and return its settling
+      // promise; the literal builder joins it rather than binding a handle.
+      startAsync: (s, e, fieldPath) => {
+        this.literalAsyncIndex += 1;
+        return this.runInAsyncBranch(this.literalAsyncIndex, () =>
+          this.stepLabelOverride.run(fieldPath, async () => {
+            const r = await this.executeRunRef(s, e.callee.value, e.args);
+            if (r.status !== 0) return { ok: false as const, result: r, output: "" };
+            return { ok: true as const, value: forceValue(r), output: "", record: r.returnRecord };
+          }),
+        );
+      },
     };
     return buildLiteralValue(host, scope, expr, io, path);
   }
@@ -1493,19 +1523,10 @@ export class NodeWorkflowRuntime {
         }
         if (v.kind === "call" && v.async) {
           asyncCounter += 1;
-          const captureRef = v.callee.value;
-          const captureArgs = v.args;
-          const branchStack = [...this.getFrameStack()];
-          const branchIndices = [...this.getAsyncIndices(), asyncCounter];
-          const branchDefCtx = [...this.getDefCtxStack()];
-          const promise = this.asyncFrameStack.run(branchStack, () =>
-            this.asyncIndicesStorage.run(branchIndices, () =>
-              this.asyncDefCtxStack.run(branchDefCtx, () =>
-                this.executeRunRef(scope, captureRef, captureArgs),
-              ),
-            ),
+          const promise = this.runInAsyncBranch(asyncCounter, () =>
+            this.executeRunRef(scope, v.callee.value, v.args),
           );
-          const handleId = this.handles.create(captureRef, promise);
+          const handleId = this.handles.create(v.callee.value, promise);
           localHandleIds.push(handleId);
           this.bindHandle(scope, step.name, handleId);
           continue;
@@ -1533,20 +1554,10 @@ export class NodeWorkflowRuntime {
         const body = step.body;
         if (body.kind === "call" && body.async) {
           asyncCounter += 1;
-          const branchStack = [...this.getFrameStack()];
-          const branchIndices = [...this.getAsyncIndices(), asyncCounter];
-          const branchDefCtx = [...this.getDefCtxStack()];
           const ref = body.callee.value;
-          const callArgs = body.args;
-          const runInBranch = (fn: () => Promise<StepResult>): Promise<StepResult> =>
-            this.asyncFrameStack.run(branchStack, () =>
-              this.asyncIndicesStorage.run(branchIndices, () =>
-                this.asyncDefCtxStack.run(branchDefCtx, fn),
-              ),
-            );
-          const promise = runInBranch(async () =>
+          const promise = this.runInAsyncBranch(asyncCounter, async () =>
             (await this.runWithFailurePolicy(step, scope, () =>
-              this.executeRunRef(scope, ref, callArgs),
+              this.executeRunRef(scope, ref, body.args),
             )).result,
           );
           const handleId = this.handles.create(ref, promise);
@@ -2777,7 +2788,10 @@ export class NodeWorkflowRuntime {
     endGate?: Promise<unknown>,
   ): Promise<StepResult> {
     const seq = this.emitter.allocStepSeq();
-    const safe = sanitizeName(`${kind}__${name}`);
+    // An `async` literal field may override the display name with its field path;
+    // consume it here and clear it before `fn` so only this step is relabelled.
+    const stepName = this.stepLabelOverride.getStore() ?? name;
+    const safe = sanitizeName(`${kind}__${stepName}`);
     const outFile = join(this.runDir, `${String(seq).padStart(6, "0")}-${safe}.out`);
     const errFile = join(this.runDir, `${String(seq).padStart(6, "0")}-${safe}.err`);
     const stack = this.getFrameStack();
@@ -2785,9 +2799,9 @@ export class NodeWorkflowRuntime {
     const id = `${this.runId}:${process.pid}:${seq}`;
     const depth = stack.length;
     if (depth > MAX_RECURSION_DEPTH) {
-      return { status: 1, output: "", error: `Maximum recursion depth (${MAX_RECURSION_DEPTH}) exceeded at ${kind} ${name}` };
+      return { status: 1, output: "", error: `Maximum recursion depth (${MAX_RECURSION_DEPTH}) exceeded at ${kind} ${stepName}` };
     }
-    const frame: Frame = { id, kind, name };
+    const frame: Frame = { id, kind, name: stepName };
     stack.push(frame);
     writeFileSync(outFile, "");
     writeFileSync(errFile, "");
@@ -2804,7 +2818,7 @@ export class NodeWorkflowRuntime {
     // the run indefinitely. Only `script` steps drive a subprocess to kill.
     const killController = kind === "script" ? new AbortController() : null;
     const idleWarn = kind === "script"
-      ? createStepIdleOutputWarn(this.emitter, kind, name, this.env, {
+      ? createStepIdleOutputWarn(this.emitter, kind, stepName, this.env, {
           onIdleKill: killController ? () => killController.abort() : undefined,
         })
       : null;
@@ -2823,9 +2837,9 @@ export class NodeWorkflowRuntime {
       : io;
     this.emitter.emitStep({
       type: "STEP_START",
-      func: name,
+      func: stepName,
       kind,
-      name,
+      name: stepName,
       ts: nowIso(),
       status: null,
       elapsed_ms: null,
@@ -2846,7 +2860,8 @@ export class NodeWorkflowRuntime {
     // and the failure would never reach `recover` / `recover_limit`.
     let result: StepResult;
     try {
-      result = await fn(stepIo);
+      // Clear the label override so steps spawned inside this body keep their names.
+      result = await this.stepLabelOverride.run(undefined, () => fn(stepIo));
     } catch (err) {
       result = { status: 1, output: "", error: errText(err) };
     } finally {
@@ -2880,9 +2895,9 @@ export class NodeWorkflowRuntime {
     }
     this.emitter.emitStep({
       type: "STEP_END",
-      func: name,
+      func: stepName,
       kind,
-      name,
+      name: stepName,
       ts: nowIso(),
       status: result.status,
       elapsed_ms: elapsed,

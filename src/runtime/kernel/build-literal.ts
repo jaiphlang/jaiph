@@ -1,11 +1,14 @@
 // Runtime builder for record / array literals (typed-records 5/11). Split out of
 // `node-workflow-runtime.ts` (analyzability line cap): the value is built field
-// by field, in source order, nested literals depth first. A producing field is a
-// force site — its output handle is read in full and the field holds the value (a
-// typed call's / prompt's record, otherwise its text — never a handle). If a
-// field fails, later fields do not run and the step fails with the field path
-// prefixed to the error (`responses.agent2: …`). The finished value is canonical:
-// fields in declared order, data fields keeping their JS type.
+// by field, nested literals depth first. A plain (non-`async`) field is a force
+// site run in source order — its output handle is read in full and the field
+// holds the value (a typed call's / prompt's record, otherwise its text — never a
+// handle). A field value may be `async call()` (typed-records follow-up): every
+// `async` field starts in source order and the literal joins them all before it
+// is built, so a fan-out runs concurrently. If a field fails, the literal step
+// fails with the first failing field in SOURCE order (not the first to finish),
+// its path prefixed to the error (`responses.agent2: …`). The finished value is
+// canonical: fields in declared order, data fields keeping their JS type.
 
 import type { Expr } from "../../types";
 import { classifyLiteralField } from "../../literal-field";
@@ -35,10 +38,18 @@ type EvalResult =
 
 type InterpResult = { ok: true; value: string } | { ok: false; result: StepResult };
 
-/** The two runtime callbacks the builder needs (interpolation and producing-value evaluation). */
+/** An `async call()` field value (`{ a: async f() }`). */
+type AsyncCallExpr = Extract<Expr, { kind: "call" }>;
+
+/** The runtime callbacks the builder needs: interpolation, producing-value evaluation,
+ *  and starting an `async` field in its own branch / child step. */
 export interface LiteralBuildHost<S extends LiteralScope> {
   interpolate(scope: S, text: string): Promise<InterpResult>;
   evaluate(scope: S, expr: Expr, captureName: string | undefined, io: unknown): Promise<EvalResult>;
+  /** Start an `async` field: launch `expr` in its own branch (labelled `path` in the
+   *  run tree) and return a promise that settles to its result. Never awaited by the
+   *  caller before the field list is fully walked, so the fan-out runs concurrently. */
+  startAsync(scope: S, expr: AsyncCallExpr, path: string, io: unknown): Promise<EvalResult>;
 }
 
 export type BuildResult =
@@ -54,6 +65,29 @@ type FieldResult =
   | { ok: true; absent: true; output: string }
   | { ok: false; result: StepResult; output: string };
 
+/**
+ * How to place a field's value into the finished literal. A `pending` slot points
+ * at its entry in the source-ordered `pending` list (resolved after the join);
+ * `record` / `array` slots mirror a nested literal's structure.
+ */
+type Slot =
+  | { kind: "pending"; index: number }
+  | { kind: "record"; fields: { name: string; slot: Slot }[] }
+  | { kind: "array"; slots: Slot[] };
+
+/** Walk state: the source-ordered field settlements, and the sync-failure stop flag. */
+interface PlanState {
+  pending: { settle: Promise<FieldResult> }[];
+  /** A plain (sync) field failed: later fields do not run, matching the single-field rule. */
+  stopped: boolean;
+}
+
+/** Convert a producing/async `EvalResult` into a `FieldResult`, prefixing `path` on failure. */
+function evalToField(path: string, r: EvalResult): FieldResult {
+  if (!r.ok) return { ok: false, result: prefixStepError(path, r.result), output: "" };
+  return { ok: true, value: r.record !== undefined ? r.record : r.value, output: "" };
+}
+
 /** Build a `record_lit` / `array_lit` value; `path` prefixes a field failure. */
 export async function buildLiteralValue<S extends LiteralScope>(
   host: LiteralBuildHost<S>,
@@ -62,39 +96,114 @@ export async function buildLiteralValue<S extends LiteralScope>(
   io: unknown,
   path = "",
 ): Promise<BuildResult> {
+  const state: PlanState = { pending: [], stopped: false };
+  const slot = await planLiteral(host, scope, expr, io, path, state);
+  // Join every field (plain and async) in source order — no cancellation.
   let output = "";
+  const results: FieldResult[] = [];
+  for (const p of state.pending) {
+    const fr = await p.settle;
+    results.push(fr);
+    output += fr.output;
+  }
+  // First failure in SOURCE order wins (the pending list is in source order).
+  for (const fr of results) {
+    if (!fr.ok) return { ok: false, result: fr.result, output };
+  }
+  return { ok: true, value: assemble(slot, results), output };
+}
+
+/** Walk a literal in source order: start async fields, run plain fields, recurse into nested literals. */
+async function planLiteral<S extends LiteralScope>(
+  host: LiteralBuildHost<S>,
+  scope: S,
+  expr: Extract<Expr, { kind: "record_lit" | "array_lit" }>,
+  io: unknown,
+  path: string,
+  state: PlanState,
+): Promise<Slot> {
   if (expr.kind === "record_lit") {
-    const out: { [key: string]: RecordValue } = {};
+    const fields: { name: string; slot: Slot }[] = [];
     for (const field of expr.fields) {
+      if (state.stopped) break;
       const fp = path ? `${path}.${field.name}` : field.name;
-      const fr = await buildFieldValue(host, scope, field.value, io, fp);
-      output += fr.output;
-      if (!fr.ok) return { ok: false, result: fr.result, output };
+      fields.push({ name: field.name, slot: await planField(host, scope, field.value, io, fp, state) });
+    }
+    return { kind: "record", fields };
+  }
+  const slots: Slot[] = [];
+  for (let i = 0; i < expr.elements.length; i += 1) {
+    if (state.stopped) break;
+    slots.push(await planField(host, scope, expr.elements[i]!, io, `${path}[${i}]`, state));
+  }
+  return { kind: "array", slots };
+}
+
+/** Plan one field: a nested literal recurses, an `async` call starts now, a plain field runs now. */
+async function planField<S extends LiteralScope>(
+  host: LiteralBuildHost<S>,
+  scope: S,
+  value: Expr,
+  io: unknown,
+  path: string,
+  state: PlanState,
+): Promise<Slot> {
+  if (value.kind === "record_lit" || value.kind === "array_lit") {
+    return planLiteral(host, scope, value, io, path, state);
+  }
+  if (value.kind === "call" && value.async) {
+    // Start the branch now and keep its promise; the join below awaits it in
+    // source order. `startAsync` owns the branch and its run-tree child step.
+    const index = state.pending.length;
+    const settle = host.startAsync(scope, value, path, io).then((r) => evalToField(path, r));
+    state.pending.push({ settle });
+    return { kind: "pending", index };
+  }
+  // Plain field: run it to completion now so plain fields stay sequential and in
+  // source order. A failure stops the remaining fields.
+  const fr = await buildFieldValue(host, scope, value, io, path);
+  const index = state.pending.length;
+  state.pending.push({ settle: Promise.resolve(fr) });
+  if (!fr.ok) state.stopped = true;
+  return { kind: "pending", index };
+}
+
+/** Assemble the finished value from the slot tree and the joined (all-ok) field results. */
+function assemble(slot: Slot, results: FieldResult[]): RecordValue {
+  if (slot.kind === "pending") {
+    const fr = results[slot.index]!;
+    // An ok field is either a value or an absent marker; absence is dropped by the
+    // record/array walk below, so this branch only sees value fields.
+    return (fr as { value: RecordValue }).value;
+  }
+  if (slot.kind === "record") {
+    const out: { [key: string]: RecordValue } = {};
+    for (const f of slot.fields) {
       // An optional field whose value is an absent optional source omits the key
-      // (optional values); canonical JSON therefore drops it, as for a prompt /
-      // script record with that field absent.
-      if (fr.absent) continue;
+      // (optional values); canonical JSON therefore drops it.
+      if (isAbsent(f.slot, results)) continue;
       // `defineProperty`, not `out[name] = …`: the compiler rejects a reserved
       // field name (`__proto__`), but a `--raw` run reloads without validation,
       // so a literal field named `__proto__` must still not swap the prototype.
-      Object.defineProperty(out, field.name, { value: fr.value, writable: true, enumerable: true, configurable: true });
+      Object.defineProperty(out, f.name, { value: assemble(f.slot, results), writable: true, enumerable: true, configurable: true });
     }
-    return { ok: true, value: out, output };
+    return out;
   }
-  const out: RecordValue[] = [];
-  for (let i = 0; i < expr.elements.length; i += 1) {
-    const er = await buildFieldValue(host, scope, expr.elements[i]!, io, `${path}[${i}]`);
-    output += er.output;
-    if (!er.ok) return { ok: false, result: er.result, output };
-    // Array elements cannot be optional (compiler-enforced), so `absent` never
-    // fires here; guard defensively for the type and skip if it somehow does.
-    if (er.absent) continue;
-    out.push(er.value);
+  const arr: RecordValue[] = [];
+  for (const s of slot.slots) {
+    // Array elements cannot be optional (compiler-enforced); skip defensively.
+    if (isAbsent(s, results)) continue;
+    arr.push(assemble(s, results));
   }
-  return { ok: true, value: out, output };
+  return arr;
 }
 
-/** Build one field value; `path` prefixes a failure. */
+/** True when a pending slot resolved to an absent optional source. */
+function isAbsent(slot: Slot, results: FieldResult[]): boolean {
+  return slot.kind === "pending" && results[slot.index]!.ok === true && (results[slot.index] as { absent?: boolean }).absent === true;
+}
+
+/** Build one plain (non-async) field value; `path` prefixes a failure. */
 async function buildFieldValue<S extends LiteralScope>(
   host: LiteralBuildHost<S>,
   scope: S,
@@ -102,9 +211,6 @@ async function buildFieldValue<S extends LiteralScope>(
   io: unknown,
   path: string,
 ): Promise<FieldResult> {
-  if (expr.kind === "record_lit" || expr.kind === "array_lit") {
-    return buildLiteralValue(host, scope, expr, io, path);
-  }
   if (expr.kind === "literal") {
     const cls = classifyLiteralField(expr.raw);
     if (cls?.kind === "number") return { ok: true, value: cls.value, output: "" };

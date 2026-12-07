@@ -266,7 +266,7 @@ Each step is a standalone queue task with its own acceptance criteria. Every ste
 
 Everything else from the plan shipped. What is truly still open:
 
-- `async` fields in a record literal (`{ a: async f(), b: async g() }`) to fan out concurrently, joined when the literal is built.
+- ~~`async` fields in a record literal (`{ a: async f(), b: async g() }`) to fan out concurrently, joined when the literal is built.~~ **Implemented (2026-12-07).** A call field in a `const` / `return` literal may be made `async` at any nesting depth. Every `async` field starts in source order (plain fields stay sequential), the literal joins every field before it is built with no cancellation on failure, and a failure reports the first failing field in source order. Each `async` field is its own child step in the run tree, labelled with its field path. Type checking is unchanged (an `async` field's type is the callee's return type). `catch` / `recover` on the literal step stays disallowed; `async` on a non-call field is `E_PARSE`. The runtime builder (`src/runtime/kernel/build-literal.ts`) starts the branches and joins them; `src/parse/record-literal.ts` parses the field. See [Record literals](../docs/language.md#record-literals).
 - Array indexing (`r.list[0]`) and length.
 
 ## Implementation notes

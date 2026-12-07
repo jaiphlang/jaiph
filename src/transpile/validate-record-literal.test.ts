@@ -176,3 +176,48 @@ test("unknown identifier in a record literal field is rejected", () => {
   assert.equal(errors.length, 1);
   assert.match(errors[0]!.message, /unknown identifier "missing"/);
 });
+
+test("an async field has the callee's return type and is checked against the annotation", () => {
+  const errors = diagnose([
+    "type R = { v: string }",
+    "type Pair = { a: R, b: R }",
+    "def mk(): R {",
+    '  return { v: "x" }',
+    "}",
+    "export def main() {",
+    "  const p: Pair = { a: async mk(), b: async mk() }",
+    '  log "${p}"',
+    "}",
+  ].join("\n"));
+  // Each async field is typed as the callee's return record `R`, so the literal
+  // satisfies `Pair` exactly as a sequential `mk()` field would.
+  assert.deepEqual(errors, []);
+});
+
+test("an async field whose type does not match the annotation is rejected", () => {
+  const errors = diagnose([
+    "type R = { v: string }",
+    "type Pair = { a: string }",
+    "def mk(): R {",
+    '  return { v: "x" }',
+    "}",
+    "export def main() {",
+    "  const p: Pair = { a: async mk() }",
+    '  log "${p}"',
+    "}",
+  ].join("\n"));
+  assert.equal(errors.length, 1);
+  // `a` is the record `R`, not the declared `string`.
+  assert.match(errors[0]!.message, /a: expected string/);
+});
+
+test("an async field calling an unknown def is rejected", () => {
+  const errors = diagnose([
+    "export def main() {",
+    "  const r = { a: async nope() }",
+    '  log "${r}"',
+    "}",
+  ].join("\n"));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0]!.message, /nope/);
+});

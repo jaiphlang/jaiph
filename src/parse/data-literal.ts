@@ -57,7 +57,9 @@ function parseDataValueTok(p: TokParser): Expr {
   }
   if (t.kind === "script_oneline" || t.kind === "script_fenced") failTok(p, t, PRODUCING_IN_DATA_MSG);
   if (t.kind === "ident") {
-    if (t.text === "prompt" || t.text === "match") failTok(p, t, PRODUCING_IN_DATA_MSG);
+    // `prompt` / `match` / `async <call>` are producing forms — a data-only
+    // literal holds no calls (an `async` field fans out only in a const / return).
+    if (t.text === "prompt" || t.text === "match" || t.text === "async") failTok(p, t, PRODUCING_IN_DATA_MSG);
     if (t.text === "true" || t.text === "false") {
       p.i += 1;
       return { kind: "literal", raw: t.text };
