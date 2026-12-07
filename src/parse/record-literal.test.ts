@@ -188,6 +188,69 @@ test("a bare `{` as a statement is not a record literal (not a statement)", () =
   assert.equal(err?.code, "E_PARSE");
 });
 
+// --- `??` coalesce in literal values ---------------------------------------
+
+/** The first field value of a `const` record literal. */
+function firstFieldValue(body: string[]): Expr {
+  const v = constValue(body);
+  assert.equal(v.kind, "record_lit");
+  return (v as Extract<Expr, { kind: "record_lit" }>).fields[0]!.value;
+}
+
+test("`??` as a record-literal field value is a coalesce", () => {
+  const value = firstFieldValue(['const r = { o: file.owner ?? "-" }']);
+  assert.equal(value.kind, "coalesce");
+  const c = (value as Extract<Expr, { kind: "coalesce" }>).coalesce;
+  assert.equal(c.source, "file.owner");
+  assert.deepEqual(c.default, { kind: "literal", raw: '"-"' });
+});
+
+test("`??` as an array-literal element is a coalesce", () => {
+  const v = constValue(['const r = [file.owner ?? "-"]']);
+  assert.equal(v.kind, "array_lit");
+  const el = (v as Extract<Expr, { kind: "array_lit" }>).elements[0]!;
+  assert.equal(el.kind, "coalesce");
+});
+
+test("`??` nested in a record-literal field at depth", () => {
+  const value = firstFieldValue(['const r = { meta: { o: file.owner ?? "-" } }']);
+  assert.equal(value.kind, "record_lit");
+  const inner = (value as Extract<Expr, { kind: "record_lit" }>).fields[0]!.value;
+  assert.equal(inner.kind, "coalesce");
+});
+
+test("`??` as a field inside a comprehension's record element", () => {
+  const v = constValue(['const rows = [{ p: f.p, o: f.owner ?? "-" } for f in files]']);
+  assert.equal(v.kind, "comprehension");
+  const el = (v as Extract<Expr, { kind: "comprehension" }>).element;
+  assert.equal(el.kind, "record_lit");
+  const o = (el as Extract<Expr, { kind: "record_lit" }>).fields[1]!.value;
+  assert.equal(o.kind, "coalesce");
+});
+
+test("a record / array literal default round-trips as a coalesce", () => {
+  const value = firstFieldValue(["const r = { m: file.meta ?? { x: 1 } }"]);
+  assert.equal(value.kind, "coalesce");
+  assert.equal((value as Extract<Expr, { kind: "coalesce" }>).coalesce.default.kind, "data_lit");
+});
+
+test("`??` in a record field passed as a call argument is a coalesce", () => {
+  const step = firstStep(['save({ o: file.owner ?? "-" })']);
+  assert.equal(step.type, "exec");
+  const arg = (step as Extract<StepDef, { type: "exec" }>).body;
+  assert.equal(arg.kind, "call");
+  const recArg = (arg as Extract<Expr, { kind: "call" }>).args![0]!;
+  assert.equal(recArg.kind, "record_lit");
+  const field = ((recArg as Extract<typeof recArg, { kind: "record_lit" }>).value as Extract<Expr, { kind: "record_lit" }>).fields[0]!;
+  assert.equal(field.value.kind, "coalesce");
+});
+
+test("a call as the `??` default in a literal field is E_PARSE", () => {
+  const err = parseErr(["const r = { o: file.owner ?? mk(x) }"]);
+  assert.equal(err?.code, "E_PARSE");
+  assert.match(err!.message, /\?\? default must be a literal or a name/);
+});
+
 // --- catch / recover on a literal ------------------------------------------
 
 test("catch on a const literal is E_PARSE with the bind hint", () => {

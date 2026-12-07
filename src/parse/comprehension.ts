@@ -9,8 +9,7 @@
 import type { ComprehensionFilter, Coalesce, CoalesceDefault, Expr, SourceLoc } from "../types";
 import { BodyCursor, adjacent, isPunct } from "./body-cursor";
 import { fail } from "./core";
-import { parseCoalesceDefault, singleTokenDefault } from "./coalesce";
-import { parseDataLiteralTokens } from "./data-literal";
+import { parseCoalesceDefault, parseDataLiteralTokens, readCoalesceDefault, singleTokenDefault } from "./data-literal";
 export { parseDataLiteralTokens } from "./data-literal";
 import { SliceLexer, type SliceMode } from "./slice-lexer";
 import { COND_OPERATORS, checkOperandCompat, operandFromRaw, readPathHops } from "./if-condition";
@@ -138,26 +137,26 @@ export function parseComprehensionFromTokens(toks: Token[], source: string, file
 }
 
 /**
- * Parse a comprehension element's `?? <default>` coalesce on the line at `at`,
- * starting at 0-based column `startPos` (the `??`). `source` is the already-parsed
- * element path. Returns the `Coalesce` and the 0-based column after the default.
+ * Read a `<source> ?? <default>` coalesce whose `??` is at 0-based column `opPos`
+ * on the line at `at`, for a record / array literal field value or element (optional
+ * values). `source` is the already-parsed field path. The default runs to the first
+ * field / element boundary via {@link readCoalesceDefault}. Returns the Coalesce and
+ * the 0-based column just after the default.
  */
-export function parseElementCoalesce(
+export function literalCoalesceAt(
   cursor: BodyCursor,
   at: number,
-  startPos: number,
+  opPos: number,
   source: string,
   sourceLoc: SourceLoc,
 ): { coalesce: Coalesce; afterPos: number } {
-  const line = cursor.text(at);
-  const lineNo = cursor.lineNo(at);
-  const L = new SliceLexer(cursor.filePath, line, lineNo, 1, 0);
-  const opTok = L.at(startPos, PAIR);
-  if (!isPunct(opTok, "??")) fail(cursor.filePath, COMP_SYNTAX, lineNo, startPos + 1);
-  const def = readDefault(L, L.end(opTok!), cursor.filePath, opTok!);
+  const L = new SliceLexer(cursor.filePath, cursor.text(at), cursor.lineNo(at), 1, 0);
+  const toks = L.all(opPos, PAIR);
+  const opTok = toks[0]!;
+  const { def, end } = readCoalesceDefault(toks, cursor.filePath);
   return {
-    coalesce: { source, sourceLoc, opLoc: { line: lineNo, col: opTok!.col }, default: def.value },
-    afterPos: L.end(def.last),
+    coalesce: { source, sourceLoc, opLoc: { line: opTok.line, col: opTok.col }, default: def },
+    afterPos: L.end(toks[end - 1]!),
   };
 }
 

@@ -66,6 +66,7 @@ export function emitDataLiteralInline(expr: Expr): string {
 function emitDataValueInline(expr: Expr): string {
   if (expr.kind === "record_lit" || expr.kind === "array_lit") return emitDataLiteralInline(expr);
   if (expr.kind === "comprehension") return emitComprehension(expr, emitDataValueInline);
+  if (expr.kind === "coalesce") return emitCoalesce(expr.coalesce);
   if (expr.kind === "literal") return expr.raw;
   return "";
 }

@@ -3,7 +3,7 @@
 
 import type { Coalesce } from "../types";
 import { fail } from "./core";
-import { COALESCE_DEFAULT_MSG, parseCoalesceDefault, singleTokenDefault } from "./coalesce";
+import { COALESCE_DEFAULT_MSG, parseCoalesceDefault, singleTokenDefault } from "./data-literal";
 import { parseMatchAfterKeyword } from "./match";
 import { adjacent, isPunct, keyOf } from "./body-cursor";
 import { afterKeyword, execStep, isKeywordForm, type BlockCtx, type BlockResult } from "./block-ctx";

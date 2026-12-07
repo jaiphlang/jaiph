@@ -497,7 +497,7 @@ const responses = {
 | Aspect | Rule |
 |---|---|
 | Positions | A `const` right-hand side and a `return` value accept any literal. A call argument and a `send` payload accept **data literals only** (no calls or prompts anywhere inside) — a producing field there is `E_PARSE` (`bind the call to a const first`). A literal is not allowed in a `${…}`, `if`, or `match` subject. |
-| Data field values | A string literal (with `${…}`), a number, `true` / `false`, a bare identifier, a dotted field reference (`r.a.b`), or a nested record / array literal. |
+| Data field values | A string literal (with `${…}`), a number, `true` / `false`, a bare identifier, a dotted field reference (`r.a.b`), a nested record / array literal, or an `<optional path> ?? <default>` coalesce at any nesting depth (`{ o: f.owner ?? "-" }`, `[r.owner ?? "-"]`) — see [Optional values](#optional-values). |
 | Producing field values | In a `const` / `return` literal a field may also be a def / script call, an inline script, an inline or named `prompt` (with or without `returns`), or a `match`. A call field may be made `async` (`{ a: async f() }`) at any nesting depth to fan out concurrently (see Runtime below); the field's static type is the callee's return type, exactly as the sync call. `async` on anything that is not a call is `E_PARSE` (`async must be followed by a call in a record literal field, e.g. { a: async f() }`). A `prompt … returns T` in a field satisfies the capture rule. |
 | Type of a literal | Without an expected type a literal gets its own anonymous type, and a plain string literal keeps its string-literal type (`"approve"`), so an unannotated `const r = { status: "approve" }` still fills an enum through `const r2: Review = r`. `"${x}"` is `string` and cannot fill an enum. An unannotated `[]`, or an array whose elements share no common type (`["a", 1]`), is `E_VALIDATE`. |
 | Annotated const | `const name: type_expr = value` checks the value is **assignable** to the type and gives the binding that type — over any value, not only literals. A value of type `S` is assignable to `T` when: `S` is the same scalar; a string literal fills `string` or an enum that contains it; an enum is a subset of the target enum (or `string`); a record has every required field of `T`, no extra field, and each field assignable; an array's element is assignable, and `[]` fills any array type. A mismatch is `E_VALIDATE` naming the field path (`changes[1].note: expected string, got number`); a string value for a record type reads `"r" is Review, got string; text becomes a record only through a prompt or script that declares returns Review`. |
@@ -736,6 +736,8 @@ export def main(r) {
   # A record element, a coalesced optional element, and an `if` filter.
   const rows = [{ path: f.path, kind: f.kind } for f in r.files]
   const owners = [f.owner ?? "-" for f in r.files]
+  # Build rows from optional fields: `??` fills in a definite value per row.
+  const table = [{ path: f.path, owner: f.owner ?? "-" } for f in r.files]
   const src = [f.path for f in r.files if f.kind == "src"]
   return names
 }

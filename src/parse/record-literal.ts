@@ -20,7 +20,7 @@ import { parseCallRef, parseCallRefMultiline } from "./call-args";
 import { parseAnonymousInlineScript, startsScript } from "./inline-script";
 import { parsePromptStep } from "./prompt";
 import { parseMatchAfterKeyword } from "./match";
-import { parseComprehensionTail, parseElementCoalesce } from "./comprehension";
+import { literalCoalesceAt, parseComprehensionTail } from "./comprehension";
 import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw, validateInterpolation } from "./triple-quote";
 
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
@@ -278,6 +278,25 @@ function parseValue(r: Reader): Expr {
   );
 }
 
+/**
+ * Parse one field value / array element, allowing a trailing `<path> ?? <default>`
+ * coalesce (optional values) in every literal position. Delegates to `parseValue`,
+ * then — when a top-level `??` follows — wraps it in a `coalesce` Expr using the
+ * shared default grammar (so a call default is `E_PARSE` like anywhere else).
+ */
+function parseValueCoalesce(r: Reader): Expr {
+  const loc: SourceLoc = { line: lineNo(r), col: col(r) };
+  const value = parseValue(r);
+  skipInlineWs(r);
+  if (r.line.slice(r.pos, r.pos + 2) !== "??") return value;
+  if (value.kind !== "literal") {
+    fail(r.cursor.filePath, "?? needs an optional value on the left (a name or a field path)", loc.line, loc.col);
+  }
+  const { coalesce, afterPos } = literalCoalesceAt(r.cursor, r.at, r.pos, value.raw, loc);
+  r.pos = afterPos;
+  return { kind: "coalesce", coalesce };
+}
+
 /** 0-based index of the `{` / `[` at or after `openPos` on `line`; fails if none. */
 function openerAt(cursor: BodyCursor, lineText: string, openPos: number, at: number, bracket: string): number {
   let i = openPos;
@@ -325,7 +344,7 @@ export function parseRecordLit(
       fail(cursor.filePath, `duplicate field "${name}" in record literal`, fieldLoc.line, fieldLoc.col);
     }
     seen.add(name);
-    const value = parseValue(r);
+    const value = parseValueCoalesce(r);
     fields.push({ name, value, loc: fieldLoc });
   }
 }
@@ -347,32 +366,16 @@ export function parseArrayLit(
     r.pos += 1;
     return { value: { kind: "array_lit", elements, loc }, next: cursor.next(r.at), rest: r.line.slice(r.pos) };
   }
-  // Parse the first value. When a `for` keyword follows it on the same line, this
-  // is a list comprehension `[ <element> for x in xs [ if … ] ]`, not an array
-  // literal; the comprehension tail parser reads the rest through the closing `]`.
-  const firstLoc: SourceLoc = { line: lineNo(r), col: col(r) };
-  const first = parseValue(r);
+  // Parse the first element, which may be a `<path> ?? <default>` coalesce (optional
+  // values). When a `for` keyword follows it on the same line, this is a list
+  // comprehension `[ <element> for x in xs [ if … ] ]`, not an array literal; the
+  // comprehension tail parser reads the rest through the closing `]`.
+  const first = parseValueCoalesce(r);
   skipInlineWs(r);
-  // A `?? <default>` after the element makes it a coalesce — only a comprehension
-  // element (`[f.owner ?? "-" for f in xs]`), never an array-literal element.
-  let element = first;
-  if (r.line.slice(r.pos, r.pos + 2) === "??") {
-    if (first.kind !== "literal") {
-      fail(cursor.filePath, "?? needs an optional value on the left", firstLoc.line, firstLoc.col);
-    }
-    const { coalesce, afterPos } = parseElementCoalesce(cursor, r.at, r.pos, first.raw, firstLoc);
-    element = { kind: "coalesce", coalesce };
-    r.pos = afterPos;
-    skipInlineWs(r);
-  }
   if (/^for(?![A-Za-z0-9_])/.test(r.line.slice(r.pos))) {
-    const { value, afterPos } = parseComprehensionTail(cursor, r.at, r.pos, element, loc);
+    const { value, afterPos } = parseComprehensionTail(cursor, r.at, r.pos, first, loc);
     r.pos = afterPos;
     return { value, next: cursor.next(r.at), rest: r.line.slice(r.pos) };
-  }
-  if (element !== first) {
-    // A coalesce element without a following `for` is not an array-literal value.
-    fail(cursor.filePath, "?? is only valid as a comprehension element: [ <expr> ?? <default> for x in xs ]", firstLoc.line, firstLoc.col);
   }
   elements.push(first);
   for (;;) {
@@ -381,7 +384,7 @@ export function parseArrayLit(
       r.pos += 1;
       return { value: { kind: "array_lit", elements, loc }, next: cursor.next(r.at), rest: r.line.slice(r.pos) };
     }
-    elements.push(parseValue(r));
+    elements.push(parseValueCoalesce(r));
   }
 }
 
