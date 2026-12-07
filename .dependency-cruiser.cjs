@@ -7,11 +7,11 @@
 //   2 Compile   src/transpile/**, src/transpiler.ts
 //   1 Parse/fmt src/parse/**, src/parser.ts, src/format/**
 //   0 Shared    src/types.ts, src/errors.ts, src/diagnostics.ts, src/version.ts,
-//               src/env-reserved.ts, src/inline-script-name.ts
+//               src/env-reserved.ts, src/inline-script-name.ts, src/field-path.ts
 // The table in docs/agent-analyzability.md is authoritative; keep these in sync.
 
 const LAYER0 =
-  "^src/(types|errors|diagnostics|version|env-reserved|inline-script-name|prompt-schema)\\.ts$";
+  "^src/(types|errors|diagnostics|version|env-reserved|inline-script-name|prompt-schema|field-path)\\.ts$";
 const LAYER1 = "^src/(parse/|parser\\.ts$|format/)";
 const LAYER2 = "^src/(transpile/|transpiler\\.ts$)";
 // Graph (model/builder/emitter) sits above compile and below cli: it reuses the

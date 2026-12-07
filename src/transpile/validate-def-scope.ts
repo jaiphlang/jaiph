@@ -65,6 +65,8 @@ interface LexScope {
   recordTypes: Map<string, TypeExpr>;
   /** Optional-valued bindings (name → definite type `T`, optional values) declared so far. */
   optionalTypes: Map<string, TypeExpr>;
+  /** Definite `number`-typed names declared so far (valid as an array `[index]`). */
+  numberVars: Set<string>;
   /** Rebind-conflict bindings introduced in this scope (params, consts, captures, decls, iterators). */
   bindings: Map<string, { kind: string; line: number }>;
   /** `const`s declared later in this scope, not yet reached (forward-reference set). */
@@ -78,6 +80,7 @@ function childScope(parent: LexScope): LexScope {
     locals: new Map(),
     recordTypes: new Map(),
     optionalTypes: new Map(),
+    numberVars: new Set(),
     bindings: new Map(),
     pending: new Set(),
   };
@@ -123,6 +126,19 @@ function flatOptionalTypes(scope: LexScope): Map<string, TypeExpr> {
     for (const [k, v] of c.optionalTypes) if (!out.has(k)) out.set(k, v);
   }
   return out;
+}
+
+function flatNumberVars(scope: LexScope): Set<string> {
+  const out = new Set<string>();
+  for (let c: LexScope | undefined = scope; c; c = c.parent) {
+    for (const v of c.numberVars) out.add(v);
+  }
+  return out;
+}
+
+/** True when `t` is the definite `number` scalar (not optional) — a valid index name. */
+function isDefiniteNumber(t: TypeExpr | undefined): boolean {
+  return t?.kind === "scalar" && t.type === "number";
 }
 
 function bindingInChain(scope: LexScope, name: string): boolean {
@@ -207,6 +223,7 @@ export function validateDef(
       knownVars: flatVars(scope),
       recordTypes: flatRecordTypes(scope),
       optionalTypes: flatOptionalTypes(scope),
+      numberVars: flatNumberVars(scope),
       resolveCallType: (ref) => callRecordType(ref, scope),
       resolvePromptType: (e) => promptRecordType(e, scope),
       forwardConsts: flatPending(scope),
@@ -295,6 +312,8 @@ export function validateDef(
           diag.capture(() => {
             const bound = checkAnnotatedConst(diag, filePath, s, litCtx(), typeWorld);
             if (bound !== undefined) scope.recordTypes.set(s.name, bound);
+            // `const n: number = …` is a valid index name (array indexing / length).
+            if (isDefiniteNumber(bound)) scope.numberVars.add(s.name);
           });
         } else if (s.value.kind === "record_lit" || s.value.kind === "array_lit") {
           // An unannotated literal gets its own anonymous type.
@@ -329,6 +348,9 @@ export function validateDef(
           const info = resolveSourceInfo(s.value.coalesce.source, srcCtx);
           if (info.kind === "typed" && (info.type.kind === "record" || info.type.kind === "array")) {
             scope.recordTypes.set(s.name, info.type);
+          } else if (info.kind === "typed" && isDefiniteNumber(info.type)) {
+            // `const n = xs[0] ?? 0` / `const n = r.count ?? 0` is a number.
+            scope.numberVars.add(s.name);
           }
         } else if (s.value.kind === "literal") {
           // `const r2 = r` / `const f = r.meta`: a whole-string interpolation of a
@@ -342,6 +364,10 @@ export function validateDef(
           } else {
             const recType = constRecordType(flatRecordTypes(scope), path);
             if (recType !== undefined) scope.recordTypes.set(s.name, recType);
+            // `const n = r.count` / `const n = xs.length` binds a number index name.
+            if (info?.kind === "typed" && !info.optional && isDefiniteNumber(info.type)) {
+              scope.numberVars.add(s.name);
+            }
           }
         }
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
@@ -443,6 +469,9 @@ export function validateDef(
         }
         if (el && (el.kind === "record" || el.kind === "array" || el.kind === "enum")) {
           body.recordTypes.set(s.iterVar, el);
+        } else if (isDefiniteNumber(el)) {
+          // `for n in r.counts` over a `[number]` — `n` is a valid index name.
+          body.numberVars.add(s.iterVar);
         }
         descend(s.body, body, recoverBindings);
         continue;
@@ -481,6 +510,7 @@ export function validateDef(
   const optionalParams = new Set(def.paramOptional ?? []);
   const paramRecordTypes = new Map<string, TypeExpr>();
   const paramOptionalTypes = new Map<string, TypeExpr>();
+  const paramNumberVars = new Set<string>();
   for (const [p, t] of Object.entries(def.paramTypes ?? {})) {
     const expanded = expandType(t, filePath, typeWorld);
     if (!expanded.ok) {
@@ -493,6 +523,8 @@ export function validateDef(
       paramOptionalTypes.set(p, expanded.type);
     } else {
       paramRecordTypes.set(p, expanded.type);
+      // A definite `number` parameter is a valid array `[index]` name.
+      if (isDefiniteNumber(expanded.type)) paramNumberVars.add(p);
     }
   }
 
@@ -502,6 +534,7 @@ export function validateDef(
     locals: new Map(inheritedLocals),
     recordTypes: paramRecordTypes,
     optionalTypes: paramOptionalTypes,
+    numberVars: paramNumberVars,
     bindings: new Map(def.params.map((p) => [p, { kind: "parameter", line: def.loc.line }])),
     pending: new Set(),
   };

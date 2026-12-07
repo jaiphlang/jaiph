@@ -8,8 +8,6 @@ import { validatePromptReturnsSchema } from "./validate-prompt-schema";
 import { validateReturnsRef } from "./validate-types";
 import { validateManagedWorkflowShell } from "./validate-substitution";
 import {
-  findInterpolationIndexing,
-  INDEXING_MESSAGE,
   stripDoubleQuotes,
   validateSimpleInterpolationIdentifiers,
 } from "./validate-string";
@@ -179,7 +177,7 @@ function validateLiteralExpr(
         // optional value is allowed here and the `: T?` rule is enforced in
         // `validate-def-scope`. Interpolated-string refs stay a `use` (need `??`).
         const retPath = wholeInterpolationPath(expr.raw);
-        if (retPath !== undefined && retPath.includes(".")) {
+        if (retPath !== undefined && (retPath.includes(".") || retPath.includes("["))) {
           validateDottedRef(retPath, stepLoc, ctx, "slot");
         } else {
           validateDotFieldRefs(retInner, stepLoc, ctx);
@@ -212,19 +210,14 @@ function validateLiteralExpr(
     );
   }
   const inner = stripDoubleQuotes(expr.raw);
-  // `const v = "…${r.list[0]}…"` — indexing is not a grammar form. (log, fail,
-  // prompt, send, return reject it in `validateJaiphStringContent`.)
-  if (findInterpolationIndexing(inner) >= 0) {
-    ctx.diag.error(ctx.ast.filePath, stepLoc.line, stepLoc.col, "E_PARSE", INDEXING_MESSAGE);
-    return;
-  }
   validateInlineStringCaptures(inner, stepLoc, ctx);
   if (ctx.scope.withPromptSchemas) {
-    // `const f = r.meta` desugars to a whole-string interpolation of a dotted
-    // path: validate it in a value context, where binding an optional record /
-    // array field is rejected (reading one as text in a string stays legal).
+    // `const f = r.meta` / `const v = xs[0]` desugars to a whole-string
+    // interpolation of a path: validate it in a `slot` context, where binding an
+    // optional record / array / index leaf is allowed (reading it as text inside a
+    // larger string stays a `use` and needs `??`).
     const bindPath = label === "const" ? wholeInterpolationPath(expr.raw) : undefined;
-    if (bindPath !== undefined && bindPath.includes(".")) {
+    if (bindPath !== undefined && (bindPath.includes(".") || bindPath.includes("["))) {
       validateDottedRef(bindPath, stepLoc, ctx, "slot");
     } else {
       validateDotFieldRefs(inner, stepLoc, ctx);

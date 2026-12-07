@@ -508,95 +508,9 @@ export function bindTypedCapture(
   }
 }
 
-/** Walk `segments` into a record value; `undefined` means an absent (optional) field. */
-function walkRecord(value: RecordValue, segments: string[]): RecordValue | undefined {
-  let cur: RecordValue = value;
-  for (const seg of segments) {
-    if (cur !== null && typeof cur === "object" && !Array.isArray(cur) && hasOwn(cur, seg)) {
-      cur = (cur as { [key: string]: RecordValue })[seg];
-    } else {
-      return undefined;
-    }
-  }
-  return cur;
-}
-
 /** A record value as text: a record / array widens to canonical JSON, a scalar to its text. */
 export function canonicalText(value: RecordValue): string {
   return value !== null && typeof value === "object" ? JSON.stringify(value) : String(value);
-}
-
-/**
- * The value at `base`.`segments` in `records`, or `undefined` when `base` is not
- * a record binding (the caller then falls back to `vars` / `env`). An absent
- * optional field reads as `undefined` here; callers that need text map it to "".
- */
-export function readRecordValue(
-  records: Map<string, RecordValue>,
-  base: string,
-  segments: string[],
-): RecordValue | undefined {
-  const rec = records.get(base);
-  if (rec === undefined) return undefined;
-  return walkRecord(rec, segments);
-}
-
-/**
- * The canonical text of `base`.`segments`, or `undefined` when `base` is not a
- * record binding. An absent optional field reads as "". The stored value is
- * already canonical (declared key order, optionals dropped), so stringifying it
- * is canonical JSON and no read re-parses the agent's original text.
- */
-export function readRecordText(
-  records: Map<string, RecordValue>,
-  base: string,
-  segments: string[],
-): string | undefined {
-  const rec = records.get(base);
-  if (rec === undefined) return undefined;
-  const v = walkRecord(rec, segments);
-  return v === undefined ? "" : canonicalText(v);
-}
-
-/**
- * A `${base.seg…}` resolver bound to a scope's records map, for `interpolate`:
- * `${r}` / `${r.a.b}` read the stored canonical value. `undefined` for a
- * non-record base so the lookup falls through to `vars` / `env`.
- */
-export function recordPathResolver(
-  records: Map<string, RecordValue> | undefined,
-): (base: string, segments: string[]) => string | undefined {
-  return (base, segments) => (records ? readRecordText(records, base, segments) : undefined);
-}
-
-/** The record path of a const RHS that is exactly one whole-string interpolation (`${r}`, `${r.a.b}`). */
-const WHOLE_INTERP_RE = /^\$\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\}$/;
-export function wholeInterpolationPath(decodedRaw: string): string | undefined {
-  return WHOLE_INTERP_RE.exec(decodedRaw)?.[1];
-}
-
-/**
- * `const r2 = r` / `const f = r.meta`: when a const RHS is a whole-string
- * interpolation of a record path whose value is a record or array, bind that
- * value into `records` under `name` (so later `r2.a.b` reads walk it) and return
- * `true`. Returns `false` for a non-record path or a scalar leaf, so the caller
- * binds a plain string instead.
- */
-export function bindRecordConst(
-  records: Map<string, RecordValue> | undefined,
-  vars: Map<string, string>,
-  name: string,
-  decodedRaw: string,
-): boolean {
-  const path = wholeInterpolationPath(decodedRaw);
-  if (path === undefined || !records) return false;
-  const [base, ...segments] = path.split(".");
-  if (!records.has(base!)) return false;
-  const value = readRecordValue(records, base!, segments);
-  if (value === null || typeof value !== "object") return false;
-  records.set(name, value);
-  vars.delete(name);
-  return true;
 }
 
 function describeFields(fields: TypeField[]): string {

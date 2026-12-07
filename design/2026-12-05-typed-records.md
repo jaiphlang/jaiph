@@ -196,7 +196,7 @@ There is still no field assignment, spread, or arithmetic. A literal is a value;
 | Interpolation `${r}` | Canonical JSON (below). |
 | Returning from an untyped def | Widens to canonical JSON. The caller gets a string. |
 | `for` over an array | `for c in r.changes { … }` binds each element in order, with the element's static type: a record element is a record binding, and a scalar or enum element reads as its text. An empty array runs zero iterations. `for` iterates typed arrays only; `for` over a string, a record, or an optional array field is `E_VALIDATE` (see the 2026-12-06 note below). |
-| Indexing and length | Not in this work. `r.list[0]` is `E_PARSE`, and `${r.list}` reads as canonical JSON. |
+| Indexing and length | `xs[i]` reads an element as `T?` (needs `??`); `xs.length` is a definite `number`. Implemented 2026-12-07 — see [Follow-ups](#follow-ups-not-queued). `${r.list}` still reads the whole array as canonical JSON. |
 
 ### Leaving the program
 
@@ -267,7 +267,7 @@ Each step is a standalone queue task with its own acceptance criteria. Every ste
 Everything else from the plan shipped. What is truly still open:
 
 - ~~`async` fields in a record literal (`{ a: async f(), b: async g() }`) to fan out concurrently, joined when the literal is built.~~ **Implemented (2026-12-07).** A call field in a `const` / `return` literal may be made `async` at any nesting depth. Every `async` field starts in source order (plain fields stay sequential), the literal joins every field before it is built with no cancellation on failure, and a failure reports the first failing field in source order. Each `async` field is its own child step in the run tree, labelled with its field path. Type checking is unchanged (an `async` field's type is the callee's return type). `catch` / `recover` on the literal step stays disallowed; `async` on a non-call field is `E_PARSE`. The runtime builder (`src/runtime/kernel/build-literal.ts`) starts the branches and joins them; `src/parse/record-literal.ts` parses the field. See [Record literals](../docs/language.md#record-literals).
-- Array indexing (`r.list[0]`) and length.
+- ~~Array indexing (`r.list[0]`) and length.~~ **Implemented (2026-12-07).** `xs[i]` reads an array element with the static type `T?` (optional, needs `?? <default>`), exactly like an optional field; indexes chain (`m[0][1]`, `r.rows[0].cells[2]`) and chaining maps over absence (`r.items[0].name ?? ""`). The index is a non-negative integer literal or a `number`-typed name; an out-of-range, negative, or non-integer index is absent at runtime, never a failure. `xs.length` has the definite type `number`; `.length` is array-only (on a record it is ordinary field access, on a string it is `E_VALIDATE`), and maps over an optional array (`r.tags.length` is `number?`). Indexing a non-array and a non-number index are `E_VALIDATE`. Both work everywhere a field path works (interpolation, `if` / `match` subjects, call arguments, record-literal fields, `return`, `send`). One shared path grammar + tokenizer (`src/field-path.ts`) is used by the parser, the compiler (`walkFieldPath` in `src/transpile/validate-field-path.ts`), the runtime (`src/runtime/kernel/record-path.ts`), and the config interpolator. See [Dot notation](../docs/language.md#prompt-agent-interaction).
 
 ## Implementation notes
 

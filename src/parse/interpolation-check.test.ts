@@ -56,8 +56,8 @@ test("rejects a space before the index bracket", () => {
   throwsAt("${r.list [0]}", 1, 1, /invalid interpolation/);
 });
 
-test("indexing keeps its own message", () => {
-  throwsAt("v=${r.list[0]}", 1, 3, /indexing is not supported; iterate with for/);
+test("accepts indexing and length in interpolation", () => {
+  assert.doesNotThrow(() => validateInterpolation("v=${r.list[0]} ${m[0][1]} ${xs.length}", FILE, 1, 1, "log"));
 });
 
 test("rejects bare $name with the escape hint", () => {

@@ -1101,4 +1101,30 @@ describe("emitModule", () => {
     assert.equal(roundTrip(source), expected);
     assert.equal(roundTrip(expected), expected);
   });
+
+  it("round-trips array indexing and length (xs[i], xs.length, m[0][1], chaining)", () => {
+    const source = [
+      "type Item = { name: string }",
+      "",
+      "type R = { items: [Item], tags: [string]? }",
+      "",
+      "export def main(r: R, i: number) {",
+      '  const xs: [string] = ["a", "b"]',
+      '  log "first=${xs[0] ?? "none"}"',
+      '  log "nth=${xs[i] ?? "none"}"',
+      '  log "len=${xs.length}"',
+      '  const last = xs[i] ?? "oob"',
+      '  log "${last}"',
+      '  const m: [[string]] = [["x"], ["y", "z"]]',
+      '  log "nested=${m[0][1] ?? "-"}"',
+      '  log "chain=${r.items[0].name ?? ""}"',
+      '  log "tags=${r.tags.length ?? 0}"',
+      "}",
+      "",
+    ].join("\n");
+    // Already in canonical form: one pass is a no-op and the second is stable.
+    const once = roundTrip(source);
+    assert.equal(once, source);
+    assert.equal(roundTrip(once), once);
+  });
 });

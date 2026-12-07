@@ -1,7 +1,7 @@
 // `return <value>` in a def body.
 
 import type { Expr } from "../types";
-import { fail, indexedBareRefBracket, INDEXING_MESSAGE, rejectSingleQuotedString, rejectTrailingContent, SINGLE_QUOTE_MESSAGE } from "./core";
+import { fail, rejectSingleQuotedString, rejectTrailingContent, SINGLE_QUOTE_MESSAGE } from "./core";
 import { parseCallRefMultiline, coalesceFromText } from "./call-args";
 import { parseAnonymousInlineScript } from "./inline-script";
 import { parsePromptStep } from "./prompt";
@@ -154,9 +154,6 @@ export function tryParseReturn(c: BlockCtx): BlockResult | null {
       retLoc.col,
     );
   }
-  // Indexing a record / array field (`return r.list[0]`) is not a grammar form.
-  const idxBracket = indexedBareRefBracket(returnValue);
-  if (idxBracket >= 0) fail(c.filePath, INDEXING_MESSAGE, c.innerNo, value.col + idxBracket);
   if (
     returnValue.startsWith('"') ||
     returnValue.startsWith("$") ||

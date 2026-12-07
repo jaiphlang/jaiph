@@ -421,22 +421,25 @@ test("extractInlineCaptures returns empty for plain string", () => {
 test("extractDotFieldRefs extracts single dot-notation ref", () => {
   const { extractDotFieldRefs } = require("./validate-string");
   const result = extractDotFieldRefs('hello ${response.message} world');
-  assert.deepEqual(result, [{ varName: "response", segments: ["message"] }]);
+  assert.deepEqual(result, [{ path: "response.message" }]);
 });
 
 test("extractDotFieldRefs extracts multiple dot-notation refs", () => {
   const { extractDotFieldRefs } = require("./validate-string");
   const result = extractDotFieldRefs('${a.x} and ${b.y}');
-  assert.deepEqual(result, [
-    { varName: "a", segments: ["x"] },
-    { varName: "b", segments: ["y"] },
-  ]);
+  assert.deepEqual(result, [{ path: "a.x" }, { path: "b.y" }]);
 });
 
 test("extractDotFieldRefs extracts deep dot-notation refs", () => {
   const { extractDotFieldRefs } = require("./validate-string");
   const result = extractDotFieldRefs('${r.a.b.c}');
-  assert.deepEqual(result, [{ varName: "r", segments: ["a", "b", "c"] }]);
+  assert.deepEqual(result, [{ path: "r.a.b.c" }]);
+});
+
+test("extractDotFieldRefs extracts indexed and length refs", () => {
+  const { extractDotFieldRefs } = require("./validate-string");
+  const result = extractDotFieldRefs('${xs[0]} ${r.rows[2].cell} ${xs.length}');
+  assert.deepEqual(result, [{ path: "xs[0]" }, { path: "r.rows[2].cell" }, { path: "xs.length" }]);
 });
 
 test("extractDotFieldRefs returns empty for plain ${var}", () => {

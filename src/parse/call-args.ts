@@ -1,5 +1,5 @@
 import type { Arg } from "../types";
-import { fail, indexedBareRefBracket, INDEXING_MESSAGE, isBareDottedIdentifier, isBareIdentifier, isRef } from "./core";
+import { fail, isBareDottedIdentifier, isBareIdentifier, isRef } from "./core";
 import { lex, type Token } from "./lexer";
 import type { BodyCursor } from "./body-cursor";
 import { blockBody, dedentTripleQuotedBody, tripleQuoteBodyToRaw } from "./triple-quote";
@@ -47,11 +47,8 @@ function argFromTokens(filePath: string, source: string, toks: Token[], out: Arg
   }
   const last = toks[toks.length - 1]!;
   const text = source.slice(toks[0]!.offset, last.offset + last.text.length);
-  // Bare `foo(r.list[0])` indexing is not a grammar form; report at the `[`.
-  const idx = indexedBareRefBracket(text);
-  if (idx >= 0) fail(filePath, INDEXING_MESSAGE, toks[0]!.line, toks[0]!.col + idx);
   // A quoted-string argument: validate its interpolation (invalid `${…}`,
-  // indexing, bare `$name`, `\$` escape), reported at the `${` / `$` column.
+  // bare `$name`, `\$` escape), reported at the `${` / `$` column.
   if (toks[0]!.kind === "string") {
     validateInterpolation(toks[0]!.text.slice(1, -1), filePath, toks[0]!.line, toks[0]!.col + 1, "call argument");
   }

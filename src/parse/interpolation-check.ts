@@ -5,11 +5,11 @@
  *
  * Rule: every `${` must start a valid interpolation —
  *   - `${name}`
- *   - `${name.field…}`
+ *   - `${name.field…}` / `${xs[0]}` / `${xs.length}` (a field path)
  *   - the inline managed call `${ref(args)}`
  * with no whitespace inside the braces. Anything else after `${` is `E_PARSE`
- * reported at the `${` column; indexing (`${r.list[0]}`) keeps its own message.
- * A bare `$name` / `$N` and `$( … )` command substitution are rejected too.
+ * reported at the `${` column. A bare `$name` / `$N` and `$( … )` command
+ * substitution are rejected too.
  *
  * `\$` is the escape for a literal `$`, so `\${HOME}` is the text `${HOME}` and
  * none of these checks fire on an escaped `$`. Script bodies are not covered;
@@ -22,16 +22,14 @@
  */
 
 import { jaiphError } from "../errors";
-import { INDEXING_MESSAGE } from "./core";
+import { FIELD_PATH_SRC } from "../field-path";
 
-/** `${name}` / `${name.field…}` — the simple braced reference form. */
-const SIMPLE_REF_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
-/** A braced reference that indexes a field: `${r.list[` — iterate with `for`. */
-const INDEXING_REF_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\[/;
+/** `${name}` / `${name.field…}` / `${xs[0]}` / `${xs.length}` — the braced reference form. */
+const SIMPLE_REF_RE = new RegExp(`^${FIELD_PATH_SRC}$`);
 /** `${ref(args)}` inline managed call shape — a ref then a parenthesised list. */
 const INLINE_CALL_RE = /^\$\{[A-Za-z_][A-Za-z0-9_.]*\s*\([^}]*\)\}/;
 /** A field path at the start of a coalesce interpolation `${path ?? default}`. */
-const COALESCE_PATH_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*/;
+const COALESCE_PATH_RE = new RegExp(`^${FIELD_PATH_SRC}`);
 /** A bare-name / number / boolean coalesce default inside `${…}`. */
 const COALESCE_NAME_DEFAULT_RE = /^(?:-?[0-9]+(?:\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*)/;
 
@@ -90,7 +88,6 @@ function classifyBrace(content: string, start: number): InterpIssue | null {
   const closed = content[j] === "}";
   const body = content.slice(start + 2, j);
   if (closed && SIMPLE_REF_RE.test(body)) return null;
-  if (closed && INDEXING_REF_RE.test(body)) return { offset: start, message: INDEXING_MESSAGE };
   const shown = content.slice(start, closed ? j + 1 : j);
   return {
     offset: start,

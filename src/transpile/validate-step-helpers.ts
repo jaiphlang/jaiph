@@ -106,7 +106,7 @@ export function validateDotFieldRefs(
   // and blanked out first (optional values); the remainder is dot-field refs.
   const stripped = validateStringOptionals(content, loc, ctx);
   for (const ref of extractDotFieldRefs(stripped)) {
-    validateFieldAccess(ref.varName, ref.segments, loc, ctx, "use");
+    validateFieldAccess(ref.path, loc, ctx, "use");
   }
 }
 
@@ -216,9 +216,10 @@ export function validateArgVarRefs(
       validateDotFieldRefs(a.raw, loc, ctx);
       return;
     }
-    if (a.name.includes(".")) {
-      // Bare IDENT.… — deep record field access passed as an argument. An optional
-      // leaf is accepted in an optional slot and needs `??` in a `use` slot.
+    if (a.name.includes(".") || a.name.includes("[")) {
+      // Bare `IDENT.…` / `xs[i]` / `xs.length` — deep field access, indexing, or
+      // length passed as an argument. An optional leaf (incl. any `[index]`) is
+      // accepted in an optional slot and needs `??` in a `use` slot.
       validateDottedRef(a.name, loc, ctx, context);
       return;
     }

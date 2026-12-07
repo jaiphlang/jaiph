@@ -29,7 +29,9 @@ import { buildStepDisplayParamPairs } from "./format-params";
 import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import type { DefMetadata } from "../../types";
 import { interpolateDefMetadata, resolveModuleMetadata } from "../../config";
-import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, bindRecordConst, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, ABSENT_ARG, type RecordValue, type TypeWorld } from "./schema";
+import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, ABSENT_ARG, type RecordValue, type TypeWorld } from "./schema";
+import { bindRecordConst, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, FIELD_PATH_SRC } from "./record-path";
+import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, type LiteralBuildHost, type BuildResult } from "./build-literal";
 import {
@@ -144,8 +146,10 @@ type Scope = {
 };
 
 /** A `${path ?? default}` coalesce interpolation inside a string (optional values). */
-const STRING_COALESCE_RE =
-  /\$\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*) \?\? (?:"((?:[^"\\]|\\.)*)"|(-?[0-9]+(?:\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*))\}/g;
+const STRING_COALESCE_RE = new RegExp(
+  `\\$\\{(${FIELD_PATH_SRC}) \\?\\? (?:"((?:[^"\\\\]|\\\\.)*)"|(-?[0-9]+(?:\\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*))\\}`,
+  "g",
+);
 
 /** Name a nested declaration binds in its enclosing def scope. */
 function localDeclName(decl: LocalDecl): string {
@@ -319,10 +323,22 @@ export class NodeWorkflowRuntime {
     if (!scope.records) return undefined;
     const path = wholeInterpolationPath(decodedRaw);
     if (path === undefined) return undefined;
-    const [base, ...segments] = path.split(".");
-    if (!scope.records.has(base!)) return undefined;
-    const value = readRecordValue(scope.records, base!, segments);
+    const { base, hops } = this.pathHops(scope, path);
+    if (!scope.records.has(base)) return undefined;
+    const value = readRecordValue(scope.records, base, hops);
     return value !== null && typeof value === "object" ? value : undefined;
+  }
+
+  /**
+   * Split a field path into its base and hops, resolving every `[name]` index to
+   * the name's current value (from `vars` / `env`) so the record walker only ever
+   * sees concrete index text. A digit-literal index is left as-is; an unresolvable
+   * name becomes `""`, which the walker treats as out of range (absent).
+   */
+  private pathHops(scope: Scope, path: string): { base: string; hops: PathHop[] } {
+    const { base, hops } = parseFieldPath(path);
+    const resolved = resolveIndexNames(hops, (n) => scope.vars.get(n) ?? scope.env?.[n]);
+    return { base, hops: resolved };
   }
 
   /** Drop a propagated record when the def is untyped (its return widens to a string). */
@@ -375,13 +391,12 @@ export class NodeWorkflowRuntime {
     scope: Scope,
     subject: string,
   ): Promise<{ ok: true; value: string } | { ok: false; result: StepResult }> {
-    const dotIdx = subject.indexOf(".");
-    const base = dotIdx === -1 ? subject : subject.slice(0, dotIdx);
+    const { base, hops } = this.pathHops(scope, subject);
     // The builtin `module` record follows the file, not scope vars/env: never
     // read `scope.vars` / `scope.env` for it. An unknown field fails the step
     // (defensive — the compiler already rejects it); it does not become "".
     if (base === "module") {
-      const field = dotIdx === -1 ? undefined : subject.slice(dotIdx + 1);
+      const field = hops[0]?.kind === "field" ? hops[0].name : undefined;
       try {
         return { ok: true, value: this.resolveModuleField(scope.filePath, field) };
       } catch (err) {
@@ -392,14 +407,13 @@ export class NodeWorkflowRuntime {
       const hr = await this.resolveHandleVar(scope, base);
       if (hr.status !== 0) return { ok: false, result: hr };
     }
-    const segments = dotIdx === -1 ? [] : subject.slice(dotIdx + 1).split(".");
     if (scope.records) {
-      const recText = readRecordText(scope.records, base, segments);
+      const recText = readRecordText(scope.records, base, hops);
       if (recText !== undefined) return { ok: true, value: recText };
     }
-    // A dotted subject on a non-record base is compiler-rejected; "" is defensive.
+    // A dotted / indexed subject on a non-record base is compiler-rejected; "" is defensive.
     const baseVal = scope.vars.get(base) ?? scope.env?.[base] ?? "";
-    return { ok: true, value: segments.length === 0 ? baseVal : "" };
+    return { ok: true, value: hops.length === 0 ? baseVal : "" };
   }
 
   /**
@@ -413,23 +427,22 @@ export class NodeWorkflowRuntime {
     scope: Scope,
     source: string,
   ): { present: false } | { present: true; record?: RecordValue; text?: string } {
-    const dotIdx = source.indexOf(".");
-    const base = dotIdx === -1 ? source : source.slice(0, dotIdx);
-    const segments = dotIdx === -1 ? [] : source.slice(dotIdx + 1).split(".");
+    const { base, hops } = this.pathHops(scope, source);
     if (scope.absent?.has(base)) return { present: false };
     if (base === "module") {
-      return { present: true, text: this.resolveModuleField(scope.filePath, segments[0]) };
+      const field = hops[0]?.kind === "field" ? hops[0].name : undefined;
+      return { present: true, text: this.resolveModuleField(scope.filePath, field) };
     }
     if (scope.records?.has(base)) {
-      const v = readRecordValue(scope.records, base, segments);
+      const v = readRecordValue(scope.records, base, hops);
       if (v === undefined) return { present: false };
       if (v !== null && typeof v === "object") return { present: true, record: v };
       return { present: true, text: canonicalText(v) };
     }
-    if (segments.length === 0 && scope.vars.has(base)) {
+    if (hops.length === 0 && scope.vars.has(base)) {
       return { present: true, text: scope.vars.get(base)! };
     }
-    if (segments.length === 0 && scope.env?.[base] !== undefined) {
+    if (hops.length === 0 && scope.env?.[base] !== undefined) {
       return { present: true, text: scope.env[base]! };
     }
     // An unknown base is treated as absent; the compiler already proved the source.
@@ -449,7 +462,7 @@ export class NodeWorkflowRuntime {
   ): Promise<{ ok: true; value: string; record?: RecordValue } | { ok: false; result: StepResult }> {
     // Force a handle-valued base so an optional path through a resolved async
     // record reads the parsed value (rare, but keeps the model consistent).
-    const base = coalesce.source.split(".")[0]!;
+    const base = parseFieldPath(coalesce.source).base;
     if (scope.handles?.has(base)) {
       const hr = await this.resolveHandleVar(scope, base);
       if (hr.status !== 0) return { ok: false, result: hr };
@@ -1338,7 +1351,7 @@ export class NodeWorkflowRuntime {
           // optional source returns absence, which the caller binds as absent. Only
           // a record / absent base can be absent; a handle / plain base never is.
           const wholePath = wholeInterpolationPath(decoded);
-          const wholeBase = wholePath?.split(".")[0];
+          const wholeBase = wholePath === undefined ? undefined : parseFieldPath(wholePath).base;
           if (
             wholePath !== undefined &&
             wholeBase !== undefined &&
@@ -1501,7 +1514,7 @@ export class NodeWorkflowRuntime {
           // Only when the base is a record binding or an absent binding — a handle /
           // plain-string base is resolved by the normal interpolation path below.
           const wholePath = wholeInterpolationPath(decoded);
-          const wholeBase = wholePath?.split(".")[0];
+          const wholeBase = wholePath === undefined ? undefined : parseFieldPath(wholePath).base;
           if (
             wholePath !== undefined &&
             wholeBase !== undefined &&
@@ -1710,16 +1723,14 @@ export class NodeWorkflowRuntime {
           }
           continue;
         }
-        const dotIdx = step.sourceVar.indexOf(".");
-        const base = dotIdx === -1 ? step.sourceVar : step.sourceVar.slice(0, dotIdx);
-        const segments = dotIdx === -1 ? [] : step.sourceVar.slice(dotIdx + 1).split(".");
+        const { base, hops } = this.pathHops(scope, step.sourceVar);
         // `for` iterates typed arrays only; the validator proves the source is
         // statically an array (`[T]`). The runtime reads it as a dotted field
         // reference, a record / array binding, or a typed `Handle<[T]>`. A string
         // is never a loop source — a string is always a string.
-        const handleId = segments.length === 0 ? scope.handles?.get(base) : undefined;
+        const handleId = hops.length === 0 ? scope.handles?.get(base) : undefined;
         const arraySource =
-          segments.length > 0 ||
+          hops.length > 0 ||
           scope.records?.has(base) === true ||
           (handleId !== undefined &&
             asyncHandleYieldsRecord(this.graph, this.typeWorld(), scope.filePath, scope.locals, this.handles.refOf(handleId)));
@@ -1738,7 +1749,7 @@ export class NodeWorkflowRuntime {
           const hr = await this.resolveHandleVar(scope, base);
           if (hr.status !== 0) return this.mergeStepResult(accOut, accErr, hr);
         }
-        const value = scope.records ? readRecordValue(scope.records, base, segments) : undefined;
+        const value = scope.records ? readRecordValue(scope.records, base, hops) : undefined;
         const elements = Array.isArray(value) ? value : [];
         const term = await this.runForBody(scope, step, elements, io);
         if (term) {
@@ -1913,7 +1924,7 @@ export class NodeWorkflowRuntime {
         // source is absent) passes its absence through to the callee's optional
         // parameter rather than collapsing to "" (optional values, rule 7). A handle
         // base is never an optional source, so keep its existing force path.
-        const base = arg.name.split(".")[0]!;
+        const base = parseFieldPath(arg.name).base;
         if (absentOut && !scope.handles?.has(base) && !this.readOptionalSource(scope, arg.name).present) {
           absentOut.add(resolved.length);
           resolved.push("");

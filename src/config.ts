@@ -1,5 +1,6 @@
 import type { EnvDeclDef, DefMetadata } from "./types";
 import { configValueHasInterpolation } from "./parser";
+import { FIELD_PATH_SRC, parseFieldPath, resolveIndexNames, type PathHop } from "./field-path";
 
 /**
  * Substitute `${var}` / `${var.field}` references with their resolved values.
@@ -37,36 +38,41 @@ export function interpolate(
    * absent optional field, or `undefined` when `base` is not a record binding
    * (so the lookup falls through to `vars` / `env`). Absent at config time.
    */
-  recordPath?: (base: string, segments: string[]) => string | undefined,
+  recordPath?: (base: string, hops: PathHop[]) => string | undefined,
 ): string {
   const lookup = (key: string): string => vars.get(key) ?? env?.[key] ?? "";
   const q = quoteValue ?? ((s: string) => s);
   assertNoUnresolvedInterpolation(input);
-  // One pass resolves `${name}` / `${name.field}` and decodes the `\$` escape to
-  // a literal `$`. The `\$` alternative comes first and the `${…}` alternative
-  // has a `(?<!\\)` guard, so an escaped `\${x}` is never treated as a reference;
-  // a resolved value is returned by the callback and never re-scanned, so a value
-  // that happens to contain `${…}` or `\$` is passed through unchanged.
+  // One pass resolves `${name}` / `${name.field}` / `${xs[0]}` / `${xs.length}`
+  // and decodes the `\$` escape to a literal `$`. The `\$` alternative comes first
+  // and the `${…}` alternative has a `(?<!\\)` guard, so an escaped `\${x}` is
+  // never treated as a reference; a resolved value is returned by the callback and
+  // never re-scanned, so a value that happens to contain `${…}` or `\$` is passed
+  // through unchanged. A `[name]` index is resolved to the name's current value so
+  // the record walker only sees concrete indices.
   return input.replace(
-    /\\\$|(?<!\\)\$\{([a-zA-Z_][a-zA-Z0-9_]*)((?:\.[a-zA-Z_][a-zA-Z0-9_]*)*)\}/g,
-    (m, base: string, rest: string) => {
+    new RegExp(`\\\\\\$|(?<!\\\\)\\$\\{(${FIELD_PATH_SRC})\\}`, "g"),
+    (m, path: string) => {
       if (m === "\\$") return "$";
-      const segments = rest ? rest.split(".").slice(1) : [];
-      if (moduleField && base === "module") return q(moduleField(segments[0]));
+      const { base, hops } = parseFieldPath(path);
+      const resolved = resolveIndexNames(hops, (n) => vars.get(n) ?? env?.[n]);
+      if (moduleField && base === "module") {
+        return q(moduleField(hops[0]?.kind === "field" ? hops[0].name : undefined));
+      }
       if (recordPath) {
-        const rv = recordPath(String(base), segments);
+        const rv = recordPath(base, resolved);
         if (rv !== undefined) return q(rv);
       }
-      if (segments.length === 0) return q(lookup(String(base)));
+      if (hops.length === 0) return q(lookup(base));
       // A dotted base that is not a record binding: the compiler rejects field
       // access on non-records, so this is defensive. At config time (no
       // `recordPath`) keep the legacy JSON-text fallback for a base holding JSON.
       if (recordPath) return q("");
-      const raw = lookup(String(base));
+      const raw = lookup(base);
       try {
         const obj = JSON.parse(raw);
-        const field = segments[0];
-        return q(obj != null && typeof obj === "object" && field in obj ? jsonFieldText(obj[field]) : "");
+        const field = hops[0]?.kind === "field" ? hops[0].name : undefined;
+        return q(obj != null && typeof obj === "object" && field !== undefined && field in obj ? jsonFieldText(obj[field]) : "");
       } catch {
         return q("");
       }
@@ -74,8 +80,8 @@ export function interpolate(
   );
 }
 
-/** `${name}` / `${name.field…}` — the only resolvable template reference form. */
-const RESOLVABLE_REF_RE = /^\$\{[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*\}/;
+/** `${name}` / `${name.field…}` / `${xs[0]}` / `${xs.length}` — the resolvable template reference forms. */
+const RESOLVABLE_REF_RE = new RegExp(`^\\$\\{${FIELD_PATH_SRC}\\}`);
 
 /**
  * Defensive guard: every unescaped `${` in a template must be a resolvable

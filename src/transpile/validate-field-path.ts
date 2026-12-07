@@ -1,58 +1,99 @@
 import { MODULE_FIELDS } from "../parser";
+import { FIELD_PATH_SRC, parseFieldPath, type PathHop } from "../field-path";
 import type { TypeExpr } from "../prompt-schema";
 import type { ValidatorCtx } from "./validate-step-ctx";
 
-// Static checking of deep record field access (`r.a.b.c`) and `if` / `match`
-// subjects. One `walkFieldPath` resolves a dotted path against a record type,
-// producing the exact diagnostic for an unknown segment, access through an
-// array, or reach-through of an optional record / array field. The ctx-aware
-// wrappers (`validateFieldAccess`, `resolveSubjectLeaf`) add the enum-literal and
-// whole-record-subject checks each position needs.
+// Static checking of deep record field access (`r.a.b.c`), array indexing
+// (`xs[i]`) and length (`xs.length`), and `if` / `match` subjects. One
+// `walkFieldPath` resolves a hop list against a record/array type, producing the
+// exact diagnostic for an unknown segment, indexing a non-array, a non-number
+// index, `.length` on a non-array, or reach-through of an optional record / array
+// field. The ctx-aware wrappers (`validateFieldAccess`, `resolveSubjectLeaf`) add
+// the enum-literal and whole-record-subject checks each position needs.
+
+const NUMBER: TypeExpr = { kind: "scalar", type: "number" };
 
 /**
- * The type at the end of a resolved field path. `leafOptional` is the last field's
+ * The type at the end of a resolved field path. `leafOptional` is the last hop's
  * own optionality; `optional` is the whole path's optionality — true when **any**
- * segment is optional (optional values map semantics: `r.user.name` is `string?`
+ * hop is optional (optional values map semantics: `r.user.name` is `string?`
  * when `user` or `name` is optional, absent when any segment along the way is).
+ * An `[index]` hop is always optional (out-of-range / negative / non-integer is
+ * absent, never a failure); `.length` is `number`, definite unless the array was
+ * reached through an optional segment.
  */
 export type WalkResult =
   | { ok: true; leaf: TypeExpr; leafName: string; leafOptional: boolean; optional: boolean }
   | { ok: false; message: string };
 
+/** True when a name is statically known to be `number`-typed (a valid index name). */
+export type NumberNameCheck = (name: string) => boolean;
+
 /**
- * Walk `segments` from the record/array `root` bound to `baseName`, checking each
- * segment statically. The returned `leaf` is the type reached after the last
- * segment; `leafName` names the last field (or `baseName` with no segments).
- * Reaching **through** an optional record is allowed (map semantics) and marks the
- * whole path optional; a later use needs `??`.
+ * Walk `hops` from the record/array `root` bound to `baseName`, checking each hop
+ * statically. The returned `leaf` is the type reached after the last hop;
+ * `leafName` names the last field (or `baseName` with no hops). Reaching **through**
+ * an optional record / array (a `?` field or an `[index]`) is allowed (map
+ * semantics) and marks the whole path optional; a later use needs `??`.
+ * `isNumberName`, when given, validates a name used as an `[index]`.
  */
-export function walkFieldPath(root: TypeExpr, segments: string[], baseName: string): WalkResult {
+export function walkFieldPath(
+  root: TypeExpr,
+  hops: PathHop[],
+  baseName: string,
+  isNumberName?: NumberNameCheck,
+): WalkResult {
   let cur = root;
   let curName = baseName;
   let curPath = baseName;
   let curOptional = false;
   let anyOptional = false;
-  for (let i = 0; i < segments.length; i += 1) {
-    const seg = segments[i]!;
+  for (const hop of hops) {
+    if (hop.kind === "index") {
+      if (cur.kind !== "array") {
+        return { ok: false, message: `"${curName}" is not an array; it cannot be indexed` };
+      }
+      const digits = /^[0-9]+$/.test(hop.raw);
+      if (!digits && isNumberName && !isNumberName(hop.raw)) {
+        return { ok: false, message: `index "${hop.raw}" must be a non-negative integer or a number` };
+      }
+      cur = cur.element;
+      curName = `${curName}[${hop.raw}]`;
+      curPath = `${curPath}[${hop.raw}]`;
+      curOptional = true;
+      anyOptional = true; // indexing is always optional (out of range → absent).
+      continue;
+    }
+    // A `.field` hop. On an array, only `.length` (its element count) is valid.
     if (cur.kind === "array") {
-      return { ok: false, message: `"${curName}" is an array; index access is not supported` };
+      if (hop.name === "length") {
+        cur = NUMBER;
+        curName = `${curName}.length`;
+        curPath = `${curPath}.length`;
+        curOptional = false; // length itself is definite; `anyOptional` carries reach-through.
+        continue;
+      }
+      return { ok: false, message: `"${curName}" is an array; use [index] or .length, not ".${hop.name}"` };
     }
     if (cur.kind !== "record") {
-      return { ok: false, message: `"${curName}" is not a record; it has no field "${seg}"` };
+      if (hop.name === "length") {
+        return { ok: false, message: `.length is only valid on arrays; "${curName}" is not an array` };
+      }
+      return { ok: false, message: `"${curName}" is not a record; it has no field "${hop.name}"` };
     }
-    const field = cur.fields.find((f) => f.name === seg);
+    const field = cur.fields.find((f) => f.name === hop.name);
     if (!field) {
       const names = cur.fields.map((f) => f.name).join(", ");
       const typeLabel = cur.name ?? "the record type";
       return {
         ok: false,
-        message: `field "${seg}" is not defined on ${typeLabel} for "${curPath}"; available fields: ${names}`,
+        message: `field "${hop.name}" is not defined on ${typeLabel} for "${curPath}"; available fields: ${names}`,
       };
     }
     if (field.optional) anyOptional = true;
     cur = field.type;
-    curName = seg;
-    curPath = `${curPath}.${seg}`;
+    curName = hop.name;
+    curPath = `${curPath}.${hop.name}`;
     curOptional = field.optional;
   }
   return { ok: true, leaf: cur, leafName: curName, leafOptional: curOptional, optional: anyOptional };
@@ -74,21 +115,31 @@ export type SourceInfo =
 export interface SourceCtx {
   recordTypes: Map<string, TypeExpr>;
   optionalTypes?: Map<string, TypeExpr>;
+  /** Names statically known to be `number`-typed, so they may be used as an `[index]`. */
+  numberVars?: Set<string>;
+}
+
+/** A `number`-name check bound to a {@link SourceCtx} (absent → index names are not validated). */
+function numberNameCheck(ctx: SourceCtx): NumberNameCheck | undefined {
+  const nums = ctx.numberVars;
+  if (!nums) return undefined;
+  return (name: string) => nums.has(name);
 }
 
 export function resolveSourceInfo(source: string, ctx: SourceCtx): SourceInfo {
-  const { base, segments } = splitPath(source);
+  const { base, hops } = parseFieldPath(source);
+  const isNum = numberNameCheck(ctx);
   if (base === "module") return { kind: "plain" };
   const optRoot = ctx.optionalTypes?.get(base);
   if (optRoot !== undefined) {
-    if (segments.length === 0) return { kind: "typed", type: optRoot, optional: true };
-    const res = walkFieldPath(optRoot, segments, base);
+    if (hops.length === 0) return { kind: "typed", type: optRoot, optional: true };
+    const res = walkFieldPath(optRoot, hops, base, isNum);
     if (!res.ok) return { kind: "error", message: res.message };
     return { kind: "typed", type: res.leaf, optional: true };
   }
   const root = ctx.recordTypes.get(base);
   if (root === undefined) {
-    if (segments.length > 0) {
+    if (hops.length > 0) {
       return {
         kind: "error",
         message: `"${base}" is not a typed prompt capture; dot notation requires a prompt with "returns" schema`,
@@ -96,8 +147,8 @@ export function resolveSourceInfo(source: string, ctx: SourceCtx): SourceInfo {
     }
     return { kind: "plain" };
   }
-  if (segments.length === 0) return { kind: "typed", type: root, optional: false };
-  const res = walkFieldPath(root, segments, base);
+  if (hops.length === 0) return { kind: "typed", type: root, optional: false };
+  const res = walkFieldPath(root, hops, base, isNum);
   if (!res.ok) return { kind: "error", message: res.message };
   return { kind: "typed", type: res.leaf, optional: res.optional };
 }
@@ -105,11 +156,6 @@ export function resolveSourceInfo(source: string, ctx: SourceCtx): SourceInfo {
 /** Top-level field names of a static type, for the legacy `${capture_field}` check. */
 export function topFieldNames(type: TypeExpr): string[] {
   return type.kind === "record" ? type.fields.map((f) => f.name) : [];
-}
-
-function splitPath(path: string): { base: string; segments: string[] } {
-  const parts = path.split(".");
-  return { base: parts[0]!, segments: parts.slice(1) };
 }
 
 /**
@@ -128,38 +174,34 @@ export function optionalUseMessage(path: string): string {
 }
 
 /**
- * Validate a deep field reference `varName`.`segments`. `module` is the builtin
- * record (scalar fields only). A non-record base is "not a typed prompt capture".
- * In a `value` context, binding or passing an optional record / array leaf is an
- * error; in a `string` context it reads as text.
+ * Validate a field / index / length reference `path` (`r.a.b`, `xs[0]`,
+ * `xs.length`, `r.rows[0].cells[2]`). `module` is the builtin record (scalar
+ * fields only). A non-record base is "not a typed prompt capture". In a `use`
+ * context, a bare optional leaf (any optional field, or any `[index]` hop) is an
+ * error; in a `slot` context it is accepted as-is.
  */
-/** The `${a.b.c}: ` prefix the field-access diagnostics carry (names the whole reference). */
-function refPrefix(varName: string, segments: string[]): string {
-  return `\${${[varName, ...segments].join(".")}}: `;
-}
-
 export function validateFieldAccess(
-  varName: string,
-  segments: string[],
+  path: string,
   loc: { line: number; col: number },
   ctx: ValidatorCtx,
   context: FieldContext,
 ): void {
-  if (varName === "module") {
-    const field = segments[0];
+  const { base, hops } = parseFieldPath(path);
+  if (base === "module") {
+    const field = hops[0]?.kind === "field" ? hops[0].name : undefined;
     const err = (message: string): void =>
       ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", message);
     if (field === undefined || !MODULE_FIELDS.includes(field)) {
       err(`module has no field "${field ?? ""}"; valid fields: ${MODULE_FIELDS.join(", ")}`);
       return;
     }
-    if (segments.length > 1) {
-      err(`"module.${field}" is a string; it has no field "${segments[1]}"`);
+    if (hops.length > 1) {
+      const next = hops[1]?.kind === "field" ? hops[1].name : "";
+      err(`"module.${field}" is a string; it has no field "${next}"`);
     }
     return;
   }
-  const prefix = refPrefix(varName, segments);
-  const path = [varName, ...segments].join(".");
+  const prefix = `\${${path}}: `;
   const info = resolveSourceInfo(path, ctx);
   if (info.kind === "error") {
     ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", prefix + info.message);
@@ -171,15 +213,14 @@ export function validateFieldAccess(
   }
 }
 
-/** Resolve a dotted `IDENT.…` reference string, validating it in `context`. */
+/** Resolve a `IDENT.…` / indexed reference string, validating it in `context`. */
 export function validateDottedRef(
   ref: string,
   loc: { line: number; col: number },
   ctx: ValidatorCtx,
   context: FieldContext,
 ): void {
-  const { base, segments } = splitPath(ref);
-  validateFieldAccess(base, segments, loc, ctx, context);
+  validateFieldAccess(ref, loc, ctx, context);
 }
 
 /** An `if` / `match` subject resolved against the record-type map. */
@@ -198,22 +239,22 @@ export function resolveSubjectLeaf(
   loc: { line: number; col: number },
   ctx: ValidatorCtx,
 ): SubjectLeaf {
-  const { base, segments } = splitPath(subject);
+  const { base, hops } = parseFieldPath(subject);
   if (base === "module") {
-    validateFieldAccess(base, segments, loc, ctx, "use");
+    validateFieldAccess(subject, loc, ctx, "use");
     return { kind: "plain" };
   }
-  const prefix = refPrefix(base, segments);
+  const prefix = `\${${subject}}: `;
   const err = (message: string): void =>
     ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", prefix + message);
   const root = ctx.recordTypes.get(base);
   if (!root) {
-    if (segments.length === 0) return { kind: "plain" };
+    if (hops.length === 0) return { kind: "plain" };
     err(`"${base}" is not a typed prompt capture; dot notation requires a prompt with "returns" schema`);
     return { kind: "error" };
   }
-  if (segments.length === 0) return { kind: "leaf", type: root, name: base };
-  const res = walkFieldPath(root, segments, base);
+  if (hops.length === 0) return { kind: "leaf", type: root, name: base };
+  const res = walkFieldPath(root, hops, base, numberNameCheck(ctx));
   if (!res.ok) {
     err(res.message);
     return { kind: "error" };
@@ -273,12 +314,13 @@ export function constRecordType(
   wholePath: string | undefined,
 ): TypeExpr | undefined {
   if (wholePath === undefined) return undefined;
-  const { base, segments } = splitPath(wholePath);
+  const { base, hops } = parseFieldPath(wholePath);
   const root = recordTypes.get(base);
   if (!root) return undefined;
-  if (segments.length === 0) return root;
-  const res = walkFieldPath(root, segments, base);
-  // An optional path (any segment optional) binds into `optionalTypes`, not here.
+  if (hops.length === 0) return root;
+  const res = walkFieldPath(root, hops, base);
+  // An optional path (any optional hop, incl. an `[index]`) binds into
+  // `optionalTypes`, not here.
   if (!res.ok || res.optional) return undefined;
   return res.leaf.kind === "record" || res.leaf.kind === "array" ? res.leaf : undefined;
 }
@@ -303,8 +345,9 @@ export function resolveForSource(
   ctx: SourceCtx,
   knownVars: Set<string>,
 ): ForSource {
-  const { base, segments } = splitPath(source);
-  const leafName = segments.length > 0 ? segments[segments.length - 1]! : base;
+  const { base, hops } = parseFieldPath(source);
+  const lastHop = hops[hops.length - 1];
+  const leafName = lastHop?.kind === "field" ? lastHop.name : base;
   const info = resolveSourceInfo(source, ctx);
   if (info.kind === "error") return { kind: "error", message: info.message };
   if (info.kind === "plain") {
@@ -332,8 +375,8 @@ export function resolveForSource(
   return { kind: "error", message: `"${leafName}" is not an array; iterate an array field` };
 }
 
-/** The record path of a const RHS that is exactly one whole-string interpolation `"${path}"`. */
-const WHOLE_INTERP_RE = /^"\$\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\}"$/;
+/** The record / indexed path of a const RHS that is exactly one whole-string interpolation `"${path}"`. */
+const WHOLE_INTERP_RE = new RegExp(`^"\\$\\{(${FIELD_PATH_SRC})\\}"$`);
 export function wholeInterpolationPath(raw: string): string | undefined {
   return WHOLE_INTERP_RE.exec(raw)?.[1];
 }

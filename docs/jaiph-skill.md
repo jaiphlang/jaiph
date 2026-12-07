@@ -73,7 +73,7 @@ Calls return an output handle. Before capturing, interpolating, passing, or stre
 
 ## Type structured data
 
-Declare a shape once (`type Report = { findings: [Finding] }`) and put `returns Report` on the `prompt` or `script` that produces it. Only those and typed entry-def parameters turn text into a record; there is no `as`. Build records with literals (`{ … }`, `[ … ]`; a field may hold a call or a prompt, and a call field may be `async` to fan out concurrently), type defs (`def triage(r: Report): Report`), and loop over arrays with `for`. A record becomes canonical JSON wherever a string is expected. Follow [Type declarations](https://jaiph.org/reference/language#type-declarations) and [Record literals](https://jaiph.org/reference/language#record-literals).
+Declare a shape once (`type Report = { findings: [Finding] }`) and put `returns Report` on the `prompt` or `script` that produces it. Only those and typed entry-def parameters turn text into a record; there is no `as`. Build records with literals (`{ … }`, `[ … ]`; a field may hold a call or a prompt, and a call field may be `async` to fan out concurrently), type defs (`def triage(r: Report): Report`), loop over arrays with `for`, reach a single element by position with `xs[i] ?? default` (indexing is optional), and take a count with `xs.length`. A record becomes canonical JSON wherever a string is expected. Follow [Type declarations](https://jaiph.org/reference/language#type-declarations) and [Record literals](https://jaiph.org/reference/language#record-literals).
 
 ## Choose how users invoke it
 
@@ -110,6 +110,7 @@ This skill is published independently of the Jaiph repository. Open the absolute
 - Trying to turn a JSON string into a record in the program (there is no `as`; declare `returns T` on the prompt or script that produced it) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - JSON-quoting a `string` argument on `jaiph run` (a `string` / `string?` / string-enum parameter takes the raw command-line text, so write `jaiph run f.jh hello`, not `'"hello"'`; only `number`, `boolean`, record, and array arguments are JSON) — see [https://jaiph.org/reference/cli](https://jaiph.org/reference/cli).
 - Using an optional value without `??` (reading a `T?` field, binding, or return bare is `E_VALIDATE`; write `<expr> ?? <default>`, where the default is a literal or a bare name) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
+- Looping with `for` just to reach one element by position — index it directly with `xs[i] ?? <default>` (indexing is optional) or take the count with `xs.length` — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Capturing without `const`, or rebinding an immutable name — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - `$name`, `$(…)`, or `${var:-default}` in an orchestration string instead of a script body — use `${name}` for a reference, or `\$` for a literal `$` (`\${HOME}`, `cost \$5`) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Interpolating a prompt result into shell code instead of passing it through argv or `stdin` — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
