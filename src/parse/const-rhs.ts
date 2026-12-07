@@ -1,6 +1,6 @@
 import type { Expr, DefRef } from "../types";
 import { createTrivia, type Trivia } from "./trivia";
-import { fail, matchLeadingJoinPath, rejectTrailingContent } from "./core";
+import { fail, interpolationSkipLength, matchLeadingJoinPath, rejectTrailingContent } from "./core";
 import { parseCallRefMultiline, parseCallRef, coalesceFromText } from "./call-args";
 import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw, validateInterpolation } from "./triple-quote";
 import { parseAnonymousInlineScript, startsScript } from "./inline-script";
@@ -220,12 +220,24 @@ export function parseConstRhs(
   );
 }
 
-/** Index of the closing `"` of a leading `"…"` string in `s`, honoring `\"`, or -1. */
+/**
+ * Index of the closing `"` of a leading `"…"` string in `s`, honoring `\"` and
+ * skipping any `${…}` interpolation (a coalesce / join / comprehension) whose
+ * nested `"` must not close the string, or -1. Uses the same interpolation-skip
+ * rule as the lexer so a `const` string ends where the tokenizer says it does.
+ */
 function closingQuoteIndex(s: string): number {
   for (let i = 1; i < s.length; i += 1) {
     if (s[i] === "\\") {
       i += 1;
       continue;
+    }
+    if (s[i] === "$" && s[i + 1] === "{") {
+      const skip = interpolationSkipLength(s, i, s.length);
+      if (skip > 0) {
+        i += skip - 1;
+        continue;
+      }
     }
     if (s[i] === '"') return i;
   }

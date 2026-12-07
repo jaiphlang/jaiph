@@ -7,7 +7,7 @@
 // source.
 
 import { fail } from "./core";
-import { FIELD_PATH_SRC } from "../field-path";
+import { interpolationSkipLength } from "../field-path";
 import { REMOVED_SCRIPT_FENCE_MESSAGE, REMOVED_SCRIPT_ONELINER_MESSAGE } from "./fence";
 
 export type TokenKind =
@@ -70,21 +70,9 @@ export interface LexOptions {
 // declaration (`type R = { a?: [string] }`) is lexed losslessly, so they are
 // real punctuation tokens rather than an "unexpected character" lex error.
 // `??` is the optional-value coalesce operator (optional values).
-const PUNCTS = ["=>", "->", "==", "!=", "=~", "!~", "${", "??", "(", ")", "{", "}", "[", "]", ",", "=", ".", "|", ";", ":", "?", "$"];
-
-// A well-formed `${path ?? default}` coalesce interpolation, anchored at `${`
-// (optional values). Lets the string lexer skip its nested quoted default. The
-// path may index / take length (`${xs[0] ?? "d"}`, `${xs.length ?? 0}`).
-const COALESCE_INTERP_RE = new RegExp(
-  `^\\$\\{${FIELD_PATH_SRC} \\?\\? (?:"(?:[^"\\\\\\n]|\\\\.)*"|-?[0-9]+(?:\\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*)\\}`,
-);
-
-// A well-formed `${path}` interpolation (optional values / arrays), anchored at
-// `${`. Lets the string lexer skip a `.join("…")` hop whose quoted separator would
-// otherwise close the outer string. A plain `${name}` / `${xs.length}` matches too,
-// harmlessly (no nested quote). A malformed `${…` still falls through to the next
-// `"` so the interpolation checker reports it.
-const PATH_INTERP_RE = new RegExp(`^\\$\\{${FIELD_PATH_SRC}\\}`);
+// `<` `<=` `>` `>=` are the numeric ordering comparisons in `if` / filter
+// conditions (arithmetic stays out of the language; compute it in a script).
+const PUNCTS = ["=>", "->", "==", "!=", "=~", "!~", "<=", ">=", "${", "??", "(", ")", "{", "}", "[", "]", ",", "=", ".", "|", ";", ":", "?", "<", ">", "$"];
 
 const IDENT_START = /[A-Za-z_]/;
 const IDENT_CHAR = /[A-Za-z0-9_]/;
@@ -268,15 +256,15 @@ export function* lex(source: string, filePath: string, options: LexOptions = {})
           i += 2;
           continue;
         }
-        // A `${path ?? "default"}` coalesce interpolation (optional values) carries a
-        // nested quoted default whose `"` and `}` must not end the outer string. Only
-        // a well-formed coalesce is skipped; a malformed `${…` still lets the next
-        // `"` close the string so the interpolation checker reports it.
+        // A `${path ?? "default"}` coalesce, a `${xs.join("…")}` path, or a
+        // `${[ … ].join(";")}` comprehension interpolation carries nested `"` / `}`
+        // that must not end the outer string; skip the whole well-formed region. A
+        // malformed `${…` still lets the next `"` close the string so the
+        // interpolation checker reports it.
         if (source[i] === "$" && source[i + 1] === "{") {
-          const slice = source.slice(i, end);
-          const m = COALESCE_INTERP_RE.exec(slice) ?? PATH_INTERP_RE.exec(slice);
-          if (m) {
-            i += m[0].length;
+          const skip = interpolationSkipLength(source, i, end);
+          if (skip > 0) {
+            i += skip;
             continue;
           }
         }

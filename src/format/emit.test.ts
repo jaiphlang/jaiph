@@ -1173,4 +1173,41 @@ describe("emitModule", () => {
     ].join("\n");
     assert.equal(roundTrip(source), source);
   });
+
+  it("round-trips numeric comparisons in `if` and a comprehension filter", () => {
+    const source = [
+      "export def main(r, limit) {",
+      "  if r.score < 7 {",
+      '    log "a"',
+      "  }",
+      "  if r.score >= limit {",
+      '    log "b"',
+      "  }",
+      "  if r.count == 0 {",
+      '    log "c"',
+      "  }",
+      "  if r.score ?? 0 <= 0.5 {",
+      '    log "d"',
+      "  }",
+      "  const big = [i.note for i in r.issues if i.severity >= 3]",
+      "}",
+      "",
+    ].join("\n");
+    const once = roundTrip(source);
+    assert.equal(once, source);
+    assert.equal(roundTrip(once), once);
+  });
+
+  it("round-trips a `${[ … ].join(sep)}` / `.length` comprehension in a string", () => {
+    const source = [
+      "export def main(r) {",
+      '  log "paths: ${[f.path for f in r.files].join(", ")}"',
+      '  const n = "count: ${[f.path for f in r.files].length}"',
+      "}",
+      "",
+    ].join("\n");
+    const once = roundTrip(source);
+    assert.equal(once, source);
+    assert.equal(roundTrip(once), once);
+  });
 });

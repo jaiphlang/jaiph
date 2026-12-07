@@ -109,10 +109,11 @@ export function patternText(p: MatchPatternDef): string {
   return p.patterns.map(patternText).join(" | ");
 }
 
-/** `subject == "value"` / `subject =~ /re/` for an `if` diamond. */
+/** `subject == "value"` / `subject =~ /re/` / `subject < 7` for an `if` diamond. */
 export function conditionText(step: Extract<StepDef, { type: "if" }>): string {
+  const o = step.operand;
   const operand =
-    step.operand.kind === "string_literal" ? `"${step.operand.value}"` : `/${step.operand.source}/`;
+    o.kind === "string_literal" ? `"${o.value}"` : o.kind === "regex" ? `/${o.source}/` : o.kind === "number" ? o.raw : o.path;
   return `${step.subject} ${step.operator} ${operand}`;
 }
 

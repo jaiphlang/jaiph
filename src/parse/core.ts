@@ -1,6 +1,9 @@
 import { jaiphError } from "../errors";
 import { RESERVED_FIELD_NAMES, reservedFieldMessage } from "../prompt-schema";
-import { FIELD_PATH_SRC, IDENT_SRC, PATH_HOP_SRC, matchLeadingJoinPath } from "../field-path";
+import { FIELD_PATH_SRC, IDENT_SRC, PATH_HOP_SRC, interpolationSkipLength, matchLeadingJoinPath } from "../field-path";
+
+// Re-export the `${…}`-skip helper so the string readers reach it through `core`.
+export { interpolationSkipLength };
 
 // Re-export the array-join field-path helper so the value-position parsers
 // (`const` / `return` / `send` / record-literal) reach it through `./core`,

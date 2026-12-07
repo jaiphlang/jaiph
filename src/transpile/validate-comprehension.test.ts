@@ -103,3 +103,34 @@ test("a comprehension as a call argument validates its internals", () => {
   const errs = diagnose(src);
   assert.ok(errs.length >= 1, "expected a field diagnostic for f.missing in the call-argument comprehension");
 });
+
+// A `${[ … ].join(sep)}` comprehension interpolation is type-checked exactly like a
+// bracket comprehension in every string position — `log`, `const`, and a single-line
+// `prompt` body all run the same check.
+
+test("a valid `${[ … ].join(sep)}` comprehension interpolation produces no diagnostics", () => {
+  assert.deepEqual(diagnose(def(['log "paths: ${[f.path for f in r.files].join(", ")}"'])), []);
+});
+
+test("a bad source in a log-string comprehension interpolation is E_VALIDATE", () => {
+  const errs = diagnose(def(['log "x=${[f.path for f in nope].join(", ")}"']));
+  assert.ok(errs.length >= 1, "expected an unknown-source diagnostic");
+  assert.ok(errs.some((e) => /nope/.test(e.message)));
+});
+
+test("a bad field in a const-string comprehension interpolation is E_VALIDATE", () => {
+  const errs = diagnose(def(['const s = "${[f.missing for f in r.files].join(", ")}"']));
+  assert.ok(errs.length >= 1, "expected a field diagnostic for f.missing");
+});
+
+test("a bad source in a single-line prompt comprehension interpolation is E_VALIDATE", () => {
+  const errs = diagnose(def(['const out = prompt "x=${[f.path for f in nope].join(", ")}"']));
+  assert.ok(errs.length >= 1, "expected an unknown-source diagnostic in the prompt body");
+  assert.ok(errs.some((e) => /nope/.test(e.message)));
+});
+
+test("an unknown bare-name join separator is E_VALIDATE", () => {
+  const errs = diagnose(def(['log "${[f.path for f in r.files].join(sep)}"']));
+  assert.ok(errs.length >= 1, "expected an unknown join-separator diagnostic");
+  assert.ok(errs.some((e) => /sep/.test(e.message)));
+});

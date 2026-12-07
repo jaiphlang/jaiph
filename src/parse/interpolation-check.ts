@@ -22,7 +22,7 @@
  */
 
 import { jaiphError } from "../errors";
-import { FIELD_PATH_SRC } from "../field-path";
+import { FIELD_PATH_SRC, comprehensionInterpLength } from "../field-path";
 
 /** `${name}` / `${name.field…}` / `${xs[0]}` / `${xs.length}` — the braced reference form. */
 const SIMPLE_REF_RE = new RegExp(`^${FIELD_PATH_SRC}$`);
@@ -129,6 +129,13 @@ function scanInterpolation(content: string, context: string): InterpIssue | null
       const pm = PATH_INTERP_RE.exec(content.slice(i));
       if (pm) {
         i += pm[0].length - 1;
+        continue;
+      }
+      // A `${[ … ].join(";")}` comprehension interpolation is valid; skip the whole
+      // balanced region so its brackets and quoted separator are not re-scanned.
+      const compLen = comprehensionInterpLength(content, i, content.length);
+      if (compLen > 0) {
+        i += compLen - 1;
         continue;
       }
       const issue = classifyBrace(content, i);

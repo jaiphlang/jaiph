@@ -8,7 +8,7 @@ import { validateCoalesce, validateStringOptionals } from "./validate-coalesce";
 export { validateCoalesce } from "./validate-coalesce";
 export { optionalUseMessage, resolveSourceInfo } from "./validate-field-path";
 import { classifyLiteralField } from "../literal-field";
-export { checkSubjectLeaf, resolveForSource, resolveSubjectLeaf, validateDottedRef, wholeInterpolationPath } from "./validate-field-path";
+export { checkCondOperandRef, checkPlainSubjectNumeric, checkSubjectLeaf, resolveForSource, resolveSubjectLeaf, validateDottedRef, wholeInterpolationPath } from "./validate-field-path";
 import type { Arg, Expr, jaiphModule, TypeRef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import {

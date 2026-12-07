@@ -7,13 +7,17 @@ import type { Token } from "./lexer";
 import type { SliceLexer, SliceMode } from "./slice-lexer";
 import { adjacent, isPunct } from "./body-cursor";
 import { fail } from "./core";
+import type { CondOperand, CondOperator } from "../types";
 
-export type CondOperator = "==" | "!=" | "=~" | "!~";
-export const COND_OPERATORS: readonly string[] = ["==", "!=", "=~", "!~"];
+export type { CondOperand, CondOperator } from "../types";
+export const COND_OPERATORS: readonly string[] = ["==", "!=", "=~", "!~", "<", "<=", ">", ">="];
+/** The numeric ordering operators (both operands must be `number`). */
+export const ORDERING_OPERATORS: readonly string[] = ["<", "<=", ">", ">="];
 
-export type CondOperand =
-  | { kind: "string_literal"; value: string }
-  | { kind: "regex"; source: string };
+/** Operand position reads a regex (after `=~` / `!~`) or a `"string"`; a bare `/` opens a regex. */
+const OPERAND_MODE: SliceMode = { regex: true, triple: "pair" };
+/** A numeric literal operand: integer / decimal, optionally negative. */
+const NUMBER_OPERAND_RE = /^(\s*)(-?[0-9]+(?:\.[0-9]+)?)/;
 
 /**
  * Read a field path from `base` through its adjacent `.field`, `[index]`, and
@@ -66,7 +70,42 @@ export function operandFromRaw(rawOperand: string): CondOperand {
     : { kind: "regex", source: rawOperand.slice(1, -1) };
 }
 
-/** Enforce the operator / operand pairing (`==` / `!=` want a string, `=~` / `!~` a regex). */
+/**
+ * Read the operand of an `if` / filter condition from the position just after the
+ * operator token `op`: a `"string"`, a `/regex/`, or a numeric literal (`7`, `0.5`,
+ * `-1` — read from the raw text since the tokenizer splits `-` and the decimal
+ * point). When `allowRef` (the ordering operators `<` / `<=` / `>` / `>=`), a bare
+ * `number`-typed name / field path is also accepted; for `==` / `!=` a bare name
+ * stays unsupported, so the right side is a literal exactly as before. Returns the
+ * typed operand and the 0-based index in `L.text` just past it, or null.
+ */
+export function readCondOperand(L: SliceLexer, op: Token, allowRef: boolean): { operand: CondOperand; afterPos: number } | null {
+  const opEnd = L.end(op);
+  const tok = L.at(opEnd, OPERAND_MODE);
+  if (!tok || adjacent(op, tok)) return null;
+  if (tok.kind === "string" || tok.kind === "regex") {
+    return { operand: operandFromRaw(tok.text), afterPos: L.end(tok) };
+  }
+  // A numeric literal: match from the raw text (the lexer tokenizes `-1` and `0.5`
+  // as several tokens), requiring the match not to run into an identifier.
+  const rest = L.text.slice(opEnd);
+  const m = NUMBER_OPERAND_RE.exec(rest);
+  if (m && !/[A-Za-z0-9_.]/.test(rest.charAt(m[0].length))) {
+    return { operand: { kind: "number", raw: m[2]! }, afterPos: opEnd + m[0].length };
+  }
+  // A `number`-typed name / field path (typed by the validator); ordering only.
+  if (allowRef && tok.kind === "ident") {
+    const path = readPathHops(L, tok, { triple: "pair" });
+    if (!path) return null;
+    return { operand: { kind: "number_ref", path: path.text }, afterPos: L.end(path.last) };
+  }
+  return null;
+}
+
+/**
+ * Enforce the operator / operand pairing: `==` / `!=` want a string or number,
+ * `=~` / `!~` a regex, and `<` / `<=` / `>` / `>=` a number. A mismatch is `E_PARSE`.
+ */
 export function checkOperandCompat(
   filePath: string,
   operator: CondOperator,
@@ -74,10 +113,21 @@ export function checkOperandCompat(
   line: number,
   col: number,
 ): void {
-  if ((operator === "==" || operator === "!=") && operand.kind === "regex") {
-    fail(filePath, `operator "${operator}" requires a string operand ("..."), not a regex`, line, col);
+  const isNumber = operand.kind === "number" || operand.kind === "number_ref";
+  if (operator === "==" || operator === "!=") {
+    if (operand.kind === "regex") {
+      fail(filePath, `operator "${operator}" requires a string operand ("..."), not a regex`, line, col);
+    }
+    return;
   }
-  if ((operator === "=~" || operator === "!~") && operand.kind === "string_literal") {
-    fail(filePath, `operator "${operator}" requires a regex operand (/pattern/), not a string`, line, col);
+  if (operator === "=~" || operator === "!~") {
+    if (operand.kind !== "regex") {
+      fail(filePath, `operator "${operator}" requires a regex operand (/pattern/), not a ${isNumber ? "number" : "string"}`, line, col);
+    }
+    return;
+  }
+  // `<` / `<=` / `>` / `>=`: numeric ordering.
+  if (!isNumber) {
+    fail(filePath, `operator "${operator}" requires a number operand (7, 0.5, or a number field), not a ${operand.kind === "regex" ? "regex" : "string"}`, line, col);
   }
 }

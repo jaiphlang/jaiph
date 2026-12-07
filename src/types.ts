@@ -204,15 +204,35 @@ export type Expr =
   | { kind: "coalesce"; coalesce: Coalesce };
 
 /**
+ * An `if` / comprehension-filter operator. `==` / `!=` compare a string or a
+ * number, `=~` / `!~` match a regex, and `<` / `<=` / `>` / `>=` order numbers.
+ * Arithmetic is not part of the language (compute it in a script).
+ */
+export type CondOperator = "==" | "!=" | "=~" | "!~" | "<" | "<=" | ">" | ">=";
+
+/**
+ * The right-hand operand of an `if` / filter condition: a `"string"` literal, a
+ * `/regex/`, a numeric literal (`7`, `0.5`, `-1` — stored verbatim as `raw`), or a
+ * `number`-typed name / field path (`number_ref`). Both sides of a numeric
+ * comparison must be statically `number` (validator-enforced).
+ */
+export type CondOperand =
+  | { kind: "string_literal"; value: string }
+  | { kind: "regex"; source: string }
+  | { kind: "number"; raw: string }
+  | { kind: "number_ref"; path: string };
+
+/**
  * The optional `if <subject> <op> <operand>` filter of a list comprehension.
- * Reuses the `if` condition grammar exactly (`==` / `!=` against a string,
- * `=~` / `!~` against a regex), with the loop variable in scope. `coalesce` is
- * set for `if <subject> ?? <default> <op> <operand>` (optional values).
+ * Reuses the `if` condition grammar exactly (`==` / `!=` against a string or
+ * number, `=~` / `!~` against a regex, `<` / `<=` / `>` / `>=` ordering numbers),
+ * with the loop variable in scope. `coalesce` is set for
+ * `if <subject> ?? <default> <op> <operand>` (optional values).
  */
 export interface ComprehensionFilter {
   subject: string;
-  operator: "==" | "!=" | "=~" | "!~";
-  operand: { kind: "string_literal"; value: string } | { kind: "regex"; source: string };
+  operator: CondOperator;
+  operand: CondOperand;
   coalesce?: Coalesce;
 }
 
@@ -455,8 +475,8 @@ export type StepDef =
   | {
       type: "if";
       subject: string;
-      operator: "==" | "!=" | "=~" | "!~";
-      operand: { kind: "string_literal"; value: string } | { kind: "regex"; source: string };
+      operator: CondOperator;
+      operand: CondOperand;
       /**
        * Set when the subject is `subject ?? default` (optional values). `??` binds
        * tighter than the comparison operator, so the coalesced value is the

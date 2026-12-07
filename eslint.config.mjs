@@ -102,7 +102,10 @@ export default [
       // record-path.ts import (the field-path walker split out of schema.ts, which
       // also re-exports the field-path grammar primitives so no second import is
       // needed).
-      "import/max-dependencies": ["error", { max: 28, ignoreTypeImports: true }],
+      // 28 -> 29: string-comprehension interpolation (`${[ … ].join(sep)}`) extracts
+      // the `conditionMet` / `conditionHolds` comparison helpers into the new
+      // condition-eval.ts sibling, which this file now imports.
+      "import/max-dependencies": ["error", { max: 29, ignoreTypeImports: true }],
       // 2127 -> 2156: optional parameters (`name: T?`) thread absence through def
       // calls — the resolveArgs absence check and the executeDef / executeLocalDef
       // param binders that bind an absent arg as absent instead of "".
@@ -120,7 +123,11 @@ export default [
       // `blockChildScope` are private to this file, so extracting to a sibling would
       // export those internals or form a value-level import cycle (worse for
       // analyzability than the bounded growth here).
-      "max-lines": ["error", { max: 2264, skipBlankLines: true, skipComments: true }],
+      // 2264 -> 2287: string-comprehension interpolation (`${[ … ].join(sep)}` /
+      // `.length`) adds the `scanStringComprehensions` interpolation span and the
+      // `resolveStringComprehension` builder; the `conditionMet` / `conditionHolds`
+      // comparison helpers move out to condition-eval.ts, partly offsetting it.
+      "max-lines": ["error", { max: 2287, skipBlankLines: true, skipComments: true }],
     },
   },
   {

@@ -9,6 +9,8 @@
  */
 import type { StepDef } from "../types";
 import {
+  checkCondOperandRef,
+  checkPlainSubjectNumeric,
   checkSubjectLeaf,
   makeImportedKindLookup,
   optionalUseMessage,
@@ -22,7 +24,7 @@ import {
   validateInlineStringCaptures,
   validateSubjectForwardConst,
 } from "./validate-step-helpers";
-import { validateExpr, validateNamedPromptReturnsCapture, validateTypedChannelSend } from "./validate-expr";
+import { validateExpr, validateNamedPromptReturnsCapture, validateStringComprehensions, validateTypedChannelSend } from "./validate-expr";
 import { lookupKind, type RefTargetKind } from "./validate-ref-resolution";
 import { validatePromptStepReturns } from "./validate-prompt-schema";
 import {
@@ -116,6 +118,7 @@ function validateSayStep(s: StepDef, ctx: ValidatorCtx): void {
     if (s.message.kind === "inline_script") return;
     if (s.message.kind === "literal") {
       const inner = s.message.raw;
+      validateStringComprehensions(inner, s.loc, ctx, (v, loc, c) => validateExpr(v, loc, "const", c));
       validateInlineStringCaptures(inner, s.loc, ctx);
       if (ctx.scope.withPromptSchemas) {
         validateDotFieldRefs(inner, s.loc, ctx);
@@ -308,6 +311,8 @@ function validateIfStep(s: StepDef, ctx: ValidatorCtx): void {
       );
     }
   }
+  // A `number`-typed name / field path on the right (ordering comparisons) must be a number.
+  checkCondOperandRef(s.operand, s.operator, s.loc, ctx);
   const probe = { kind: "if" as const, operator: s.operator, operand: s.operand };
   // `if subject ?? default <op> operand` (optional values): validate the coalesce
   // and check the comparison against the source's definite type `T`.
@@ -324,6 +329,9 @@ function validateIfStep(s: StepDef, ctx: ValidatorCtx): void {
   const leaf = resolveSubjectLeaf(s.subject, s.loc, ctx);
   if (leaf.kind === "leaf") {
     checkSubjectLeaf(leaf, s.loc, ctx, probe);
+  } else if (leaf.kind === "plain") {
+    // A bare non-record subject is a string unless it is a known `number` binding.
+    checkPlainSubjectNumeric(s.subject, s.operator, s.operand, s.loc, ctx);
   }
   validateSubjectForwardConst(s.subject, s.loc, ctx);
 }

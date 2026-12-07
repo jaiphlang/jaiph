@@ -249,7 +249,7 @@
     "line": 2,
     "col": 3,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, or !~ and operand is \"string\" or /regex/"
+    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
   },
   "channel declaration must be single per line": {
     "file": "input.jh",
@@ -312,7 +312,7 @@
     "line": 6,
     "col": 3,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, or !~ and operand is \"string\" or /regex/"
+    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
   },
   "invalid workflow reference shape with extra dots": {
     "file": "input.jh",
@@ -592,7 +592,7 @@
     "line": 5,
     "col": 3,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, or !~ and operand is \"string\" or /regex/"
+    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
   },
   "brace-if: wait in rules": {
     "file": "input.jh",
@@ -620,7 +620,7 @@
     "line": 5,
     "col": 3,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, or !~ and operand is \"string\" or /regex/"
+    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
   },
   "brace-if: const prompt in rules": {
     "file": "<no-error>",
@@ -942,7 +942,7 @@
     "line": 2,
     "col": 3,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, or !~ and operand is \"string\" or /regex/"
+    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
   },
   "const run without parentheses requires parens": {
     "file": "<no-error>",
@@ -1208,7 +1208,7 @@
     "line": 3,
     "col": 3,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, or !~ and operand is \"string\" or /regex/"
+    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
   },
   "prompt assign without const in workflow": {
     "file": "input.jh",
@@ -1950,7 +1950,7 @@
     "line": 4,
     "col": 10,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, or !~ and operand is \"string\" or /regex/"
+    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
   },
   "inline script recover and catch on same step rejected": {
     "file": "input.jh",

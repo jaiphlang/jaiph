@@ -44,32 +44,3 @@ Semantics:
 10. **No `map` / `filter` in this form.** Comprehensions cover them. `fold` has a postfix form only because a comprehension can't express it.
 
 Open question: an early exit that keeps the current value (`break acc`). Leave it out unless a real program needs it.
-
-## Numeric comparisons `<` `<=` `>` `>=` in conditions #dev-ready
-
-Design agreed 2026-12-07: comparisons yes, general arithmetic no (computation stays in scripts). Implement the whole task in one session, without asking.
-
-Agents return scores and counts, and the program needs to branch on them. Today `if` has only `==`, `!=`, `=~`, and `!~` against a string or regex operand, so comparing two numbers needs a script round trip. Add ordering comparisons on numbers:
-
-```jaiph
-const r = prompt review(diff) returns "{ score: number, issues: [{ severity: number, note: string }] }"
-if r.score < 7 { … }
-if r.issues.length > 0 { … }
-const risky = [i.note for i in r.issues if i.severity >= 3]
-```
-
-Semantics:
-1. **Operators:** `<`, `<=`, `>`, and `>=` join `if_op` in `if`, `else if`, and comprehension filters (the shared condition parser in `src/parse/if-condition.ts`).
-2. **Operands:** the left side is the existing subject form (a name, field path, index, `.length`, or a `??` coalesce). The right side is a number literal (integer or decimal, optionally negative: `7`, `0.5`, `-1`) or a `number`-typed name or field path. Both sides must have the static type `number` (E_VALIDATE otherwise, for example `"r.title" is a string; < compares numbers`). An optional side needs `??` (`if r.score ?? 0 < 7`), as everywhere.
-3. **Equality on numbers:** `==` and `!=` with a number literal on the right (`if r.count == 0`) compare numerically, so `1.0 == 1` is true. Today the right side of `==` must be a string. A string literal compared against a number subject stays an E_VALIDATE type error. String `==` is unchanged.
-4. **Runtime:** compare as JSON numbers (IEEE doubles), exactly as stored in the canonical value. No coercion from strings: a number reaches a comparison only through a typed value.
-5. **`match` arms:** add numeric patterns only if it falls out cheaply (`match r.score { 0 => …, _ => … }` for equality). Ordering patterns in `match` are out of scope.
-6. **No arithmetic:** `+ - * /` stay unsupported. The E_PARSE for an operator in a condition should say: `arithmetic is not supported; compute it in a script`.
-
-Acceptance:
-- Parser tests: every operator, negative and decimal literals, a name on the right, `??` on the left, and a comprehension filter.
-- Validator tests: a string subject with `<`; a string literal against a number subject; an optional subject without `??`; `==` with a number literal.
-- Runtime tests: each operator at the boundary (`7 < 7` is false, `7 <= 7` is true); a decimal; a negative number; `.length > 0` on an empty and a non-empty array; a field-path-to-field-path comparison; a filter `[x for x in xs if x.n >= 2]`.
-- Formatter round-trip.
-- Docs: `docs/language.md` `if` and the comprehension filter; the `docs/grammar.md` `if_op` / `if_operand` EBNF and the validation catalog; the `docs/jaiph-skill.md` mistake list ("compare numbers with < > directly; compute in a script"; run `npm run build` afterwards). CHANGELOG under Unreleased.
-- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
