@@ -12,7 +12,9 @@
 
 import type { Expr } from "../../types";
 import { classifyLiteralField } from "../../literal-field";
-import { readRecordValue, type RecordValue } from "./schema";
+import { parseFieldPath, resolveIndexNames } from "../../field-path";
+import { readRecordValue } from "./record-path";
+import { type RecordValue } from "./schema";
 import type { StepResult } from "./runtime-mock";
 
 /** Temporary capture name used while building a producing field. */
@@ -216,11 +218,12 @@ async function buildFieldValue<S extends LiteralScope>(
     if (cls?.kind === "number") return { ok: true, value: cls.value, output: "" };
     if (cls?.kind === "boolean") return { ok: true, value: cls.value, output: "" };
     if (cls?.kind === "ref") {
-      const [base, ...segments] = cls.path.split(".");
+      const { base, hops } = parseFieldPath(cls.path);
+      const resolved = resolveIndexNames(hops, (n) => scope.vars.get(n));
       // An optional field value that is an absent optional source omits the key.
-      if (scope.absent?.has(base!)) return { ok: true, absent: true, output: "" };
-      const rv = scope.records ? readRecordValue(scope.records, base!, segments) : undefined;
-      if (scope.records?.has(base!) && rv === undefined) return { ok: true, absent: true, output: "" };
+      if (scope.absent?.has(base)) return { ok: true, absent: true, output: "" };
+      const rv = scope.records ? readRecordValue(scope.records, base, resolved) : undefined;
+      if (scope.records?.has(base) && rv === undefined) return { ok: true, absent: true, output: "" };
       if (rv !== undefined && rv !== null && typeof rv === "object") return { ok: true, value: rv, output: "" };
       const ir = await host.interpolate(scope, `\${${cls.path}}`);
       if (!ir.ok) return { ok: false, result: prefixStepError(path, ir.result), output: "" };

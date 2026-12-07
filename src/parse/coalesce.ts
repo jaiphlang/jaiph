@@ -36,21 +36,40 @@ export function findCoalesceToken(toks: Token[]): number {
   return -1;
 }
 
-/** Parse the `<source>` tokens (left of `??`) as a bare name or dotted path. */
+/**
+ * Parse the `<source>` tokens (left of `??`) as a bare name or a field path with
+ * `.field` and `[index]` hops (array indexing / length). Type resolution is the
+ * validator's; here only the shape is accepted.
+ */
 function parseSource(toks: Token[], filePath: string, opTok: Token): { source: string; loc: SourceLoc } {
   const first = toks[0];
   if (toks.length === 0 || first === undefined || first.kind !== "ident") {
     fail(filePath, "?? needs an optional value on the left (a name or a field path)", opTok.line, opTok.col);
   }
   let source = first.text;
-  for (let i = 1; i < toks.length; i += 1) {
-    const dot = toks[i]!;
-    const field = toks[i + 1];
-    if (dot.kind !== "punct" || dot.text !== "." || field?.kind !== "ident") {
-      fail(filePath, "?? needs an optional value on the left (a name or a field path)", dot.line, dot.col);
+  const malformed = (tok: Token): never =>
+    fail(filePath, "?? needs an optional value on the left (a name or a field path)", tok.line, tok.col);
+  let i = 1;
+  while (i < toks.length) {
+    const sep = toks[i]!;
+    if (sep.kind === "punct" && sep.text === ".") {
+      const field = toks[i + 1];
+      if (field?.kind !== "ident") malformed(sep);
+      source += `.${field!.text}`;
+      i += 2;
+      continue;
     }
-    source += `.${field.text}`;
-    i += 1;
+    if (sep.kind === "punct" && sep.text === "[") {
+      const idx = toks[i + 1];
+      const close = toks[i + 2];
+      if (!idx || (idx.kind !== "ident" && idx.kind !== "number") || close?.kind !== "punct" || close.text !== "]") {
+        malformed(sep);
+      }
+      source += `[${idx!.text}]`;
+      i += 3;
+      continue;
+    }
+    malformed(sep);
   }
   return { source, loc: { line: first.line, col: first.col } };
 }

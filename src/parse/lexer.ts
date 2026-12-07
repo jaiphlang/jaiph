@@ -7,6 +7,7 @@
 // source.
 
 import { fail } from "./core";
+import { FIELD_PATH_SRC } from "../field-path";
 import { REMOVED_SCRIPT_FENCE_MESSAGE, REMOVED_SCRIPT_ONELINER_MESSAGE } from "./fence";
 
 export type TokenKind =
@@ -72,9 +73,11 @@ export interface LexOptions {
 const PUNCTS = ["=>", "->", "==", "!=", "=~", "!~", "${", "??", "(", ")", "{", "}", "[", "]", ",", "=", ".", "|", ";", ":", "?", "$"];
 
 // A well-formed `${path ?? default}` coalesce interpolation, anchored at `${`
-// (optional values). Lets the string lexer skip its nested quoted default.
-const COALESCE_INTERP_RE =
-  /^\$\{[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)* \?\? (?:"(?:[^"\\\n]|\\.)*"|-?[0-9]+(?:\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*)\}/;
+// (optional values). Lets the string lexer skip its nested quoted default. The
+// path may index / take length (`${xs[0] ?? "d"}`, `${xs.length ?? 0}`).
+const COALESCE_INTERP_RE = new RegExp(
+  `^\\$\\{${FIELD_PATH_SRC} \\?\\? (?:"(?:[^"\\\\\\n]|\\\\.)*"|-?[0-9]+(?:\\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*)\\}`,
+);
 
 const IDENT_START = /[A-Za-z_]/;
 const IDENT_CHAR = /[A-Za-z0-9_]/;

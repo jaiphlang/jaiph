@@ -106,8 +106,8 @@ test("unknown field on an anonymous record literal says 'the record type'", () =
   });
 });
 
-test("access through an array is E_VALIDATE", () => {
-  expectError(['log "${r.list.x}"'], /"list" is an array; index access is not supported/);
+test("a non-length field on an array is E_VALIDATE", () => {
+  expectError(['log "${r.list.x}"'], /"list" is an array; use \[index\] or \.length, not "\.x"/);
 });
 
 test("deep scalar read through required records is legal", () => {

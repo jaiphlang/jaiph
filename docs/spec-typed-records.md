@@ -100,7 +100,6 @@ Two types are compatible when their shapes match, not when their names match. A 
 
 - **Turning text into a record in the program.** There is no `as` and no parse function. See [Why there is no conversion operator](#why-there-is-no-conversion-operator).
 - **Changing a record.** There is no field assignment, spread, or arithmetic. A record is a value; to change a field, write a new literal.
-- **Indexing and length.** `r.list[0]` is not supported in any position. Iterate an array with [`for`](language.md#for-iterate-the-elements-of-an-array).
 - **Concurrent literal fields.** The fields of a literal run one at a time, in source order. Running them concurrently with `async` is a possible later addition.
 - **Formatter-added types.** `jaiph format` lays out type syntax but never adds, removes, or infers a type annotation, because an annotation changes what later edits are allowed to do.
 

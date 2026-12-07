@@ -1,0 +1,120 @@
+// Runtime resolution of a field path against a stored record / array value:
+// deep field access (`r.a.b`), array indexing (`xs[0]`, `m[0][1]`), and length
+// (`xs.length`). Split out of `schema.ts` so that file stays under the
+// agent-analyzability line cap. The value model and `canonicalText` live in
+// `schema.ts`; this module only walks already-parsed values (no JSON re-parse).
+
+import { FIELD_PATH_SRC, parseFieldPath, resolveIndexNames, type PathHop } from "../../field-path";
+import { canonicalText, type RecordValue } from "./schema";
+
+// Re-export the field-path grammar primitives the kernel interpreter also needs
+// (path split, index-name resolution, the `${…}` path regex), so the interpreter
+// reaches them through this one record-path module instead of a second import.
+export { FIELD_PATH_SRC, parseFieldPath, resolveIndexNames };
+
+/**
+ * Walk `hops` into a record / array value; `undefined` means absent (a missing
+ * optional field, or an out-of-range / negative / non-integer `[index]`). An
+ * `[index]` hop's `raw` is the already-resolved index text (digits, or a name's
+ * value substituted by the caller); `.length` on an array yields its element count
+ * (a `number`). On a record, `.length` is an ordinary field access.
+ */
+function walkRecord(value: RecordValue, hops: PathHop[]): RecordValue | undefined {
+  let cur: RecordValue = value;
+  for (const hop of hops) {
+    if (hop.kind === "index") {
+      if (!Array.isArray(cur)) return undefined;
+      const i = Number(hop.raw);
+      if (!Number.isInteger(i) || i < 0 || i >= cur.length) return undefined;
+      cur = cur[i]!;
+      continue;
+    }
+    if (hop.name === "length" && Array.isArray(cur)) {
+      cur = cur.length;
+      continue;
+    }
+    if (cur !== null && typeof cur === "object" && !Array.isArray(cur) && Object.prototype.hasOwnProperty.call(cur, hop.name)) {
+      cur = (cur as { [key: string]: RecordValue })[hop.name];
+    } else {
+      return undefined;
+    }
+  }
+  return cur;
+}
+
+/**
+ * The value at `base` + `hops` in `records`, or `undefined` when `base` is not a
+ * record binding (the caller then falls back to `vars` / `env`). An absent
+ * optional field / out-of-range index reads as `undefined` here; callers that need
+ * text map it to "".
+ */
+export function readRecordValue(
+  records: Map<string, RecordValue>,
+  base: string,
+  hops: PathHop[],
+): RecordValue | undefined {
+  const rec = records.get(base);
+  if (rec === undefined) return undefined;
+  return walkRecord(rec, hops);
+}
+
+/**
+ * The canonical text of `base` + `hops`, or `undefined` when `base` is not a
+ * record binding. An absent optional / out-of-range read is "". The stored value
+ * is already canonical (declared key order, optionals dropped), so stringifying it
+ * is canonical JSON and no read re-parses the agent's original text.
+ */
+export function readRecordText(
+  records: Map<string, RecordValue>,
+  base: string,
+  hops: PathHop[],
+): string | undefined {
+  const rec = records.get(base);
+  if (rec === undefined) return undefined;
+  const v = walkRecord(rec, hops);
+  return v === undefined ? "" : canonicalText(v);
+}
+
+/**
+ * A `${base…hops}` resolver bound to a scope's records map, for `interpolate`:
+ * `${r}` / `${r.a.b}` / `${xs[0]}` / `${xs.length}` read the stored canonical
+ * value. The caller (`interpolate`) has already resolved any `[name]` index to its
+ * value. `undefined` for a non-record base so the lookup falls through to
+ * `vars` / `env`.
+ */
+export function recordPathResolver(
+  records: Map<string, RecordValue> | undefined,
+): (base: string, hops: PathHop[]) => string | undefined {
+  return (base, hops) => (records ? readRecordText(records, base, hops) : undefined);
+}
+
+/** The record path of a const RHS that is exactly one whole-string interpolation (`${r}`, `${r.a.b}`, `${xs[0]}`). */
+const WHOLE_INTERP_RE = new RegExp(`^\\$\\{(${FIELD_PATH_SRC})\\}$`);
+export function wholeInterpolationPath(decodedRaw: string): string | undefined {
+  return WHOLE_INTERP_RE.exec(decodedRaw)?.[1];
+}
+
+/**
+ * `const r2 = r` / `const f = r.meta`: when a const RHS is a whole-string
+ * interpolation of a record path whose value is a record or array, bind that
+ * value into `records` under `name` (so later `r2.a.b` reads walk it) and return
+ * `true`. Returns `false` for a non-record path or a scalar leaf, so the caller
+ * binds a plain string instead. A `[name]` index is resolved against `vars`.
+ */
+export function bindRecordConst(
+  records: Map<string, RecordValue> | undefined,
+  vars: Map<string, string>,
+  name: string,
+  decodedRaw: string,
+): boolean {
+  const path = wholeInterpolationPath(decodedRaw);
+  if (path === undefined || !records) return false;
+  const { base, hops } = parseFieldPath(path);
+  if (!records.has(base)) return false;
+  const resolved = resolveIndexNames(hops, (n) => vars.get(n));
+  const value = readRecordValue(records, base, resolved);
+  if (value === null || typeof value !== "object") return false;
+  records.set(name, value);
+  vars.delete(name);
+  return true;
+}

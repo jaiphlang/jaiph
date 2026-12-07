@@ -1,28 +1,23 @@
 import type { Coalesce, MatchArmDef, MatchExprDef, MatchPatternDef } from "../types";
-import { fail, indexedBareRefBracket, INDEXING_MESSAGE } from "./core";
+import { fail, isBareIdentifier } from "./core";
+import { FIELD_PATH_SRC, isFieldPath } from "../field-path";
 import { coalesceFromText } from "./coalesce";
 import { isPunct, type BodyCursor } from "./body-cursor";
 import { compactClose, parseCompactMatchArms, parseMatchArms } from "./match-arms";
 
 export { parseMatchArms } from "./match-arms";
 
-const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const DOT_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/;
-
 /**
- * Validate that a match subject is a bare identifier or `IDENT.IDENT`
- * (typed prompt capture field). Dot-field resolution and schema enforcement
- * happen in the validator, mirroring `${var.field}` interpolation.
+ * Validate that a match subject is a bare identifier or a field path — deep field
+ * access (`r.a.b`), array indexing (`r.list[0]`), or length (`xs.length`). Type
+ * resolution and schema enforcement happen in the validator, mirroring
+ * `${var.field}` interpolation.
  */
 function validateMatchSubject(filePath: string, subject: string, lineNo: number): void {
   if (subject.startsWith("${") || subject.startsWith("$")) {
     fail(filePath, `match subject should be a bare identifier: match varName { ... }`, lineNo);
   }
-  // Indexing a record / array field (`match r.list[0] { … }`) is not a grammar form.
-  if (indexedBareRefBracket(subject) >= 0) {
-    fail(filePath, INDEXING_MESSAGE, lineNo);
-  }
-  if (!IDENT_RE.test(subject) && !DOT_IDENT_RE.test(subject)) {
+  if (!isBareIdentifier(subject) && !isFieldPath(subject)) {
     fail(filePath, `match subject must be a valid identifier, got: ${subject}`, lineNo);
   }
 }
@@ -49,8 +44,7 @@ function parseMatchExpr(
   };
 }
 
-const MATCH_HEAD_RE =
-  /^([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\s*\{(.*)$/s;
+const MATCH_HEAD_RE = new RegExp(`^(${FIELD_PATH_SRC})\\s*\\{([\\s\\S]*)$`);
 
 /**
  * Parse `match <subject> { … }` after the `match` keyword has been stripped.

@@ -98,13 +98,20 @@ export default [
     // explicit follow-up. Maxima pinned to the measured values; lower them on split.
     files: ["src/runtime/kernel/node-workflow-runtime.ts"],
     rules: {
-      "import/max-dependencies": ["error", { max: 27, ignoreTypeImports: true }],
+      // 27 -> 28: array indexing / length (typed-records follow-up) adds the
+      // record-path.ts import (the field-path walker split out of schema.ts, which
+      // also re-exports the field-path grammar primitives so no second import is
+      // needed).
+      "import/max-dependencies": ["error", { max: 28, ignoreTypeImports: true }],
       // 2127 -> 2156: optional parameters (`name: T?`) thread absence through def
       // calls — the resolveArgs absence check and the executeDef / executeLocalDef
       // param binders that bind an absent arg as absent instead of "".
       // 2156 -> 2151: raw-text string parameters — the entry absence check now reads
       // the explicit ABSENT_ARG marker instead of recomputing the optional/"" case.
-      "max-lines": ["error", { max: 2151, skipBlankLines: true, skipComments: true }],
+      // 2151 -> 2155: array indexing / length — the shared `pathHops` helper that
+      // resolves `[name]` indices before a record walk (subject / optional-source /
+      // for-each all route through it).
+      "max-lines": ["error", { max: 2155, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -118,12 +125,14 @@ export default [
     // indexing guard (`return r.list[0]` is E_PARSE) moved the line count from
     // 153 to 155; the strict-interpolation check on `return "…"` strings (one
     // call, reusing the `validateInterpolation` re-export already imported from
-    // block-ctx) moved it 155 -> 157. Maxima pinned to the measured values; lower
-    // them on split.
+    // block-ctx) moved it 155 -> 157. Array indexing / length (typed-records
+    // follow-up) removed the bare-indexing guard (`return r.list[0]` is now a
+    // valid optional value), lowering it 161 -> 159. Maxima pinned to the measured
+    // values; lower them on split.
     files: ["src/parse/stmt-return.ts"],
     rules: {
       "import/max-dependencies": ["error", { max: 9, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 161, skipBlankLines: true, skipComments: true }],
+      "max-lines": ["error", { max: 159, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -139,7 +148,10 @@ export default [
       "import/max-dependencies": ["error", { max: 6, ignoreTypeImports: true }],
       // 454 -> 459: optional parameters (`name: T?`) seed the def's optional-value
       // map so a bare body use needs `??` (rule 3).
-      "max-lines": ["error", { max: 459, skipBlankLines: true, skipComments: true }],
+      // 459 -> 483: array indexing / length — the `numberVars` tracking (flat helper,
+      // `isDefiniteNumber`, and the per-param / per-const / per-for-iterator number
+      // seeding) that makes a `number` name a valid array `[index]`.
+      "max-lines": ["error", { max: 483, skipBlankLines: true, skipComments: true }],
     },
   },
   {

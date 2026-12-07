@@ -6,8 +6,10 @@
  * string value from a reference, and the validator, the type inference, and the
  * runtime all read the form the same way through this one leaf.
  *
- * Layer-0 leaf: no imports, no I/O.
+ * Layer-0 leaf: imports only the sibling field-path grammar leaf, no I/O.
  */
+
+import { FIELD_PATH_SRC } from "./field-path";
 
 export type LiteralField =
   | { kind: "string"; inner: string; interpolated: boolean }
@@ -16,7 +18,8 @@ export type LiteralField =
   | { kind: "ref"; path: string };
 
 const NUMBER_RE = /^-?\d+(?:\.\d+)?$/;
-const REF_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
+// A bare / dotted / indexed field path value (`r.a.b`, `xs[0]`, `xs.length`).
+const REF_RE = new RegExp(`^${FIELD_PATH_SRC}$`);
 
 /** Classify a scalar literal field's raw source (`"approve"`, `1`, `true`, `r.a.b`). */
 export function classifyLiteralField(raw: string): LiteralField | null {

@@ -1,5 +1,6 @@
 import { jaiphError } from "../errors";
 import { RESERVED_FIELD_NAMES, reservedFieldMessage } from "../prompt-schema";
+import { FIELD_PATH_SRC, IDENT_SRC, PATH_HOP_SRC } from "../field-path";
 
 export function fail(filePath: string, message: string, lineNo: number, col = 1): never {
   throw jaiphError(filePath, lineNo, col, "E_PARSE", message);
@@ -178,39 +179,20 @@ export function isBareIdentifier(token: string): boolean {
 }
 
 /**
- * Bare `IDENT.IDENT.…` deep record field access sugar (any depth).
- * Same shape as return / if / match subjects — not a module-qualified call ref.
+ * Bare field-path sugar with at least one hop: deep record field access
+ * (`r.a.b`), array indexing (`xs[0]`, `m[0][1]`), and length (`xs.length`), to any
+ * depth. Same shape as return / if / match subjects — not a module-qualified call
+ * ref. A bare single identifier is {@link isBareIdentifier}, not this.
  */
+const DOTTED_OR_INDEXED_RE = new RegExp(`^${IDENT_SRC}${PATH_HOP_SRC}+$`);
 export function isBareDottedIdentifier(token: string): boolean {
-  return /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/.test(token);
+  return DOTTED_OR_INDEXED_RE.test(token);
 }
 
-/** True when a token is a bare Jaiph interpolation ref: `${name}` or `${name.a.b.c}`. */
+/** True when a token is a bare Jaiph interpolation ref: `${name}`, `${r.a.b}`, `${xs[0]}`, `${xs.length}`. */
+const INTERP_REF_RE = new RegExp(`^\\$\\{${FIELD_PATH_SRC}\\}$`);
 export function isJaiphInterpolationRef(token: string): boolean {
-  return /^\$\{[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\}$/.test(token);
-}
-
-/** Indexing (`r.list[0]`) is not a grammar form; the one message for every site. */
-export const INDEXING_MESSAGE = "indexing is not supported; iterate with for";
-
-/**
- * A bare value that indexes a record / array field — `list[`, `r.list[`,
- * `r.a.b[` — at the start of `s` (which must be left-trimmed). Returns the
- * offset of the `[`, or -1 when `s` does not start with an indexed reference.
- */
-export function indexedBareRefBracket(s: string): number {
-  const m = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\[/.exec(s);
-  return m ? m[0].length - 1 : -1;
-}
-
-/**
- * The same indexing (`${r.list[0]}` / `${list[0]}`) inside string content.
- * Returns the offset of the `${`, or -1. A `[` after a braced field reference
- * is not a grammar form (iterate with `for` instead).
- */
-export function findInterpolationIndexing(content: string): number {
-  const m = /\$\{[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\[/.exec(content);
-  return m ? m.index : -1;
+  return INTERP_REF_RE.test(token);
 }
 
 /**

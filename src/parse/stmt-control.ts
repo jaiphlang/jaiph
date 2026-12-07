@@ -2,12 +2,13 @@
 // and a standalone `match`. Bodies recurse through `c.parse.body`.
 
 import type { Coalesce } from "../types";
-import { fail, INDEXING_MESSAGE } from "./core";
+import { fail } from "./core";
 import { COALESCE_DEFAULT_MSG, parseCoalesceDefault, singleTokenDefault } from "./coalesce";
 import { parseMatchAfterKeyword } from "./match";
 import { adjacent, isPunct, keyOf } from "./body-cursor";
 import { afterKeyword, execStep, isKeywordForm, type BlockCtx, type BlockResult } from "./block-ctx";
 import { SliceLexer, type SliceMode } from "./slice-lexer";
+import type { Token } from "./lexer";
 
 type IfOperator = "==" | "!=" | "=~" | "!~";
 type IfCondition = { subject: string; operator: IfOperator; rawOperand: string; coalesce?: Coalesce };
@@ -26,15 +27,10 @@ function readIfCondition(filePath: string, text: string, lineNo: number, col: nu
   const kw = L.at(0, PAIR);
   const head = kw && L.at(L.end(kw), PAIR);
   if (kw?.kind !== "ident" || kw.text !== "if" || head?.kind !== "ident" || adjacent(kw, head)) return null;
-  let last = head;
-  let subject = head.text;
-  const dot = L.at(L.end(head), PAIR);
-  if (isPunct(dot, ".") && adjacent(head, dot!)) {
-    const field = L.at(L.end(dot!), PAIR);
-    if (field?.kind !== "ident" || !adjacent(dot!, field)) return null;
-    subject += `.${field.text}`;
-    last = field;
-  }
+  const path = readPathHops(L, head);
+  if (!path) return null;
+  let last = path.last;
+  const subject = path.text;
   // `if <subject> ?? <default> <op> …` (optional values): `??` binds tighter than
   // the comparison, so the coalesced value is the subject.
   let coalesce: Coalesce | undefined;
@@ -62,6 +58,38 @@ function readIfCondition(filePath: string, text: string, lineNo: number, col: nu
   const brace = L.at(L.end(operand), PAIR);
   if (!isPunct(brace, "{") || L.at(L.end(brace!), PAIR)) return null;
   return { subject, operator, rawOperand: operand.text, ...(coalesce ? { coalesce } : {}) };
+}
+
+/**
+ * Read a field path from `base` through its adjacent `.field` and `[index]` hops
+ * (array indexing / length). Returns the accumulated source text and the last
+ * token, or null when a hop is malformed. Hop tokens must be adjacent, as the dot
+ * grammar elsewhere requires.
+ */
+function readPathHops(L: SliceLexer, base: Token): { text: string; last: Token } | null {
+  let last = base;
+  let text = base.text;
+  for (;;) {
+    const sep = L.at(L.end(last), PAIR);
+    if (isPunct(sep, ".") && adjacent(last, sep!)) {
+      const field = L.at(L.end(sep!), PAIR);
+      if (field?.kind !== "ident" || !adjacent(sep!, field)) return null;
+      text += `.${field.text}`;
+      last = field;
+      continue;
+    }
+    if (isPunct(sep, "[") && adjacent(last, sep!)) {
+      const idx = L.at(L.end(sep!), PAIR);
+      if (!idx || (idx.kind !== "ident" && idx.kind !== "number") || !adjacent(sep!, idx)) return null;
+      const close = L.at(L.end(idx), PAIR);
+      if (!isPunct(close, "]") || !adjacent(idx, close!)) return null;
+      text += `[${idx.text}]`;
+      last = close!;
+      continue;
+    }
+    break;
+  }
+  return { text, last };
 }
 
 const INVALID_IF =
@@ -148,12 +176,6 @@ export function tryParseIf(c: BlockCtx): BlockResult | null {
  */
 function diagnoseIf(c: BlockCtx): never {
   const toks = c.tokens;
-  // Indexing a record / array field (`if r.list[0] == …`) is not a grammar form.
-  let j = 2;
-  while (isPunct(toks[j], ".") && toks[j + 1]?.kind === "ident") j += 2;
-  if (toks[1]?.kind === "ident" && isPunct(toks[j], "[")) {
-    fail(c.filePath, INDEXING_MESSAGE, c.innerNo, toks[j]!.col);
-  }
   // Index of the token after the subject (`name` or `name.field`).
   let i = 2;
   if (isPunct(toks[2], ".") && toks[3]?.kind === "ident") i = 4;
@@ -225,10 +247,8 @@ export function tryParseFor(c: BlockCtx): BlockResult | null {
     };
     i = braceIdx;
   }
-  // Indexing stays out of the language: `for x in r.list[0]` is a parse error.
-  if (isPunct(toks[i], "[")) {
-    fail(c.filePath, INDEXING_MESSAGE, c.innerNo, toks[i]!.col);
-  }
+  // `for` iterates a bare array value (`for x in xs { … }`) or a dotted array
+  // field. To iterate an indexed element, bind it to a `const` first.
   if (!isPunct(toks[i], "{") || toks[i + 1] !== undefined) {
     fail(c.filePath, FOR_SYNTAX, c.innerNo, forLoc.col);
   }

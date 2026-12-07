@@ -17,6 +17,7 @@ import type { Expr } from "../types";
 import type { ScalarType, TypeExpr } from "../prompt-schema";
 import { assignable, type AssignResult, type InferType, type InferField } from "./type-assign";
 import { walkFieldPath } from "./validate-field-path";
+import { FIELD_PATH_SRC, parseFieldPath } from "../field-path";
 import { classifyLiteralField } from "../literal-field";
 
 /** Resolvers the inference reads: the record-type map plus call / prompt result types. */
@@ -33,18 +34,18 @@ export type InferResult = { ok: true; type: InferType } | { ok: false; message: 
 
 const STRING: InferType = { kind: "scalar", type: "string" };
 
-/** The whole-string-interpolation path of `"${a.b}"`, or undefined. */
-const WHOLE_INTERP_RE = /^"\$\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\}"$/;
+/** The whole-string-interpolation path of `"${a.b}"` / `"${xs[0]}"`, or undefined. */
+const WHOLE_INTERP_RE = new RegExp(`^"\\$\\{(${FIELD_PATH_SRC})\\}"$`);
 /** The unquoted whole-value reference path of `${a.b}` (a `send ${r} -> ch` payload), or undefined. */
-const BARE_INTERP_RE = /^\$\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\}$/;
+const BARE_INTERP_RE = new RegExp(`^\\$\\{(${FIELD_PATH_SRC})\\}$`);
 
 /** The static type of a bare / dotted reference `path` (a record binding, else `string`). */
 function refType(path: string, ctx: LiteralTypeCtx): InferType {
-  const [base, ...segments] = path.split(".");
-  const root = ctx.recordTypes.get(base!) ?? ctx.optionalTypes?.get(base!);
+  const { base, hops } = parseFieldPath(path);
+  const root = ctx.recordTypes.get(base) ?? ctx.optionalTypes?.get(base);
   if (!root) return STRING;
-  if (segments.length === 0) return widen(root);
-  const res = walkFieldPath(root, segments, base!);
+  if (hops.length === 0) return widen(root);
+  const res = walkFieldPath(root, hops, base);
   return res.ok ? widen(res.leaf) : STRING;
 }
 

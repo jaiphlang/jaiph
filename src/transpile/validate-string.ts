@@ -11,23 +11,25 @@
 
 import { jaiphError } from "../errors";
 import type { TypeExpr } from "../prompt-schema";
+import { IDENT_SRC, PATH_HOP_SRC } from "../field-path";
 import { topFieldNames } from "./validate-field-path";
 // `extractInlineCaptures` now lives in the parse layer (it needs `parseCallRef`);
 // imported through the parse public entry and re-exported so compile-time callers
 // keep importing it from this module. The strict `${…}` interpolation syntax
 // check runs at parse time (`validateInterpolation`); the validator keeps only
 // the semantic checks below (unknown identifier, dotted-field typing, captures).
-import { extractInlineCaptures, findInterpolationIndexing, INDEXING_MESSAGE } from "../parser";
-export { extractInlineCaptures, findInterpolationIndexing, INDEXING_MESSAGE };
+import { extractInlineCaptures } from "../parser";
+export { extractInlineCaptures };
 export type { InlineCapture } from "../parser";
 
 export interface DotFieldRef {
-  varName: string;
-  segments: string[];
+  /** The whole reference path: `r.a.b`, `xs[0]`, `xs.length`, `r.rows[0].cells[2]`. */
+  path: string;
 }
 
-// A braced reference with at least one dot: `${r.a}`, `${r.a.b.c}`.
-const DOT_FIELD_RE = /\$\{([a-zA-Z_][a-zA-Z0-9_]*)((?:\.[a-zA-Z_][a-zA-Z0-9_]*)+)\}/g;
+// A braced reference with at least one hop (field, index, or length):
+// `${r.a}`, `${r.a.b.c}`, `${xs[0]}`, `${xs.length}`, `${r.rows[0].cells[2]}`.
+const DOT_FIELD_RE = new RegExp(`\\$\\{(${IDENT_SRC}${PATH_HOP_SRC}+)\\}`, "g");
 
 const SIMPLE_BRACED_IDENT = /\$\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
 
@@ -96,14 +98,14 @@ export function validateSimpleInterpolationIdentifiers(
   }
 }
 
-/** Extract ${var.a.b.c} dot-notation references from string content (unquoted). */
+/** Extract `${var.a.b}` / `${xs[0]}` / `${xs.length}` references from string content (unquoted). */
 export function extractDotFieldRefs(content: string): DotFieldRef[] {
   const refs: DotFieldRef[] = [];
   const re = new RegExp(DOT_FIELD_RE.source, "g");
   let m: RegExpExecArray | null;
   while ((m = re.exec(content)) !== null) {
     if (m.index > 0 && content[m.index - 1] === "\\") continue; // escaped `\${…}` is literal.
-    refs.push({ varName: m[1], segments: m[2].split(".").slice(1) });
+    refs.push({ path: m[1]! });
   }
   return refs;
 }

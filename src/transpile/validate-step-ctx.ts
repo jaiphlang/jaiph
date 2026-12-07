@@ -68,6 +68,14 @@ export interface ValidatorCtx {
    */
   optionalTypes?: Map<string, TypeExpr>;
   /**
+   * Names statically known to be `number`-typed, so they are valid as an array
+   * `[index]` (array indexing and length). A `number` parameter, a `const` bound
+   * from a definite `number` leaf or an `xs.length`, or a `for` iterator over a
+   * `[number]` array lands here. A name not here used as an index is `E_VALIDATE`.
+   * May be absent for callers that do not track it (treated as empty).
+   */
+  numberVars?: Set<string>;
+  /**
    * Resolve a call ref's record / array result type (a typed `script … returns T`
    * or `def … : T`), for inferring a typed call argument's static type (typed
    * records 7/11). Set only in a def scope; absent elsewhere. The two resolvers
