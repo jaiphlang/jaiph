@@ -19,14 +19,23 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Typed records follow-up: concurrent record literal fields with async
+## Typed records follow-up: array indexing and length #dev-ready
 
-Not dev-ready: wait until the optional-values series lands. Design: `design/2026-12-05-typed-records.md`, "Follow-ups".
+Design confirmed 2026-12-07: add indexing with an optional result, and a length form. Design doc: `design/2026-12-05-typed-records.md`, "Follow-ups". Implement the whole task in one session, without asking.
 
-Record literal fields run one at a time. Allow `async` in a field (`{ a: async f(), b: async g() }`) so fan-out runs concurrently, and build the literal once every field is joined. Proposed semantics, to confirm: all async fields start in source order and the literal waits for all of them, with no cancellation; if any fails, the literal step fails with the first failing field's error in source order; `catch` on the literal step stays disallowed; each field is its own child in the run tree.
+Today `for` is the only way to reach array elements. Add:
 
-## Typed records follow-up: array indexing and length
+1. **Indexing `xs[i]`** on any array-typed value (a const, a field path such as `r.list`, or a parameter). The result has the static type `T?` for an element type `T`, so a definite use needs `??`, exactly like an optional field: `r.list[0] ?? "none"`, `r.items[0].name ?? ""` (chaining maps over absence, with no `.?`).
+   - The index is a non-negative integer literal or a `number`-typed name.
+   - An out-of-range, negative, or non-integer index gives absent at runtime, never a failure.
+   - Indexing a non-array type is E_VALIDATE, and so is a non-number index.
+   - Indexes chain: `m[0][1] ?? ""` on `[[string]]`, `r.rows[0].cells[2]`.
+2. **Length `xs.length`** on an array-typed value, with the static type `number` (definite, no `??`). `.length` is only valid on arrays: on a record it is ordinary field access (a field named `length` keeps working), and on a string it is E_VALIDATE. On an optional array (`r.tags` of type `[string]?`), `r.tags.length` maps to `number?`, so you write `r.tags.length ?? 0`.
+3. Both work everywhere a field path works today: interpolation (`"${r.list.length}"`, `"${r.list[0] ?? "-"}"`), `if`/`match` subjects, call arguments, record literal fields, `return`, and `send`.
 
-Not dev-ready: decide whether this is wanted at all. Design: `design/2026-12-05-typed-records.md`, "Follow-ups".
-
-`r.list[0]` and a length read are not supported; `for` is the only way to reach elements. Decide whether to add `r.list[0]` (an out-of-range failure, or a `T?` result used with `??`) and a length form, or keep `for` as the only access path. If added, `r.list[0] ?? default` follows the optional-values model naturally.
+Acceptance:
+- Runtime tests: in range, out of range, negative, non-integer number index, a `number` const index, nested indexing, indexing through an optional field, `.length` on an empty array, `.length` on an optional array with `??`, and a record with a field named `length`.
+- Validator tests: a bare `xs[0]` without `??` is an error, and so is indexing a string, a string index, and `.length` on a string.
+- Formatter round-trip.
+- Docs: `docs/language.md` field paths and the optional-values section; `docs/grammar.md` EBNF and the validation catalog; the `docs/jaiph-skill.md` mistake list where it says `for` is the only access path (run `npm run build` afterwards); an Implemented note in the design doc. CHANGELOG under Unreleased.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

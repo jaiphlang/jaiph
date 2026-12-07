@@ -2052,3 +2052,26 @@ Record-typed parameters are fine. Give every typed parameter its declared static
 - Validator tests for item 3: one per scalar kind, plus an optional scalar needing `??`.
 - Docs: `docs/cli.md` entry-argument rule, `docs/language.md` typed parameters, and the `docs/jaiph-skill.md` mistakes list (run `npm run build` afterwards). CHANGELOG under Unreleased, marked **Breaking** (string parameters no longer accept JSON-quoted text).
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Typed records follow-up: concurrent record literal fields with async
+
+Completed: 2026-12-07
+
+Design confirmed 2026-12-07. Design doc: `design/2026-12-05-typed-records.md`, "Follow-ups". Implement the whole task in one session, without asking.
+
+Record literal fields run one at a time today. Allow `async` on a field value (`{ a: async f(), b: async g() }`) so a fan-out runs concurrently, and build the literal once every field has joined.
+
+Semantics:
+1. `async` is allowed on a call in a record literal field, at any nesting depth of the literal. Fields without `async` stay sequential and run in source order, interleaved with the async starts.
+2. All async fields start in source order. The literal waits for every field, with no cancellation of the others when one fails.
+3. If any field fails, the literal step fails with the error of the first failing field in source order (not the first to finish).
+4. `catch` / `recover` on the literal step stays disallowed (keep the existing diagnostic). The existing E_VALIDATE for `async` in a literal (added in aafdce7e) is replaced by this feature; keep a diagnostic for `async` on anything that is not a call.
+5. Each async field is its own child step in the run tree (progress, `run_summary.jsonl`), labelled with its field path (for example `a`, `meta.owner`).
+6. Type checking is unchanged: an async field's static type is the callee's return type, and the joined literal is checked against an annotation (`const r: R = {…}`) or a typed return exactly like a sequential one.
+
+Acceptance:
+- Runtime tests: two async fields with sleeps run concurrently (wall time well under the sum); a failing field fails the literal with its error; with two failures, the earlier field in source order wins even when the later one fails first; a mix of async and plain fields; a nested literal with an async field; the run tree shows one child per async field.
+- Validator tests: `async` on a non-call, and `catch` on the literal step.
+- Formatter round-trip for `{ a: async f() }`.
+- Docs: `docs/language.md` record literals and async; `docs/grammar.md`; the `docs/jaiph-skill.md` entry if it mentions literal fields (run `npm run build` afterwards); an Implemented note in the design doc. CHANGELOG under Unreleased.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

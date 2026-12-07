@@ -143,16 +143,28 @@ function parseValue(r: Reader): Expr {
     return { kind: "literal", raw: head.slice(0, end + 1) };
   }
 
-  // `async` captures a call; it is a statement form, not a data value. Reject it
-  // with a bind-first hint instead of letting the bare-ref scan below swallow
-  // `async` and misreport the next token as a missing field separator.
-  if (head === "async" || head.startsWith("async ")) {
-    fail(
-      r.cursor.filePath,
-      "async is not allowed in a record literal field; bind it first: const h = async s()",
-      valueLoc.line,
-      valueLoc.col,
-    );
+  // `async <call>` fans out a producing field so the literal joins it concurrently
+  // with the others (typed-records follow-up). Only in a producing position, and
+  // only on a call — `async` on anything else keeps a diagnostic.
+  if (/^async(?:\s|$)/.test(head)) {
+    if (!r.opts.allowProducing) rejectProducing(r);
+    const afterAsync = head.slice("async".length).replace(/^[ \t]+/, "");
+    const call = CALL_HEAD_RE.test(afterAsync) ? parseCallRefMultiline(r.cursor, r.at, afterAsync) : null;
+    if (!call) {
+      fail(
+        r.cursor.filePath,
+        "async must be followed by a call in a record literal field, e.g. { a: async f() }",
+        valueLoc.line,
+        valueLoc.col,
+      );
+    }
+    repositionAfter(r, call.next, call.rest);
+    return {
+      kind: "call",
+      callee: { value: call.ref, loc: valueLoc },
+      async: true as const,
+      ...(call.args ? { args: call.args } : {}),
+    };
   }
 
   // Producing forms — only in a const / return literal.

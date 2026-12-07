@@ -127,3 +127,126 @@ test("a failing field stops later fields and carries the field path", async () =
     assert.match(errText, /r\.a:/, "the error carries the failing field's path");
   });
 });
+
+// --- `async` record-literal fields (typed-records follow-up) -----------------
+
+/** The child steps' display names from their `NNNNNN-<kind>__<name>.out` capture files. */
+function childStepNames(runDir: string): string[] {
+  return readdirSync(runDir)
+    .filter((f) => /^\d{6}-.*\.out$/.test(f))
+    .map((f) => f.replace(/^\d{6}-/, "").replace(/\.out$/, ""))
+    .sort();
+}
+
+test("two async fields run concurrently: wall time is well under the sum", async () => {
+  await withTempDir(async (root) => {
+    const src = [
+      "script slow_a = 'sleep 0.4; printf a'",
+      "script slow_b = 'sleep 0.4; printf b'",
+      "export def main() {",
+      "  const r = { a: async slow_a(), b: async slow_b() }",
+      '  return "${r.a}${r.b}"',
+      "}",
+      "",
+    ].join("\n");
+    const started = Date.now();
+    const { status, returned } = await runProgram(root, src);
+    const elapsed = Date.now() - started;
+    assert.equal(status, 0);
+    assert.equal(returned, "ab");
+    // Sequential would be ~0.8s; concurrent joins near ~0.4s. Generous upper bound.
+    assert.ok(elapsed < 700, `expected concurrent fan-out, took ${elapsed}ms`);
+  });
+});
+
+test("a failing async field fails the literal with its error", async () => {
+  await withTempDir(async (root) => {
+    const src = [
+      "script boom = 'echo boom-failed >&2; exit 3'",
+      "script ok = 'printf ok'",
+      "export def main() {",
+      "  const r = { a: async ok(), b: async boom() }",
+      '  return "${r}"',
+      "}",
+      "",
+    ].join("\n");
+    const { status, runDir } = await runProgram(root, src);
+    assert.notEqual(status, 0, "the step fails");
+    const errFile = readdirSync(runDir).find((f) => f.endsWith("def__main.err"));
+    const errText = readFileSync(join(runDir, errFile!), "utf8");
+    assert.match(errText, /r\.b:/, "the error carries the failing field's path");
+  });
+});
+
+test("with two failures the earlier field in source order wins even when the later fails first", async () => {
+  await withTempDir(async (root) => {
+    // `a` sleeps then fails (finishes LAST); `b` fails immediately (finishes FIRST).
+    const src = [
+      "script slow_fail = 'sleep 0.3; echo from-a >&2; exit 1'",
+      "script fast_fail = 'echo from-b >&2; exit 2'",
+      "export def main() {",
+      "  const r = { a: async slow_fail(), b: async fast_fail() }",
+      '  return "${r}"',
+      "}",
+      "",
+    ].join("\n");
+    const { status, runDir } = await runProgram(root, src);
+    assert.notEqual(status, 0);
+    const errFile = readdirSync(runDir).find((f) => f.endsWith("def__main.err"));
+    const errText = readFileSync(join(runDir, errFile!), "utf8");
+    // The first field in SOURCE order (`a`) wins, not the first to finish (`b`).
+    assert.match(errText, /r\.a:/, "the earlier field in source order wins");
+    assert.doesNotMatch(errText, /r\.b:/, "the later field is not the reported failure");
+  });
+});
+
+test("a mix of async and plain fields builds in order", async () => {
+  await withTempDir(async (root) => {
+    const src = [
+      "script a_s = 'printf A'",
+      "export def main() {",
+      '  const r = { x: "plain", y: async a_s(), z: 5 }',
+      '  return "${r.x}-${r.y}-${r.z}"',
+      "}",
+      "",
+    ].join("\n");
+    const { status, returned } = await runProgram(root, src);
+    assert.equal(status, 0);
+    assert.equal(returned, "plain-A-5");
+  });
+});
+
+test("an async field nested in a nested literal joins and builds", async () => {
+  await withTempDir(async (root) => {
+    const src = [
+      "script owner_s = 'printf alice'",
+      "export def main() {",
+      "  const r = { meta: { owner: async owner_s() } }",
+      '  return "${r.meta.owner}"',
+      "}",
+      "",
+    ].join("\n");
+    const { status, returned } = await runProgram(root, src);
+    assert.equal(status, 0);
+    assert.equal(returned, "alice");
+  });
+});
+
+test("the run tree shows one child per async field, labelled with its field path", async () => {
+  await withTempDir(async (root) => {
+    const src = [
+      "script a_s = 'printf A'",
+      "script b_s = 'printf B'",
+      "export def main() {",
+      "  const r = { a: async a_s(), b: async b_s() }",
+      '  return "${r.a}${r.b}"',
+      "}",
+      "",
+    ].join("\n");
+    const { status, runDir } = await runProgram(root, src);
+    assert.equal(status, 0);
+    // One child step per async field, each labelled with its field path (and the
+    // enclosing `def__main`). No extra or missing child steps.
+    assert.deepEqual(childStepNames(runDir), ["def__main", "script__r.a", "script__r.b"]);
+  });
+});

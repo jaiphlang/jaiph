@@ -28,3 +28,23 @@ e2e::run "record_literals.jh" >/dev/null
 # Full .out comparison: the def's stdout is exactly the one logged line.
 e2e::expect_out "record_literals.jh" "main" 'received: {"label":"built","count":2,"items":["a","b"]}'
 e2e::pass "data record literal widens to canonical JSON for a script argument"
+
+e2e::section "A record literal with async fields fans out and joins before the literal is built"
+
+cat > "${TEST_DIR}/async_fields.jh" <<'EOF'
+script a_s = 'printf A'
+script b_s = 'printf B'
+export def main() {
+  const r = { a: async a_s(), b: async b_s() }
+  log "joined: ${r.a}${r.b}"
+}
+EOF
+
+e2e::run "async_fields.jh" >/dev/null
+# Full .out comparison: the def's stdout is exactly the one logged line.
+e2e::expect_out "async_fields.jh" "main" 'joined: AB'
+# One child step per async field, each labelled with its field path (`r.a` / `r.b`).
+dir="$(e2e::run_dir "async_fields.jh")"
+[[ -n "$(find "${dir}" -name '*script__r.a.out' -print -quit)" ]] || e2e::fail "missing r.a async child step"
+[[ -n "$(find "${dir}" -name '*script__r.b.out' -print -quit)" ]] || e2e::fail "missing r.b async child step"
+e2e::pass "async record-literal fields join into a canonical record and label their child steps"
