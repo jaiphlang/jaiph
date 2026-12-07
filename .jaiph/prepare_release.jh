@@ -73,6 +73,14 @@ script update_install_release_ref = python3'''
       with open(path, "w", encoding="utf-8") as f:
           f.write(src.replace(needle, f"v{new}"))
       total += count
+  # docs/run, docs/init, and `jaiph use` verify docs/install against this
+  # published checksum before running it (e2e 06_bootstrap_integrity pins it),
+  # so it must change with every rewrite of docs/install.
+  import hashlib
+  with open("docs/install", "rb") as f:
+      digest = hashlib.sha256(f.read()).hexdigest()
+  with open("docs/install.sha256", "w", encoding="utf-8") as f:
+      f.write(f"{digest}  install\n")
   print(total)
 '''
 
@@ -88,6 +96,7 @@ script update_doc_version_refs = python3'''
       "actions/setup-jaiph/README.md",
       "docs/cli.md",
       "docs/env-vars.md",
+      "docs/setup.md",
       "docs/deploy/k8s.yaml",
       "docs/index.html",
   )

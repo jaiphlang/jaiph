@@ -1,6 +1,6 @@
 {
   "name": "jaiph",
-  "version": "0.16.4",
+  "version": "0.17.0",
   "description": "Compiler and runtime for the Jaiph workflow language — orchestrate LLM prompts and scripts as agentic workflows from the command line.",
   "keywords": [
     "jaiph",

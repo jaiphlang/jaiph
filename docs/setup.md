@@ -69,7 +69,7 @@ export PATH="$HOME/.local/bin:$PATH"   # curl installer
 
 ```bash
 jaiph use nightly      # rolling nightly prerelease
-jaiph use 0.16.4       # reinstalls the v0.16.4 release binary
+jaiph use 0.17.0       # reinstalls the v0.17.0 release binary
 ```
 
 `jaiph use` runs the same installer as step 1 again, with `JAIPH_REPO_REF` set to `nightly` or `v<version>`. By default it does not pipe `curl … | bash`. It downloads the install script from `${JAIPH_SITE}/install` (default `https://jaiph.org`), verifies it against the published `${JAIPH_SITE}/install.sha256`, and runs it only when the checksum matches. A missing or mismatched checksum fails closed. `jaiph use` then replaces the binary at `~/.local/bin/jaiph`, or at the location set by `JAIPH_BIN_DIR`. Set `JAIPH_INSTALL_COMMAND` to run a verbatim command instead for forks, offline bundles, or local scripts. From an npm install, `jaiph use` instead prints the matching `npm i -g jaiph@<version>` command and exits non-zero unless you pass `--force` (see [CLI — `jaiph use`](cli.md#jaiph-use)).
@@ -80,7 +80,7 @@ jaiph use 0.16.4       # reinstalls the v0.16.4 release binary
 jaiph --version
 ```
 
-The command prints `jaiph <version>`, taken from the installed release at build time. After `jaiph use <version>`, run `jaiph --version` again and confirm the printed version matches. For example, you should see `jaiph 0.16.4` after `jaiph use 0.16.4`.
+The command prints `jaiph <version>`, taken from the installed release at build time. After `jaiph use <version>`, run `jaiph --version` again and confirm the printed version matches. For example, you should see `jaiph 0.17.0` after `jaiph use 0.17.0`.
 
 ## Verify the release signature
 
@@ -102,13 +102,13 @@ To install a pinned `jaiph` CLI in a GitHub Actions job, use the reusable [`setu
 
 ```yaml
 steps:
-  - uses: jaiphlang/jaiph/actions/setup-jaiph@v0.16.4
+  - uses: jaiphlang/jaiph/actions/setup-jaiph@v0.17.0
     with:
-      version: 0.16.4        # semver, a release tag (v0.16.4), or 'nightly'
+      version: 0.17.0        # semver, a release tag (v0.17.0), or 'nightly'
   - run: jaiph --version     # jaiph is now on PATH for later steps
 ```
 
-Pin both the action ref (`@v0.16.4`) and the `version` input to an exact release for reproducible CI. Use `nightly` to track the rolling prerelease. The action supports GitHub-hosted Linux and macOS runners on arm64 and x64, which are the platforms that have release artifacts.
+Pin both the action ref (`@v0.17.0`) and the `version` input to an exact release for reproducible CI. Use `nightly` to track the rolling prerelease. The action supports GitHub-hosted Linux and macOS runners on arm64 and x64, which are the platforms that have release artifacts.
 
 The action follows the installer's [fail-closed policy](#verify-the-release-signature), and it installs [`minisign`](https://jedisct1.github.io/minisign/) on the runner before running the installer so the release signature is always verified. GitHub-hosted runners set `CI`, and `CI` does not allow a checksum-only install, so the action installs `minisign` to keep the install signed. The step fails and installs nothing when the signature is missing or invalid, when there is a checksum mismatch, or when a release artifact is missing. For the full list of inputs and outputs, see the [action README](https://github.com/jaiphlang/jaiph/tree/main/actions/setup-jaiph).
 
