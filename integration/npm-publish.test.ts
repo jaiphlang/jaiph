@@ -69,7 +69,11 @@ test("package.json builds before publish and ships a lean files list", () => {
 
 test("publish-npm is gated like release and fork-guarded", () => {
   const job = sliceBetween(RELEASE_YML, "\n  publish-npm:", null);
-  assert.match(job, /needs:\s*\[build, sanity-windows\]/, "same gates as the release job");
+  assert.match(
+    job,
+    /needs:\s*\[build, sanity-windows, release\]/,
+    "same gates as the release job, and after it, so npm never gets a version without its GitHub Release",
+  );
   assert.match(
     job,
     /if:\s*github\.repository == 'jaiphlang\/jaiph'/,

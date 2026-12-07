@@ -76,6 +76,35 @@ script update_install_release_ref = python3'''
   print(total)
 '''
 
+# Docs that show the current release as an example or a pinned default: the
+# setup-jaiph action pin, `jaiph use <version>`, the installer default ref, the
+# k8s image tag, and the landing page. Each file must mention the old version,
+# so a moved or reworded reference fails loudly instead of going stale.
+script update_doc_version_refs = python3'''
+  import sys
+  old, new = sys.argv[1], sys.argv[2]
+  files = (
+      "README.md",
+      "actions/setup-jaiph/README.md",
+      "docs/cli.md",
+      "docs/env-vars.md",
+      "docs/deploy/k8s.yaml",
+      "docs/index.html",
+  )
+  total = 0
+  for path in files:
+      with open(path, "r", encoding="utf-8") as f:
+          src = f.read()
+      count = src.count(old)
+      if count == 0:
+          sys.stderr.write(f"{path}: version {old} not found\n")
+          sys.exit(1)
+      with open(path, "w", encoding="utf-8") as f:
+          f.write(src.replace(old, new))
+      total += count
+  print(total)
+'''
+
 # The editor plugins and the Tree-sitter grammar ship the CLI's version, and
 # .github/workflows/vscode-publish.yml refuses a tag that does not match
 # plugins/vscode/package.json. npm-written JSON is rewritten through
@@ -302,6 +331,7 @@ def apply_version_change(old_version, new_version) {
   npm_version_no_tag(new_version)
   set_plugin_versions(new_version)
   update_install_release_ref(old_version, new_version)
+  update_doc_version_refs(old_version, new_version)
 }
 
 export def check_displayed_version(version) {
