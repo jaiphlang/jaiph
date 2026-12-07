@@ -1,6 +1,6 @@
 import type { Expr, DefRef } from "../types";
 import { createTrivia, type Trivia } from "./trivia";
-import { fail, rejectTrailingContent } from "./core";
+import { fail, matchLeadingJoinPath, rejectTrailingContent } from "./core";
 import { parseCallRefMultiline, parseCallRef, coalesceFromText } from "./call-args";
 import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw, validateInterpolation } from "./triple-quote";
 import { parseAnonymousInlineScript, startsScript } from "./inline-script";
@@ -160,6 +160,21 @@ export function parseConstRhs(
       validateInterpolation(head.slice(1, end), filePath, lineNo, headCol + 1, "const");
       return { value: { kind: "literal", raw: head }, next: cursor.next(at) };
     }
+  }
+  // const x = xs.join(sep) [?? default] — an array join is a field-path value, not
+  // a managed call. Intercept before the `(`-triggered call dispatch so `xs.join` is
+  // not read as a call ref. Round-trips bare (`bareSource`), like `return xs.join`.
+  const joinPath = matchLeadingJoinPath(head);
+  if (joinPath !== null) {
+    const headCol = col + (rhs.length - head.length);
+    const co = coalesceFromText(head, filePath, lineNo, headCol);
+    if (co) {
+      return { value: { kind: "coalesce", coalesce: co }, next: cursor.next(at) };
+    }
+    validateConstBashExpr(filePath, head, lineNo, col);
+    const value: Expr = { kind: "literal", raw: dottedReturnToQuotedString(head) };
+    trivia.setNode(value, { bareSource: head.trim() });
+    return { value, next: cursor.next(at) };
   }
   // const x = ref(args) — managed call
   const call = head.includes("(") ? parseCallRefMultiline(cursor, at, head) : null;

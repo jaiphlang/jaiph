@@ -131,8 +131,10 @@ export function tryParseReturn(c: BlockCtx): BlockResult | null {
   }
   // Bare call `return ref(args)`. parseCallRefMultiline returns null when the
   // value does not start with `ref(`; when it starts with `ref(` but the call
-  // is incomplete it calls fail() so the line never becomes a shell step.
-  if (isCallShaped(c.tokens, 1, 1)) {
+  // is incomplete it calls fail() so the line never becomes a shell step. A join
+  // expression `return xs.join(sep)` is a field path (not a call) and is handled
+  // as a bare dotted value below, so it is excluded here.
+  if (isCallShaped(c.tokens, 1, 1) && !isBareDottedIdentifierReturn(returnValue)) {
     const call = parseCallRefMultiline(c.cursor, c.at, returnValue);
     if (call) {
       rejectTrailingContent(c.filePath, c.innerNo, "return", call.rest);

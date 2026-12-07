@@ -4,20 +4,23 @@
  * A field path is a base identifier followed by a sequence of hops:
  *   - `.field` — a record field access, or `.length` on an array (its length);
  *   - `[index]` — array indexing, where `index` is a non-negative integer literal
- *     or a `number`-typed name.
+ *     or a `number`-typed name;
+ *   - `.join(sep)` — join an array of scalars into a string, where `sep` is a
+ *     double-quoted string literal (ordinary escapes) or a `string`-typed name.
  *
  * Paths flow through the program as verbatim strings (`r.list[0].name`,
- * `xs.length`, `m[0][1]`) in coalesce sources, `${…}` interpolation, bare `const`
- * / `return` / subject / argument positions. This leaf is the single place that
- * defines what a path looks like and splits one into hops, so the parser (grammar
- * gates), the compiler (static typing), the runtime (value resolution), and the
- * config-string interpolator all agree.
+ * `xs.length`, `m[0][1]`, `xs.join(", ")`) in coalesce sources, `${…}`
+ * interpolation, bare `const` / `return` / subject / argument positions. This
+ * leaf is the single place that defines what a path looks like and splits one
+ * into hops, so the parser (grammar gates), the compiler (static typing), the
+ * runtime (value resolution), and the config-string interpolator all agree.
  */
 
 /** One hop of a field path. */
 export type PathHop =
   | { kind: "field"; name: string }
-  | { kind: "index"; raw: string }; // `raw` is a digit string or an identifier name.
+  | { kind: "index"; raw: string } // `raw` is a digit string or an identifier name.
+  | { kind: "join"; sep: string; sepIsName: boolean }; // `sep` is a decoded separator, or a name when `sepIsName`.
 
 /** A field path split into its base identifier and hops. */
 export interface ParsedPath {
@@ -27,13 +30,41 @@ export interface ParsedPath {
 
 /** An identifier (unanchored regex fragment). */
 export const IDENT_SRC = "[A-Za-z_][A-Za-z0-9_]*";
-/** One path hop: `.ident` or `[digits|ident]` (unanchored regex fragment). */
-export const PATH_HOP_SRC = `(?:\\.${IDENT_SRC}|\\[(?:[0-9]+|${IDENT_SRC})\\])`;
+/** A `.join(sep)` separator: a double-quoted string literal or a bare name (unanchored). */
+export const JOIN_SEP_SRC = `"(?:[^"\\\\\\n]|\\\\.)*"|${IDENT_SRC}`;
+/** One path hop: `.join(sep)`, `.ident`, or `[digits|ident]` (unanchored regex fragment). */
+export const PATH_HOP_SRC = `(?:\\.join\\((?:${JOIN_SEP_SRC})\\)|\\.${IDENT_SRC}|\\[(?:[0-9]+|${IDENT_SRC})\\])`;
 /** A full field path: a base identifier then zero or more hops (unanchored). */
 export const FIELD_PATH_SRC = `${IDENT_SRC}${PATH_HOP_SRC}*`;
 
 const FIELD_PATH_RE = new RegExp(`^${FIELD_PATH_SRC}$`);
-const HOP_RE = new RegExp(`\\.(${IDENT_SRC})|\\[(${IDENT_SRC}|[0-9]+)\\]`, "g");
+const HOP_RE = new RegExp(`\\.join\\((${JOIN_SEP_SRC})\\)|\\.(${IDENT_SRC})|\\[(${IDENT_SRC}|[0-9]+)\\]`, "g");
+const LEADING_FIELD_PATH_RE = new RegExp(`^${FIELD_PATH_SRC}`);
+
+/**
+ * Decode the ordinary escapes of a `.join("…")` separator: `\n` / `\t` / `\r`
+ * become their control characters, `\"` / `\\` their literal character, and any
+ * other `\x` keeps the bare character. Unlike a normal Jaiph double-quoted string
+ * (whose only escape is `\"`), the separator decodes `\n` to a real newline so
+ * `xs.join("\n")` prints one element per line.
+ */
+export function decodeJoinSep(inner: string): string {
+  return inner.replace(/\\(.)/g, (_m, c: string) => (c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "\r" : c));
+}
+
+/**
+ * The leading field path of `text` when its final hop is `.join(sep)` (`xs.join(", ")`
+ * in `xs.join(", ") ?? "-"`), or `null`. Lets a value-position parser route a join
+ * expression away from the managed-call branch its trailing `(sep)` would otherwise
+ * trigger, without re-tokenising.
+ */
+export function matchLeadingJoinPath(text: string): string | null {
+  const m = LEADING_FIELD_PATH_RE.exec(text);
+  if (!m) return null;
+  const { hops } = parseFieldPath(m[0]);
+  const last = hops[hops.length - 1];
+  return last !== undefined && last.kind === "join" ? m[0] : null;
+}
 
 /** True when `token` is a whole field path (`r`, `r.a.b`, `xs[0]`, `r.rows[0].cells[2]`). */
 export function isFieldPath(token: string): boolean {
@@ -58,21 +89,30 @@ export function parseFieldPath(path: string): ParsedPath {
   HOP_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = HOP_RE.exec(rest)) !== null) {
-    if (m[1] !== undefined) hops.push({ kind: "field", name: m[1] });
-    else hops.push({ kind: "index", raw: m[2]! });
+    if (m[1] !== undefined) {
+      const tok = m[1];
+      if (tok.startsWith('"')) hops.push({ kind: "join", sep: decodeJoinSep(tok.slice(1, -1)), sepIsName: false });
+      else hops.push({ kind: "join", sep: tok, sepIsName: true });
+    } else if (m[2] !== undefined) hops.push({ kind: "field", name: m[2] });
+    else hops.push({ kind: "index", raw: m[3]! });
   }
   return { base, hops };
 }
 
 /**
- * Resolve every `[index]` hop whose raw is a name to that name's text value via
- * `lookup`, leaving digit-literal indices as they are. The result's index raws
+ * Resolve every `[index]` hop whose raw is a name, and every `.join(name)` hop
+ * whose separator is a name, to that name's text value via `lookup`; digit-literal
+ * indices and quoted separators pass through unchanged. The result's index raws
  * are the concrete values a runtime walker coerces to an integer (an out-of-range,
- * negative, non-integer, or unresolvable value lands as absent). A record / scalar
- * walker never has to know about scope.
+ * negative, non-integer, or unresolvable value lands as absent); a `.join` hop is
+ * left with a concrete separator string. A record / scalar walker never has to
+ * know about scope.
  */
 export function resolveIndexNames(hops: PathHop[], lookup: (name: string) => string | undefined): PathHop[] {
   return hops.map((h) => {
+    if (h.kind === "join") {
+      return h.sepIsName ? { kind: "join", sep: lookup(h.sep) ?? "", sepIsName: false } : h;
+    }
     if (h.kind !== "index" || /^[0-9]+$/.test(h.raw)) return h;
     return { kind: "index", raw: lookup(h.raw) ?? "" };
   });

@@ -14,7 +14,7 @@
 
 import type { Expr, RecordLitField, SourceLoc } from "../types";
 import { createTrivia, type Trivia } from "./trivia";
-import { checkReservedFieldName, fail } from "./core";
+import { checkReservedFieldName, fail, matchLeadingJoinPath } from "./core";
 import type { BodyCursor } from "./body-cursor";
 import { parseCallRef, parseCallRefMultiline } from "./call-args";
 import { parseAnonymousInlineScript, startsScript } from "./inline-script";
@@ -233,6 +233,13 @@ function parseValue(r: Reader): Expr {
     r.trivia.setNode(value, { scriptBodyKind: result.fenced ? "fenced" : "oneline" });
     repositionAfter(r, result.next, result.trailing ?? "");
     return value;
+  }
+  // A field-path value ending in `.join(sep)` is a scalar reference (array join),
+  // not a managed call; store it unquoted like any dotted reference below.
+  const joinPath = matchLeadingJoinPath(head);
+  if (joinPath !== null) {
+    r.pos += joinPath.length;
+    return { kind: "literal", raw: joinPath };
   }
   // Managed call `ref(args)` / `alias.ref(args)`.
   if (CALL_HEAD_RE.test(head)) {

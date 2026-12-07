@@ -11,6 +11,7 @@
  */
 
 import { parseCallRef } from "./call-args";
+import { matchLeadingJoinPath } from "../field-path";
 import type { Arg } from "../types";
 
 const INLINE_CAPTURE_RE = /\$\{([A-Za-z_][A-Za-z0-9_.]*\s*\([^}]*\))\}/g;
@@ -50,6 +51,12 @@ export function scanInlineCaptures(content: string): InlineCaptureMatch[] {
   while ((m = re.exec(content)) !== null) {
     if (m.index > 0 && content[m.index - 1] === "\\") continue; // `\${…}` is literal.
     const body = m[1]!.trim();
+    // `${xs.join(sep)}` is an array join (a field-path reference), not a managed
+    // call capture; the interpolator / record walker resolves it, so skip it here.
+    // A `"""` body stores its separator quotes escaped (`\"`); decode them for the
+    // shape check so a join inside a triple-quoted string is recognised too.
+    const probe = body.replace(/\\"/g, '"');
+    if (matchLeadingJoinPath(probe) === probe) continue;
     const call = parseCallRef(body);
     matches.push({
       index: m.index,

@@ -1,6 +1,11 @@
 import { jaiphError } from "../errors";
 import { RESERVED_FIELD_NAMES, reservedFieldMessage } from "../prompt-schema";
-import { FIELD_PATH_SRC, IDENT_SRC, PATH_HOP_SRC } from "../field-path";
+import { FIELD_PATH_SRC, IDENT_SRC, PATH_HOP_SRC, matchLeadingJoinPath } from "../field-path";
+
+// Re-export the array-join field-path helper so the value-position parsers
+// (`const` / `return` / `send` / record-literal) reach it through `./core`,
+// which they already import, instead of each adding a `../field-path` dependency.
+export { matchLeadingJoinPath };
 
 export function fail(filePath: string, message: string, lineNo: number, col = 1): never {
   throw jaiphError(filePath, lineNo, col, "E_PARSE", message);

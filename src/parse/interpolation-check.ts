@@ -26,6 +26,8 @@ import { FIELD_PATH_SRC } from "../field-path";
 
 /** `${name}` / `${name.field…}` / `${xs[0]}` / `${xs.length}` — the braced reference form. */
 const SIMPLE_REF_RE = new RegExp(`^${FIELD_PATH_SRC}$`);
+/** A whole `${path}` interpolation anchored at `${`, including a `.join("…")` hop. */
+const PATH_INTERP_RE = new RegExp(`^\\$\\{${FIELD_PATH_SRC}\\}`);
 /** `${ref(args)}` inline managed call shape — a ref then a parenthesised list. */
 const INLINE_CALL_RE = /^\$\{[A-Za-z_][A-Za-z0-9_.]*\s*\([^}]*\)\}/;
 /** A field path at the start of a coalesce interpolation `${path ?? default}`. */
@@ -120,6 +122,13 @@ function scanInterpolation(content: string, context: string): InterpIssue | null
       const coEnd = matchCoalesceInterp(content, i);
       if (coEnd !== null) {
         i = coEnd - 1;
+        continue;
+      }
+      // A plain `${path}` (including a `.join("…")` hop) is valid; skip past it so a
+      // `$` / `}` / `"` inside the join separator is not re-scanned or miscounted.
+      const pm = PATH_INTERP_RE.exec(content.slice(i));
+      if (pm) {
+        i += pm[0].length - 1;
         continue;
       }
       const issue = classifyBrace(content, i);

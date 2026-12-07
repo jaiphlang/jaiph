@@ -12,6 +12,7 @@ import type { ValidatorCtx } from "./validate-step-ctx";
 // the enum-literal and whole-record-subject checks each position needs.
 
 const NUMBER: TypeExpr = { kind: "scalar", type: "number" };
+const STRING: TypeExpr = { kind: "scalar", type: "string" };
 
 /**
  * The type at the end of a resolved field path. `leafOptional` is the last hop's
@@ -67,6 +68,26 @@ export function walkFieldPath(
       curPath = `${curPath}[${hop.raw}]`;
       curOptional = true;
       anyOptional = true; // indexing is always optional (out of range → absent).
+      continue;
+    }
+    if (hop.kind === "join") {
+      // `.join(sep)` is array-only and yields a definite `string`; a reach-through
+      // optional array keeps the whole path optional (`anyOptional`), so an optional
+      // `[string]?` maps to `string?`.
+      if (cur.kind !== "array") {
+        return { ok: false, message: `.join is only valid on arrays; "${curName}" is not an array` };
+      }
+      const el = cur.element;
+      if (el.kind !== "scalar" && el.kind !== "enum") {
+        return {
+          ok: false,
+          message: `join needs scalar elements; map them first, for example [x.name for x in xs].join(", ")`,
+        };
+      }
+      cur = STRING;
+      curName = `${curName}.join(...)`;
+      curPath = `${curPath}.join(...)`;
+      curOptional = false;
       continue;
     }
     // A `.field` hop. On an array, only `.length` (its element count) is valid.

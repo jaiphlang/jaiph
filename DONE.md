@@ -2160,3 +2160,35 @@ Acceptance:
   - the design doc Follow-ups
   - CHANGELOG under Unreleased
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Join an array into a string: `xs.join(sep)`
+
+Completed: 2026-12-07
+
+Design agreed 2026-12-07. Implement the whole task in one session, without asking.
+
+An array in `${…}` prints as canonical JSON. Building prompt text from a list (one file per line, comma-separated names) has no clean form. Add `xs.join(sep)`, next to `xs.length`:
+
+```jaiph
+log "files: ${r.files.join(", ")}"
+const listing = """
+  Review these files:
+  ${[f.path for f in r.files].join("\n")}
+"""
+```
+
+Semantics:
+1. `xs.join(sep)` is valid on an array-typed field path (a name, field path, or index result) wherever `xs.length` is: in `${…}`, `const`, `if`/`match` subjects, call arguments, literal fields, `return`, and `send`. Inside `${…}` it may also wrap a comprehension (`${[… for …].join(", ")}`) once the comprehension task lands. If that one lands later, add the form there.
+2. `sep` is a double-quoted string literal (the ordinary escapes, so `"\n"` is a newline; no interpolation inside the separator) or a `string`-typed name.
+3. The element type must be `string`, `number`, `boolean`, or a string enum. Numbers and booleans print as their canonical JSON text. Record or array elements are E_VALIDATE: `join needs scalar elements; map them first, for example [x.name for x in xs].join(", ")`.
+4. The result type is `string`. On an optional array (`[string]?`), `.join` maps to `string?`, so `r.tags.join(", ") ?? ""`. An empty array gives `""`.
+5. Like `.length`, `.join` is array-only: on a record, a field named `join` stays ordinary field access (`r.join` without a call), and `.join(…)` on a string or record is E_VALIDATE.
+
+
+**Also in this task: binding a name to another name.** `const r2 = r` inside a def fails with `E_PARSE invalid const value; expected a string, number, call, prompt, match, or script`, so a record (or any value) cannot be given a second name without a call. Allow `const NAME = OTHER` and `const NAME: T = OTHER`, where `OTHER` is a bare name or a field path (`const owner = r.meta.owner ?? "-"` already works through `??`). The new name gets the static type of `OTHER`, including `T?`, which then needs `??` at its uses. Add parser, validator, and runtime tests: a record, a string, an optional field, and an annotation mismatch (E_VALIDATE).
+
+Acceptance:
+- Validator and runtime tests: string, number, and enum elements; record elements rejected; `"\n"` and `", "` separators; a name separator; an empty array; an optional array with `??`; a record with a `join` field; `.join` on a string rejected; inside `${…}` and in a triple-quoted prompt body.
+- Formatter round-trip.
+- Docs: `docs/language.md` (next to `.length`), `docs/grammar.md`, `docs/jaiph-skill.md` (run `npm run build` afterwards), and CHANGELOG under Unreleased.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

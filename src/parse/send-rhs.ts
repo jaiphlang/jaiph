@@ -1,6 +1,6 @@
 import type { Expr, DefRef } from "../types";
 import { createTrivia, type Trivia } from "./trivia";
-import { fail, isRef, rejectTrailingContent } from "./core";
+import { fail, isRef, matchLeadingJoinPath, rejectTrailingContent } from "./core";
 import { SliceLexer } from "./slice-lexer";
 import type { BodyCursor } from "./body-cursor";
 import { parseCallRef } from "./call-args";
@@ -64,6 +64,12 @@ export function parseSendRhs(
     }
     validateInterpolation(str.text.slice(1, -1), filePath, lineNo, col + 1, "send");
     return { value: { kind: "literal", raw: str.text }, next: defaultNext };
+  }
+  // `send xs.join(sep) -> channel`: an array join is a field-path value, not a
+  // managed call. Emit it as an interpolated literal so the runtime resolves it
+  // (a `?? default` form was already handled by the coalesce branch above).
+  if (matchLeadingJoinPath(t) === t) {
+    return { value: { kind: "literal", raw: '"${' + t + '}"' }, next: defaultNext };
   }
   if (/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?\s*\(/.test(t)) {
     const call = parseCallRef(t);

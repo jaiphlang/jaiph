@@ -79,6 +79,13 @@ const COALESCE_INTERP_RE = new RegExp(
   `^\\$\\{${FIELD_PATH_SRC} \\?\\? (?:"(?:[^"\\\\\\n]|\\\\.)*"|-?[0-9]+(?:\\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*)\\}`,
 );
 
+// A well-formed `${path}` interpolation (optional values / arrays), anchored at
+// `${`. Lets the string lexer skip a `.join("…")` hop whose quoted separator would
+// otherwise close the outer string. A plain `${name}` / `${xs.length}` matches too,
+// harmlessly (no nested quote). A malformed `${…` still falls through to the next
+// `"` so the interpolation checker reports it.
+const PATH_INTERP_RE = new RegExp(`^\\$\\{${FIELD_PATH_SRC}\\}`);
+
 const IDENT_START = /[A-Za-z_]/;
 const IDENT_CHAR = /[A-Za-z0-9_]/;
 const TAG_CHAR = /[A-Za-z0-9_.-]/;
@@ -266,7 +273,8 @@ export function* lex(source: string, filePath: string, options: LexOptions = {})
         // a well-formed coalesce is skipped; a malformed `${…` still lets the next
         // `"` close the string so the interpolation checker reports it.
         if (source[i] === "$" && source[i + 1] === "{") {
-          const m = COALESCE_INTERP_RE.exec(source.slice(i, end));
+          const slice = source.slice(i, end);
+          const m = COALESCE_INTERP_RE.exec(slice) ?? PATH_INTERP_RE.exec(slice);
           if (m) {
             i += m[0].length;
             continue;
