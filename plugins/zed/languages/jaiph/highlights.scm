@@ -3,7 +3,7 @@
 
 ; Keywords: declarations, commands, control flow, and test-block constructs.
 [
-  "import" "export" "as" "config" "channel" "script" "def" "test" "use"
+  "import" "export" "as" "config" "channel" "script" "def" "test" "use" "type"
   "const" "prompt" "log" "logerr" "logwarn" "fail" "return"
   "send" "recover" "catch" "stdin"
   "if" "else" "for" "in" "match" "async" "returns" "not"
@@ -42,6 +42,21 @@
 (qualified_identifier) @property
 
 (identifier) @variable
+
+; Type names. The flat grammar carries no type context, so follow Jaiph's
+; lexical convention: a TYPE_NAME is uppercase-first (`Report`, and `lib.Review`
+; via the qualified rule below), while `string` / `number` / `boolean` are the
+; scalar builtins. Placed after the generic @variable / @property rules so the
+; type scope wins for those names (a later match overrides an earlier one). The
+; callee rules below still win, so an uppercase call target stays a function.
+((identifier) @type
+  (#match? @type "^[A-Z]"))
+
+((identifier) @type.builtin
+  (#match? @type.builtin "^(string|number|boolean)$"))
+
+((qualified_identifier) @type
+  (#match? @type "\\.[A-Z][A-Za-z0-9_]*$"))
 
 ; A call is a name immediately followed by `(` — the callee is a function.
 ; `run` is not a keyword, so bare calls (`setup_env()`), def calls

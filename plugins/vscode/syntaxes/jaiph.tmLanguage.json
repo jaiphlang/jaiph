@@ -11,10 +11,12 @@
     { "include": "#prompt-triple-quoted" },
     { "include": "#triple-quoted-string" },
     { "include": "#declarations" },
+    { "include": "#type-declaration" },
     { "include": "#script-declaration" },
     { "include": "#variable-declaration" },
     { "include": "#channel-declaration" },
     { "include": "#config-keys" },
+    { "include": "#type-annotation" },
     { "include": "#for-loop" },
     { "include": "#if-statement" },
     { "include": "#conditionals" },
@@ -643,26 +645,36 @@
           }
         },
         {
-          "comment": "export def NAME(params) {",
+          "comment": "export def NAME(params) [: ReturnType[?]] {",
           "name": "meta.declaration.def.jaiph",
-          "match": "\\b(export)\\b\\s+\\b(def)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)\\s*(\\{)",
+          "match": "\\b(export)\\b\\s+\\b(def)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)(?:\\s*(:)\\s*(\\[)?\\s*((?:string|number|boolean)|(?:[a-z][A-Za-z0-9_]*\\.)?[A-Z][A-Za-z0-9_]*)\\s*(\\])?(\\?)?)?\\s*(\\{)",
           "captures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.def.jaiph" },
             "3": { "name": "entity.name.function.def.jaiph" },
             "4": { "name": "variable.parameter.jaiph" },
-            "5": { "name": "punctuation.section.block.begin.jaiph" }
+            "5": { "name": "punctuation.separator.type.jaiph" },
+            "6": { "name": "punctuation.definition.array.begin.jaiph" },
+            "7": { "name": "entity.name.type.jaiph" },
+            "8": { "name": "punctuation.definition.array.end.jaiph" },
+            "9": { "name": "keyword.operator.optional.jaiph" },
+            "10": { "name": "punctuation.section.block.begin.jaiph" }
           }
         },
         {
-          "comment": "def NAME(params) {",
+          "comment": "def NAME(params) [: ReturnType[?]] {",
           "name": "meta.declaration.def.jaiph",
-          "match": "\\b(def)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)\\s*(\\{)",
+          "match": "\\b(def)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)(?:\\s*(:)\\s*(\\[)?\\s*((?:string|number|boolean)|(?:[a-z][A-Za-z0-9_]*\\.)?[A-Z][A-Za-z0-9_]*)\\s*(\\])?(\\?)?)?\\s*(\\{)",
           "captures": {
             "1": { "name": "storage.type.def.jaiph" },
             "2": { "name": "entity.name.function.def.jaiph" },
             "3": { "name": "variable.parameter.jaiph" },
-            "4": { "name": "punctuation.section.block.begin.jaiph" }
+            "4": { "name": "punctuation.separator.type.jaiph" },
+            "5": { "name": "punctuation.definition.array.begin.jaiph" },
+            "6": { "name": "entity.name.type.jaiph" },
+            "7": { "name": "punctuation.definition.array.end.jaiph" },
+            "8": { "name": "keyword.operator.optional.jaiph" },
+            "9": { "name": "punctuation.section.block.begin.jaiph" }
           }
         },
         {
@@ -735,12 +747,49 @@
     "variable-declaration": {
       "patterns": [
         {
+          "comment": "const NAME [: Type[?]] =",
           "name": "meta.variable.jaiph",
-          "match": "\\b(const)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)",
+          "match": "\\b(const)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s*(:)\\s*(\\[)?\\s*((?:string|number|boolean)|(?:[a-z][A-Za-z0-9_]*\\.)?[A-Z][A-Za-z0-9_]*)\\s*(\\])?(\\?)?)?\\s*(=)",
           "captures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
-            "3": { "name": "keyword.operator.assignment.jaiph" }
+            "3": { "name": "punctuation.separator.type.jaiph" },
+            "4": { "name": "punctuation.definition.array.begin.jaiph" },
+            "5": { "name": "entity.name.type.jaiph" },
+            "6": { "name": "punctuation.definition.array.end.jaiph" },
+            "7": { "name": "keyword.operator.optional.jaiph" },
+            "8": { "name": "keyword.operator.assignment.jaiph" }
+          }
+        }
+      ]
+    },
+    "type-declaration": {
+      "patterns": [
+        {
+          "comment": "type NAME = … — `type` is a contextual keyword; the name is a TYPE_NAME (uppercase-first). The body is highlighted by #type-annotation.",
+          "name": "meta.declaration.type.jaiph",
+          "match": "^\\s*(?:(export)\\s+)?(type)\\s+([A-Z][A-Za-z0-9_]*)\\s*(=)",
+          "captures": {
+            "1": { "name": "storage.modifier.jaiph" },
+            "2": { "name": "storage.type.type.jaiph" },
+            "3": { "name": "entity.name.type.jaiph" },
+            "4": { "name": "keyword.operator.assignment.jaiph" }
+          }
+        }
+      ]
+    },
+    "type-annotation": {
+      "patterns": [
+        {
+          "comment": "A `: Type` annotation inside a type-declaration record body: scalars (string/number/boolean) or an uppercase/namespaced type name, optionally an array `[Type]` and/or optional `Type?`. A record LITERAL field value (`n: \"a\"`, `label: build()`) stays unmatched — its value is never a scalar keyword or an uppercase name.",
+          "name": "meta.type.annotation.jaiph",
+          "match": "(:)\\s*(\\[)?\\s*((?:string|number|boolean)|(?:[a-z][A-Za-z0-9_]*\\.)?[A-Z][A-Za-z0-9_]*)\\s*(\\])?(\\?)?",
+          "captures": {
+            "1": { "name": "punctuation.separator.type.jaiph" },
+            "2": { "name": "punctuation.definition.array.begin.jaiph" },
+            "3": { "name": "entity.name.type.jaiph" },
+            "4": { "name": "punctuation.definition.array.end.jaiph" },
+            "5": { "name": "keyword.operator.optional.jaiph" }
           }
         }
       ]
@@ -774,6 +823,19 @@
     },
     "if-statement": {
       "patterns": [
+        {
+          "comment": "if / else if IDENT[.field] <numeric op> NUMBER — covers `< <= > >=` and `==` against a number (incl. negative / decimal).",
+          "name": "meta.conditional.numeric.jaiph",
+          "match": "\\b(if|else\\s+if)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)(?:(\\.)([A-Za-z_][A-Za-z0-9_]*))?\\s*(<=|>=|<|>|==)\\s*(-?[0-9]+(?:\\.[0-9]+)?)",
+          "captures": {
+            "1": { "name": "keyword.control.conditional.jaiph" },
+            "2": { "name": "variable.other.jaiph" },
+            "3": { "name": "punctuation.accessor.dot.jaiph" },
+            "4": { "name": "variable.other.member.jaiph" },
+            "5": { "name": "keyword.operator.comparison.jaiph" },
+            "6": { "name": "constant.numeric.integer.jaiph" }
+          }
+        },
         {
           "comment": "else if IDENT[.field] op operand {",
           "name": "meta.conditional.elseif.jaiph",
@@ -960,6 +1022,15 @@
     "returns-clause": {
       "patterns": [
         {
+          "comment": "returns NAMED_TYPE — an unquoted named or imported type (returns Report / returns lib.Review).",
+          "name": "meta.returns.jaiph",
+          "match": "\\b(returns)\\s+((?:[a-z][A-Za-z0-9_]*\\.)?[A-Z][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.returns.jaiph" },
+            "2": { "name": "entity.name.type.jaiph" }
+          }
+        },
+        {
           "name": "meta.returns.jaiph",
           "match": "\\b(returns)\\b\\s*(\"(?:\\\\.|[^\"\\\\])*\")",
           "captures": {
@@ -1052,7 +1123,10 @@
     },
     "operators": {
       "patterns": [
+        { "comment": "optional-coalesce `??` (matched before the comparison ops so it is never split)", "name": "keyword.operator.coalesce.jaiph", "match": "\\?\\?" },
         { "name": "keyword.operator.comparison.jaiph", "match": "==|!=|=~|!~" },
+        { "comment": "numeric comparisons; the lookbehind keeps the `>` of `->`/`=>` out, and `<(?!-)` keeps the deprecated `<-` from being split", "name": "keyword.operator.comparison.jaiph", "match": "(?<![-=<>!])(<=|>=|<(?!-)|>)" },
+        { "comment": "string-enum / match alternation and type unions", "name": "keyword.operator.type.jaiph", "match": "\\|" },
         { "name": "keyword.operator.assignment.jaiph", "match": "(?<![<>=!])=(?![>=~])" },
         { "name": "punctuation.section.block.begin.jaiph", "match": "\\{" },
         { "name": "punctuation.section.block.end.jaiph", "match": "\\}" }

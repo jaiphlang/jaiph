@@ -37,9 +37,11 @@ module.exports = grammar({
         $.regex,
         $.number,
         $.qualified_identifier,
-        // declaration keywords
+        // declaration keywords (`type` is contextual in the compiler, but a
+        // standalone `type` token is always surfaced so highlighters can paint
+        // type declarations)
         "import", "export", "as", "config", "channel", "script",
-        "def", "test", "use",
+        "def", "test", "use", "type",
         // command keywords (no `run` — calls are bare)
         "const", "prompt", "log", "logerr", "logwarn",
         "fail", "return", "send", "recover", "catch", "stdin",
@@ -50,9 +52,11 @@ module.exports = grammar({
         "expect_contain", "expect_not_contain", "expect_equal",
         // constants
         "true", "false",
-        // operators / punctuation
+        // operators / punctuation. `:` introduces a type annotation / record
+        // field; `?` is the optional-type suffix (the coalesce `??` is an
+        // operator, split off by maximal-munch).
         $.operator,
-        "{", "}", "(", ")", "[", "]", ".", ",",
+        "{", "}", "(", ")", "[", "]", ".", ",", ":", "?",
         $.identifier,
       ),
 
@@ -60,9 +64,15 @@ module.exports = grammar({
 
     // The send form is `->` only; `<-` is E_PARSE in the language, so it is not
     // an operator token (highlighters must not surface it as a send arrow).
-    operator: ($) => choice("->", "=>", "==", "!=", "=~", "!~", "="),
+    // `??` is the optional-coalesce; `|` joins string-enum / match alternands;
+    // `< <= > >=` are the numeric comparisons. Multi-char operators precede
+    // their single-char prefixes so maximal-munch keeps `->`/`<=` whole.
+    operator: ($) =>
+      choice("->", "=>", "==", "!=", "=~", "!~", "<=", ">=", "??", "<", ">", "|", "="),
 
-    number: ($) => token(/[0-9]+/),
+    // Integer or decimal, optionally negative (`7`, `0.5`, `-1`). The leading
+    // `-` never swallows the `-` of `->`, because a digit must follow.
+    number: ($) => token(/-?[0-9]+(\.[0-9]+)?/),
 
     identifier: ($) => token(/[A-Za-z_][A-Za-z0-9_]*/),
 

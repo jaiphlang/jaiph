@@ -108,6 +108,47 @@ test("current .jh constructs highlight with the expected scopes", async () => {
   assert.ok(hasScope(t, "shout", "entity.name.function.jaiph"), "stdin-connect target must scope its callee as a function");
 });
 
+test("0.17 surface: types, optionals, comprehensions, indexing, and numeric comparisons", async () => {
+  const t = await tokenizeFixture("current.jh");
+  const expect: Array<[string, string]> = [
+    // `type` keyword and type names (user types + scalar builtins both scope as
+    // types; the declaration, annotation, and `returns` positions all carry it).
+    ["type", "storage.type.type.jaiph"],
+    ["Report", "entity.name.type.jaiph"],
+    ["Change", "entity.name.type.jaiph"],
+    ["Meta", "entity.name.type.jaiph"],
+    ["string", "entity.name.type.jaiph"],
+    ["number", "entity.name.type.jaiph"],
+    // Operators: coalesce, the enum / type-union pipe, and the optional suffix.
+    ["??", "keyword.operator.coalesce.jaiph"],
+    ["|", "keyword.operator.type.jaiph"],
+    ["?", "keyword.operator.optional.jaiph"],
+    // Numeric comparisons on the right of `if` / `else if`.
+    ["<", "keyword.operator.comparison.jaiph"],
+    ["<=", "keyword.operator.comparison.jaiph"],
+    [">", "keyword.operator.comparison.jaiph"],
+    [">=", "keyword.operator.comparison.jaiph"],
+  ];
+  for (const [text, scope] of expect) {
+    assert.ok(hasScope(t, text, scope), `expected "${text}" to have scope ${scope}`);
+  }
+
+  // `returns Report` (an unquoted named type) scopes `returns` as the returns
+  // keyword and `Report` as a type — distinct from the quoted-schema form.
+  assert.ok(hasScope(t, "returns", "keyword.control.returns.jaiph"), "`returns` keyword must scope");
+  assert.ok(
+    scopeCount(t, "Report", "entity.name.type.jaiph") >= 3,
+    "`Report` must scope as a type at its declaration, a parameter annotation, and `returns Report`",
+  );
+
+  // A record-literal field value is NOT a type: `{ title: "report", label: build_label() }`
+  // keeps its value scopes, and the lowercase callee never becomes a type.
+  assert.ok(
+    !hasScope(t, "build_label", "entity.name.type.jaiph"),
+    "a record-literal field value must not scope as a type",
+  );
+});
+
 test("a multi-hop stdin pipeline scopes every arrow and every stage callee", async () => {
   // `stdin gen() -> upper() -> count()` is a two-hop pipeline: BOTH `->` must
   // share the send operator class and EVERY stage callee must scope as a
