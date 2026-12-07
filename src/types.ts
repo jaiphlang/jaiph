@@ -168,12 +168,33 @@ export type Expr =
   | { kind: "literal"; raw: string }
   | { kind: "call"; callee: DefRef; args?: Arg[]; async?: boolean }
   | { kind: "inline_script"; lang?: string; body: string; args?: Arg[] }
-  | { kind: "prompt"; raw: string; loc: SourceLoc; returns?: string; returnsRef?: TypeRef; name?: string; args?: Arg[] }
+  | { kind: "prompt"; raw: string; loc: SourceLoc; returns?: string; returnsRef?: TypeRef; name?: string; args?: Arg[]; async?: boolean }
   | { kind: "match"; match: MatchExprDef }
   | { kind: "shell"; command: string; loc: SourceLoc }
   | { kind: "bare_ref"; ref: DefRef }
   | { kind: "record_lit"; fields: RecordLitField[]; loc: SourceLoc }
   | { kind: "array_lit"; elements: Expr[]; loc: SourceLoc }
+  /**
+   * A list comprehension `[ <element> for <iterVar> in <source> [ if <filter> ] ]`
+   * — the value-producing form of `for` (list comprehensions). It maps an array
+   * `source` to `[T]`, where `T` is `element`'s static type, with `iterVar` bound
+   * to each element. An optional `filter` (the same condition grammar as `if`)
+   * drops elements that fail it. `element` is any value a record-literal field can
+   * hold, including `async <call>` / `async prompt …` which fans the elements out
+   * concurrently (joined in input order). `sourceVar` / `sourceLoc` / `coalesce`
+   * mirror `for_each`: the source is an array value, an optional one coalesced
+   * with `?? []`. `loc` is the opening `[`.
+   */
+  | {
+      kind: "comprehension";
+      element: Expr;
+      iterVar: string;
+      sourceVar: string;
+      sourceLoc: SourceLoc;
+      coalesce?: Coalesce;
+      filter?: ComprehensionFilter;
+      loc: SourceLoc;
+    }
   /**
    * `<optional source> ?? <default>` as a whole value (optional values,
    * breaking): `const m = r.meta ?? { owner: "x" }`, `return x ?? ""`,
@@ -181,6 +202,19 @@ export type Expr =
    * source's declared type.
    */
   | { kind: "coalesce"; coalesce: Coalesce };
+
+/**
+ * The optional `if <subject> <op> <operand>` filter of a list comprehension.
+ * Reuses the `if` condition grammar exactly (`==` / `!=` against a string,
+ * `=~` / `!~` against a regex), with the loop variable in scope. `coalesce` is
+ * set for `if <subject> ?? <default> <op> <operand>` (optional values).
+ */
+export interface ComprehensionFilter {
+  subject: string;
+  operator: "==" | "!=" | "=~" | "!~";
+  operand: { kind: "string_literal"; value: string } | { kind: "regex"; source: string };
+  coalesce?: Coalesce;
+}
 
 /** One `name: value` field of a record literal (`Expr.record_lit`). */
 export interface RecordLitField {
@@ -527,7 +561,7 @@ export interface DefMetadata {
     cursorFlags?: string;
     claudeFlags?: string;
   };
-  run?: { debug?: boolean; logsDir?: string; recoverLimit?: number };
+  run?: { debug?: boolean; logsDir?: string; recoverLimit?: number; maxAsync?: number };
   module?: { name?: string; version?: string; description?: string };
 }
 

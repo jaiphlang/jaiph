@@ -20,6 +20,7 @@ import { parseCallRef, parseCallRefMultiline } from "./call-args";
 import { parseAnonymousInlineScript, startsScript } from "./inline-script";
 import { parsePromptStep } from "./prompt";
 import { parseMatchAfterKeyword } from "./match";
+import { parseComprehensionTail, parseElementCoalesce } from "./comprehension";
 import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw, validateInterpolation } from "./triple-quote";
 
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
@@ -149,6 +150,17 @@ function parseValue(r: Reader): Expr {
   if (/^async(?:\s|$)/.test(head)) {
     if (!r.opts.allowProducing) rejectProducing(r);
     const afterAsync = head.slice("async".length).replace(/^[ \t]+/, "");
+    // `async prompt …` fans out a prompt field / comprehension element: advance past
+    // `async `, parse the prompt in place, then mark it async so the builder joins it
+    // concurrently.
+    if (afterAsync === "prompt" || afterAsync.startsWith("prompt ")) {
+      r.pos += head.length - afterAsync.length;
+      const prompt = parseValue(r);
+      if (prompt.kind !== "prompt") {
+        fail(r.cursor.filePath, "async must be followed by a call or prompt, e.g. { a: async f() }", valueLoc.line, valueLoc.col);
+      }
+      return { ...prompt, async: true as const };
+    }
     const call = CALL_HEAD_RE.test(afterAsync) ? parseCallRefMultiline(r.cursor, r.at, afterAsync) : null;
     if (!call) {
       fail(
@@ -323,6 +335,39 @@ export function parseArrayLit(
   const r: Reader = { cursor, at, line: cursor.text(at), pos: 0, trivia, opts };
   r.pos = openerAt(cursor, r.line, openPos, at, "[") + 1;
   const elements: Expr[] = [];
+  skipSeparators(r);
+  if (r.line[r.pos] === "]") {
+    r.pos += 1;
+    return { value: { kind: "array_lit", elements, loc }, next: cursor.next(r.at), rest: r.line.slice(r.pos) };
+  }
+  // Parse the first value. When a `for` keyword follows it on the same line, this
+  // is a list comprehension `[ <element> for x in xs [ if … ] ]`, not an array
+  // literal; the comprehension tail parser reads the rest through the closing `]`.
+  const firstLoc: SourceLoc = { line: lineNo(r), col: col(r) };
+  const first = parseValue(r);
+  skipInlineWs(r);
+  // A `?? <default>` after the element makes it a coalesce — only a comprehension
+  // element (`[f.owner ?? "-" for f in xs]`), never an array-literal element.
+  let element = first;
+  if (r.line.slice(r.pos, r.pos + 2) === "??") {
+    if (first.kind !== "literal") {
+      fail(cursor.filePath, "?? needs an optional value on the left", firstLoc.line, firstLoc.col);
+    }
+    const { coalesce, afterPos } = parseElementCoalesce(cursor, r.at, r.pos, first.raw, firstLoc);
+    element = { kind: "coalesce", coalesce };
+    r.pos = afterPos;
+    skipInlineWs(r);
+  }
+  if (/^for(?![A-Za-z0-9_])/.test(r.line.slice(r.pos))) {
+    const { value, afterPos } = parseComprehensionTail(cursor, r.at, r.pos, element, loc);
+    r.pos = afterPos;
+    return { value, next: cursor.next(r.at), rest: r.line.slice(r.pos) };
+  }
+  if (element !== first) {
+    // A coalesce element without a following `for` is not an array-literal value.
+    fail(cursor.filePath, "?? is only valid as a comprehension element: [ <expr> ?? <default> for x in xs ]", firstLoc.line, firstLoc.col);
+  }
+  elements.push(first);
   for (;;) {
     skipSeparators(r);
     if (r.line[r.pos] === "]") {

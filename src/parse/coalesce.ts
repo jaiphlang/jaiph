@@ -62,8 +62,10 @@ function parseSource(toks: Token[], filePath: string, opTok: Token): { source: s
     if (sep.kind === "punct" && sep.text === "[") {
       const idx = toks[i + 1];
       const close = toks[i + 2];
+      // An index inside `[ … ]` must be a valid index; report that specifically
+      // (e.g. `r.xs["a"] ?? ""`) rather than the generic missing-optional message.
       if (!idx || (idx.kind !== "ident" && idx.kind !== "number") || close?.kind !== "punct" || close.text !== "]") {
-        malformed(sep);
+        fail(filePath, "an index must be a non-negative integer literal or a number-typed name", sep.line, sep.col);
       }
       source += `[${idx!.text}]`;
       i += 3;

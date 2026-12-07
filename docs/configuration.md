@@ -81,6 +81,12 @@ Interpolation runs when the config scope is applied (def entry for def-level key
 | `run.logs_dir` | string (path) | `.jaiph/runs` | `JAIPH_RUNS_DIR` | Step log directory. Relative paths join the workspace root; absolute paths are used as-is. |
 | `run.debug` | boolean | `false` | `JAIPH_DEBUG` | Enable debug tracing. |
 | `run.recover_limit` | integer | `10` | — (no env override) | Maximum attempts for `run … recover` loops before the step fails. Resolves via def > module > default. |
+| `run.max_async` | integer (≥ 1) | `8` | — (no env override) | Concurrency cap for `async` branches; see [Concurrency cap for async branches](#concurrency-cap-for-async-branches). |
+
+### Concurrency cap for async branches
+{: #concurrency-cap-for-async-branches}
+
+`run.max_async` (a positive integer, default 8) bounds how many `async` branches run at once. It applies to the `async` fields of a [record / array literal](language.md#record-literals) and the `async` elements of a [list comprehension](language.md#comprehensions), which share one run-wide scheduler: every branch still starts (and its results stay) in input order, but at most `run.max_async` of them do work at a time, and a freed slot is handed to the next waiting branch. `async` **statements** (`run async`) are **not** gated by this cap — they keep their own implicit-join semantics. The cap resolves via def > module > default and is read once per run; a value below 1 is `E_PARSE` (`run.max_async must be a positive integer`).
 
 ## Module keys
 

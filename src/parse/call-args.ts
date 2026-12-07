@@ -4,6 +4,7 @@ import { lex, type Token } from "./lexer";
 import type { BodyCursor } from "./body-cursor";
 import { blockBody, dedentTripleQuotedBody, tripleQuoteBodyToRaw } from "./triple-quote";
 import { parseDataLiteralTokens } from "./data-literal";
+import { parseComprehensionFromTokens, tokensAreComprehension } from "./comprehension";
 import { buildCoalesce, findCoalesceToken } from "./coalesce";
 export { coalesceFromText } from "./coalesce";
 import { validateInterpolation } from "./interpolation-check";
@@ -32,6 +33,11 @@ function argFromTokens(filePath: string, source: string, toks: Token[], out: Arg
       out.push({ kind: "coalesce", coalesce });
       return;
     }
+  }
+  // A `[ <expr> for x in xs … ]` comprehension argument (list comprehensions).
+  if (tokensAreComprehension(toks)) {
+    out.push({ kind: "record_lit", value: parseComprehensionFromTokens(toks, source, filePath) });
+    return;
   }
   // A `{ … }` / `[ … ]` argument is a data-only record / array literal.
   if (toks[0]!.kind === "punct" && (toks[0]!.text === "{" || toks[0]!.text === "[")) {

@@ -8,12 +8,12 @@ import { parseMatchAfterKeyword } from "./match";
 import { adjacent, isPunct, keyOf } from "./body-cursor";
 import { afterKeyword, execStep, isKeywordForm, type BlockCtx, type BlockResult } from "./block-ctx";
 import { SliceLexer, type SliceMode } from "./slice-lexer";
-import type { Token } from "./lexer";
+import { COND_OPERATORS, checkOperandCompat, operandFromRaw, readPathHops, type CondOperator } from "./if-condition";
 
-type IfOperator = "==" | "!=" | "=~" | "!~";
+type IfOperator = CondOperator;
 type IfCondition = { subject: string; operator: IfOperator; rawOperand: string; coalesce?: Coalesce };
 
-const OPERATORS = ["==", "!=", "=~", "!~"];
+const OPERATORS = COND_OPERATORS;
 const PAIR: SliceMode = { triple: "pair" };
 
 /**
@@ -27,7 +27,7 @@ function readIfCondition(filePath: string, text: string, lineNo: number, col: nu
   const kw = L.at(0, PAIR);
   const head = kw && L.at(L.end(kw), PAIR);
   if (kw?.kind !== "ident" || kw.text !== "if" || head?.kind !== "ident" || adjacent(kw, head)) return null;
-  const path = readPathHops(L, head);
+  const path = readPathHops(L, head, PAIR);
   if (!path) return null;
   let last = path.last;
   const subject = path.text;
@@ -60,38 +60,6 @@ function readIfCondition(filePath: string, text: string, lineNo: number, col: nu
   return { subject, operator, rawOperand: operand.text, ...(coalesce ? { coalesce } : {}) };
 }
 
-/**
- * Read a field path from `base` through its adjacent `.field` and `[index]` hops
- * (array indexing / length). Returns the accumulated source text and the last
- * token, or null when a hop is malformed. Hop tokens must be adjacent, as the dot
- * grammar elsewhere requires.
- */
-function readPathHops(L: SliceLexer, base: Token): { text: string; last: Token } | null {
-  let last = base;
-  let text = base.text;
-  for (;;) {
-    const sep = L.at(L.end(last), PAIR);
-    if (isPunct(sep, ".") && adjacent(last, sep!)) {
-      const field = L.at(L.end(sep!), PAIR);
-      if (field?.kind !== "ident" || !adjacent(sep!, field)) return null;
-      text += `.${field.text}`;
-      last = field;
-      continue;
-    }
-    if (isPunct(sep, "[") && adjacent(last, sep!)) {
-      const idx = L.at(L.end(sep!), PAIR);
-      if (!idx || (idx.kind !== "ident" && idx.kind !== "number") || !adjacent(sep!, idx)) return null;
-      const close = L.at(L.end(idx), PAIR);
-      if (!isPunct(close, "]") || !adjacent(idx, close!)) return null;
-      text += `[${idx.text}]`;
-      last = close!;
-      continue;
-    }
-    break;
-  }
-  return { text, last };
-}
-
 const INVALID_IF =
   'invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, or !~ and operand is "string" or /regex/';
 
@@ -117,16 +85,8 @@ function parseIfArm(c: BlockCtx, headAt: number, isElseIf: boolean): BlockResult
     fail(c.filePath, INVALID_IF, headNo, ifCol);
   }
   const { subject, operator, rawOperand, coalesce } = cond;
-  const operand: { kind: "string_literal"; value: string } | { kind: "regex"; source: string } =
-    rawOperand.startsWith('"')
-      ? { kind: "string_literal", value: rawOperand.slice(1, -1) }
-      : { kind: "regex", source: rawOperand.slice(1, -1) };
-  if ((operator === "==" || operator === "!=") && operand.kind === "regex") {
-    fail(c.filePath, `operator "${operator}" requires a string operand ("..."), not a regex`, headNo, ifCol);
-  }
-  if ((operator === "=~" || operator === "!~") && operand.kind === "string_literal") {
-    fail(c.filePath, `operator "${operator}" requires a regex operand (/pattern/), not a string`, headNo, ifCol);
-  }
+  const operand = operandFromRaw(rawOperand);
+  checkOperandCompat(c.filePath, operator, operand, headNo, ifCol);
   const thenResult = c.parse.body(c, c.cursor.next(headAt), headNo, {
     allowElseTerminator: true,
     inNestedDef: c.opts?.inNestedDef,

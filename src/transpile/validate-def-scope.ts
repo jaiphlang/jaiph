@@ -315,8 +315,8 @@ export function validateDef(
             // `const n: number = …` is a valid index name (array indexing / length).
             if (isDefiniteNumber(bound)) scope.numberVars.add(s.name);
           });
-        } else if (s.value.kind === "record_lit" || s.value.kind === "array_lit") {
-          // An unannotated literal gets its own anonymous type.
+        } else if (s.value.kind === "record_lit" || s.value.kind === "array_lit" || s.value.kind === "comprehension") {
+          // An unannotated literal / comprehension gets its own anonymous type (`[T]`).
           diag.capture(() => {
             const inferred = inferLiteralType(s.value, litCtx());
             if (!inferred.ok) {

@@ -40,8 +40,8 @@ type EvalResult =
 
 type InterpResult = { ok: true; value: string } | { ok: false; result: StepResult };
 
-/** An `async call()` field value (`{ a: async f() }`). */
-type AsyncCallExpr = Extract<Expr, { kind: "call" }>;
+/** An `async` field value (`{ a: async f() }` / `{ a: async prompt … }`). */
+type AsyncExpr = Extract<Expr, { kind: "call" | "prompt" }>;
 
 /** The runtime callbacks the builder needs: interpolation, producing-value evaluation,
  *  and starting an `async` field in its own branch / child step. */
@@ -51,7 +51,7 @@ export interface LiteralBuildHost<S extends LiteralScope> {
   /** Start an `async` field: launch `expr` in its own branch (labelled `path` in the
    *  run tree) and return a promise that settles to its result. Never awaited by the
    *  caller before the field list is fully walked, so the fan-out runs concurrently. */
-  startAsync(scope: S, expr: AsyncCallExpr, path: string, io: unknown): Promise<EvalResult>;
+  startAsync(scope: S, expr: AsyncExpr, path: string, io: unknown): Promise<EvalResult>;
 }
 
 export type BuildResult =
@@ -153,7 +153,7 @@ async function planField<S extends LiteralScope>(
   if (value.kind === "record_lit" || value.kind === "array_lit") {
     return planLiteral(host, scope, value, io, path, state);
   }
-  if (value.kind === "call" && value.async) {
+  if ((value.kind === "call" || value.kind === "prompt") && value.async) {
     // Start the branch now and keep its promise; the join below awaits it in
     // source order. `startAsync` owns the branch and its run-tree child step.
     const index = state.pending.length;
@@ -205,8 +205,11 @@ function isAbsent(slot: Slot, results: FieldResult[]): boolean {
   return slot.kind === "pending" && results[slot.index]!.ok === true && (results[slot.index] as { absent?: boolean }).absent === true;
 }
 
+/** One field's build result (exported for the comprehension builder, which reuses this). */
+export type { FieldResult };
+
 /** Build one plain (non-async) field value; `path` prefixes a failure. */
-async function buildFieldValue<S extends LiteralScope>(
+export async function buildFieldValue<S extends LiteralScope>(
   host: LiteralBuildHost<S>,
   scope: S,
   expr: Expr,

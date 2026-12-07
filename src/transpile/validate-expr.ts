@@ -12,7 +12,7 @@ import {
   validateSimpleInterpolationIdentifiers,
 } from "./validate-string";
 import { validateMatchExpr } from "./validate-match";
-import { validateLiteralRefs, validateTypedCallArgs } from "./validate-literal-refs";
+import { validateComprehension, validateLiteralRefs, validateTypedCallArgs } from "./validate-literal-refs";
 export { validateTypedChannelSend } from "./validate-literal-refs";
 import {
   calleeOptionalSlots,
@@ -110,6 +110,10 @@ export function validateExpr(
   }
   if (expr.kind === "coalesce") {
     validateCoalesce(expr.coalesce, ctx);
+    return;
+  }
+  if (expr.kind === "comprehension") {
+    validateComprehension(expr, ctx, (v, loc, c) => validateExpr(v, loc, "const", c));
     return;
   }
   if (expr.kind === "bare_ref") {
@@ -367,6 +371,13 @@ function validateCallable(expr: Expr, ctx: ValidatorCtx): void {
     const optionalSlots = calleeOptionalSlots(expr.callee.value, ctx.ast, ctx.refCtx);
     validateArgVarRefs(ctx.diag, ctx.ast.filePath, loc, expr.args, ctx.knownVars, ctx.recoverBindings, ctx, optionalSlots);
     validateNestedCallArgs(expr.args, loc, ctx);
+    // A comprehension argument validates like any value (its element refs, source,
+    // and filter); `validateArgVarRefs` skips it (it is not a data-only literal).
+    for (const a of expr.args ?? []) {
+      if (a.kind === "record_lit" && a.value.kind === "comprehension") {
+        validateExpr(a.value, loc, "const", ctx);
+      }
+    }
     // Typed parameters: each argument bound to a `name: T` parameter must be
     // assignable to `T` (direct / alias / async / match-arm calls all land here).
     validateTypedCallArgs(expr.callee.value, expr.args, loc, ctx);

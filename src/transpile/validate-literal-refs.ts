@@ -13,6 +13,7 @@ import { validateSimpleInterpolationIdentifiers } from "./validate-string";
 import type { ValidatorCtx } from "./validate-step-ctx";
 
 export { validateTypedCallArgs, validateTypedChannelSend } from "./validate-call-params";
+export { validateComprehension } from "./validate-comprehension";
 
 /** Validate a record / array literal's field references. */
 export function validateLiteralRefs(
@@ -35,8 +36,8 @@ function validateFieldValue(
     validateLiteralRefs(v, stepLoc, ctx, validateValue);
     return;
   }
-  if (v.kind === "call" || v.kind === "inline_script" || v.kind === "prompt" || v.kind === "match") {
-    // Producing field value — validate exactly like a `const` right-hand side.
+  if (v.kind === "call" || v.kind === "inline_script" || v.kind === "prompt" || v.kind === "match" || v.kind === "comprehension") {
+    // Producing field value (incl. a comprehension) — validate like a `const` RHS.
     validateValue(v, stepLoc, ctx);
     return;
   }

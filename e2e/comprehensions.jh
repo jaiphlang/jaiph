@@ -1,0 +1,11 @@
+#!/usr/bin/env jaiph
+# A list comprehension that fans a prompt out over a list, one branch per element,
+# joined back in input order.
+
+prompt summarize(name) = "summarize ${name}"
+
+export def fan_out() {
+  const files = [{ n: "a" }, { n: "b" }, { n: "c" }]
+  const summaries = [async prompt summarize(f.n) for f in files]
+  return "${summaries}"
+}

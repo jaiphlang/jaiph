@@ -1,5 +1,5 @@
 import type { NodeTrivia, Trivia } from "../parser";
-import type { Arg, Coalesce, CoalesceDefault, Expr, TypeRef } from "../types";
+import type { Arg, Coalesce, CoalesceDefault, ComprehensionFilter, Expr, TypeRef } from "../types";
 
 // Small formatter helpers shared by the module/declaration emitter (`emit.ts`)
 // and the step/expression emitter (`emit-steps.ts`). Kept in a dependency-free
@@ -58,14 +58,37 @@ export function emitDataLiteralInline(expr: Expr): string {
   if (expr.kind === "array_lit") {
     return `[${expr.elements.map((e) => emitDataValueInline(e)).join(", ")}]`;
   }
+  if (expr.kind === "comprehension") return emitComprehension(expr, emitDataValueInline);
   return emitDataValueInline(expr);
 }
 
 /** One-line rendering of a data literal field value. */
 function emitDataValueInline(expr: Expr): string {
   if (expr.kind === "record_lit" || expr.kind === "array_lit") return emitDataLiteralInline(expr);
+  if (expr.kind === "comprehension") return emitComprehension(expr, emitDataValueInline);
   if (expr.kind === "literal") return expr.raw;
   return "";
+}
+
+/**
+ * One-line rendering of a list comprehension. A comprehension always stays on one
+ * line (no wrapping rule yet). `renderElement` renders the element expression
+ * (data-only inline, or the step emitter's producing-value renderer).
+ */
+export function emitComprehension(
+  expr: Extract<Expr, { kind: "comprehension" }>,
+  renderElement: (e: Expr) => string,
+): string {
+  const src = expr.coalesce ? emitCoalesce(expr.coalesce) : expr.sourceVar;
+  const filter = expr.filter ? ` if ${emitComprehensionFilter(expr.filter)}` : "";
+  return `[${renderElement(expr.element)} for ${expr.iterVar} in ${src}${filter}]`;
+}
+
+/** Render a comprehension `if` filter `<subject> <op> <operand>`. */
+function emitComprehensionFilter(f: ComprehensionFilter): string {
+  const subject = f.coalesce ? emitCoalesce(f.coalesce) : f.subject;
+  const operand = f.operand.kind === "string_literal" ? `"${f.operand.value}"` : `/${f.operand.source}/`;
+  return `${subject} ${f.operator} ${operand}`;
 }
 
 /** Render a coalesce `source ?? default` with single spaces around `??`. */
