@@ -104,6 +104,24 @@ test("keywords, comments, and strings highlight in current.jh", () => {
   assert.ok(has(caps, "function", "analyze"), "named prompt callee should be @function");
 });
 
+test("0.17 surface: types, numeric comparisons, coalesce, and the type keyword", () => {
+  const caps = runQuery("highlights.scm", "current.jh");
+
+  // `type` is a keyword; a declared / referenced type name is @type and the
+  // scalar builtins are @type.builtin.
+  assert.ok(has(caps, "keyword", "type"), "`type` must highlight as @keyword");
+  for (const name of ["Report", "Change", "Meta"]) {
+    assert.ok(has(caps, "type", name), `type name \`${name}\` must highlight as @type`);
+  }
+  for (const scalar of ["string", "number"]) {
+    assert.ok(has(caps, "type.builtin", scalar), `scalar \`${scalar}\` must highlight as @type.builtin`);
+  }
+  // `??` coalesce, numeric comparisons `> >=`, and the enum `|` are operators.
+  for (const op of ["??", ">", ">=", "|"]) {
+    assert.ok(has(caps, "operator", op), `\`${op}\` must highlight as @operator`);
+  }
+});
+
 test("a multi-hop stdin pipeline captures every arrow and every stage callee", () => {
   const caps = runQuery("highlights.scm", "current.jh");
   // `stdin gen() -> upper() -> count()`: locate the line via its unique last

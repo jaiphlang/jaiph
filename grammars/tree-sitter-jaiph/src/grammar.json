@@ -83,6 +83,10 @@
         },
         {
           "type": "STRING",
+          "value": "type"
+        },
+        {
+          "type": "STRING",
           "value": "const"
         },
         {
@@ -222,6 +226,14 @@
           "value": ","
         },
         {
+          "type": "STRING",
+          "value": ":"
+        },
+        {
+          "type": "STRING",
+          "value": "?"
+        },
+        {
           "type": "SYMBOL",
           "name": "identifier"
         }
@@ -263,6 +275,30 @@
         },
         {
           "type": "STRING",
+          "value": "<="
+        },
+        {
+          "type": "STRING",
+          "value": ">="
+        },
+        {
+          "type": "STRING",
+          "value": "??"
+        },
+        {
+          "type": "STRING",
+          "value": "<"
+        },
+        {
+          "type": "STRING",
+          "value": ">"
+        },
+        {
+          "type": "STRING",
+          "value": "|"
+        },
+        {
+          "type": "STRING",
           "value": "="
         }
       ]
@@ -271,7 +307,7 @@
       "type": "TOKEN",
       "content": {
         "type": "PATTERN",
-        "value": "[0-9]+"
+        "value": "-?[0-9]+(\\.[0-9]+)?"
       }
     },
     "identifier": {

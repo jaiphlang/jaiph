@@ -2278,3 +2278,30 @@ Acceptance:
 - Formatter round-trip.
 - Docs: `docs/language.md` `if` and the comprehension filter; the `docs/grammar.md` `if_op` / `if_operand` EBNF and the validation catalog; the `docs/jaiph-skill.md` mistake list ("compare numbers with < > directly; compute in a script"; run `npm run build` afterwards). CHANGELOG under Unreleased.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Editor support: tree-sitter grammar and VS Code / Zed plugins cover the 0.17 language
+
+Completed: 2026-12-07
+
+Release prep for 0.17.0, 2026-12-07. Implement the whole task in one session, without asking. Do not bump any versions: the release workflow does that.
+
+The tree-sitter grammar (`grammars/tree-sitter-jaiph/grammar.js`, used by the Zed plugin) was last changed on 2026-11-14, before typed records. `npx tree-sitter parse e2e/typed_records_tour.jh` and `e2e/comprehensions.jh` produce ERROR nodes. The VS Code TextMate grammar (`plugins/vscode/syntaxes/jaiph.tmLanguage.json`) has no rules for `type` declarations or `??`, and the plugin fixtures (`plugins/vscode/test/fixtures/current.jh`, `plugins/zed/test/fixtures`) exercise none of the new syntax.
+
+Cover everything the compiler accepts today (`docs/grammar.md` is the reference):
+- **Type declarations:** `type Name = { … }` with scalars, string enums, nested records, arrays `[T]`, the optional suffix `T?`, and named and imported types (`lib.Review`). Unquoted `returns Name` and quoted `returns "{ … }"`. Typed parameters `name: T` / `name: T?`, and def return types `def f(): T` / `: T?`. Typed channels.
+- **Values:**
+  - record and array literals, including `async` fields
+  - `const x: T = …` annotations
+  - `const a = b` aliasing
+  - `??` coalesce in every position, including inside literals
+  - comprehensions `[expr for x in xs if cond]`, with `async` elements
+  - field paths with indexing `xs[0]`, `xs[i]`, `m[0][1]`, `.length`, and `.join(sep)`, also inside `${…}`, including `${[… for …].join(", ")}`
+- **Conditions:** `<`, `<=`, `>`, `>=`, number literals (including negative and decimal) on the right of `if` / `else if` / comprehension filters, and `==` against a number.
+- **Strings:** the `\$` escape and strict `${…}` interpolation.
+
+Requirements:
+1. Tree-sitter: update `grammar.js`, regenerate, and add corpus tests under `grammars/tree-sitter-jaiph/test/corpus` for each form above. `npx tree-sitter parse` of every `e2e/*.jh` and `examples/*.jh` file, and of `plugins/vscode/test/fixtures/current.jh`, must produce no ERROR or MISSING nodes. Add an integration test that enforces this over those directories, so the grammar can't silently fall behind the compiler again; skip it with a clear message if the tree-sitter CLI is unavailable.
+2. Zed: update `plugins/zed/languages/jaiph/highlights.scm` (and indents/brackets if present) so the new node types are highlighted (types as types, `??` and comparisons as operators, `type` / `for` / `in` / `if` / `async` as keywords). Extend `plugins/zed/test/highlights.test.mjs` fixtures.
+3. VS Code: add TextMate rules for the same constructs, and extend `plugins/vscode/test/fixtures/current.jh` with every form above. It must still compile with the current CLI (the existing compile test). Add grammar tests in `plugins/vscode/test/grammar.test.ts` for the new scopes.
+4. Run each plugin's own test suite (`npm test` in `plugins/vscode`, `plugins/zed`, and `grammars/tree-sitter-jaiph`), plus the repo gate: `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh`.
+5. CHANGELOG under Unreleased: one bullet ("Editor support: highlighting and parsing for typed records, optional values, comprehensions, indexing, and numeric comparisons in VS Code and Zed").

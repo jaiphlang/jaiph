@@ -1,0 +1,152 @@
+==================
+Type declaration: enum, nested record, array, optional fields
+==================
+
+type Report = {
+  status: "pass" | "fail",
+  changes: [Change],
+  tags: [string]?,
+  meta: Meta?,
+}
+
+---
+
+(source_file
+  (identifier)
+  (operator)
+  (identifier)
+  (string)
+  (operator)
+  (string)
+  (identifier)
+  (identifier)
+  (identifier)
+  (identifier)
+  (identifier)
+  (identifier))
+
+==================
+Typed signatures: def return type, typed channel, named-type returns
+==================
+
+def owner_of(r: Report): string? {
+  return r.meta.owner
+}
+channel reports: Report -> collector
+prompt assess(t) = "hi" returns Report
+
+---
+
+(source_file
+  (identifier)
+  (identifier)
+  (identifier)
+  (identifier)
+  (qualified_identifier)
+  (identifier)
+  (identifier)
+  (operator)
+  (identifier)
+  (identifier)
+  (identifier)
+  (operator)
+  (string)
+  (identifier))
+
+==================
+Coalesce and comprehension with a numeric filter
+==================
+
+const note = r.meta.note ?? "none"
+const xs = [c.path for c in r.changes if total >= 1]
+
+---
+
+(source_file
+  (identifier)
+  (operator)
+  (qualified_identifier)
+  (operator)
+  (string)
+  (identifier)
+  (operator)
+  (qualified_identifier)
+  (identifier)
+  (qualified_identifier)
+  (identifier)
+  (operator)
+  (number))
+
+==================
+Field paths: indexing, chained indexing, length, join
+==================
+
+const a = xs[0]
+const b = m[0][1]
+const c = xs[i]
+const n = xs.length
+const j = xs.join(", ")
+
+---
+
+(source_file
+  (identifier)
+  (operator)
+  (identifier)
+  (number)
+  (identifier)
+  (operator)
+  (identifier)
+  (number)
+  (number)
+  (identifier)
+  (operator)
+  (identifier)
+  (identifier)
+  (identifier)
+  (operator)
+  (qualified_identifier)
+  (identifier)
+  (operator)
+  (qualified_identifier)
+  (string))
+
+==================
+Numeric comparisons: negative and decimal operands
+==================
+
+if count < 5 {
+  log "lo"
+} else if ratio <= -1.5 {
+  log "neg"
+}
+
+---
+
+(source_file
+  (identifier)
+  (operator)
+  (number)
+  (string)
+  (identifier)
+  (operator)
+  (number)
+  (string))
+
+==================
+Typed const annotation and const aliasing
+==================
+
+const total: number = xs.length
+const alias = other
+
+---
+
+(source_file
+  (identifier)
+  (identifier)
+  (operator)
+  (qualified_identifier)
+  (identifier)
+  (operator)
+  (identifier))

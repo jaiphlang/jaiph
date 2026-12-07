@@ -21,7 +21,7 @@
   ],
   "scripts": {
     "generate": "tree-sitter generate",
-    "test": "tree-sitter generate && tree-sitter test"
+    "test": "tree-sitter generate && tree-sitter test && node --test test/*.test.mjs"
   },
   "devDependencies": {
     "tree-sitter-cli": "^0.24.0"
