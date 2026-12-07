@@ -16,10 +16,10 @@ export type CondOperand =
   | { kind: "regex"; source: string };
 
 /**
- * Read a field path from `base` through its adjacent `.field` and `[index]` hops
- * (array indexing / length). Returns the accumulated source text and the last
- * token, or null when a hop is malformed. Hop tokens must be adjacent, as the dot
- * grammar elsewhere requires.
+ * Read a field path from `base` through its adjacent `.field`, `[index]`, and
+ * terminal `.join(sep)` hops (array indexing / length / join). Returns the
+ * accumulated source text and the last token, or null when a hop is malformed.
+ * Hop tokens must be adjacent, as the dot grammar elsewhere requires.
  */
 export function readPathHops(L: SliceLexer, base: Token, mode: SliceMode): { text: string; last: Token } | null {
   let last = base;
@@ -29,6 +29,18 @@ export function readPathHops(L: SliceLexer, base: Token, mode: SliceMode): { tex
     if (isPunct(sep, ".") && adjacent(last, sep!)) {
       const field = L.at(L.end(sep!), mode);
       if (field?.kind !== "ident" || !adjacent(sep!, field)) return null;
+      // `.join(sep)` is a terminal array-join hop carrying a quoted-string or name
+      // separator; `.join` with no `(` stays an ordinary field hop (record field).
+      const open = L.at(L.end(field), mode);
+      if (field.text === "join" && isPunct(open, "(") && adjacent(field, open!)) {
+        const septok = L.at(L.end(open!), mode);
+        if (!septok || (septok.kind !== "string" && septok.kind !== "ident") || !adjacent(open!, septok)) return null;
+        const close = L.at(L.end(septok), mode);
+        if (!isPunct(close, ")") || !adjacent(septok, close!)) return null;
+        text += `.join(${septok.text})`;
+        last = close!;
+        continue;
+      }
       text += `.${field.text}`;
       last = field;
       continue;

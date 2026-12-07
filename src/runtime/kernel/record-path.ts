@@ -17,7 +17,9 @@ export { FIELD_PATH_SRC, parseFieldPath, resolveIndexNames };
  * optional field, or an out-of-range / negative / non-integer `[index]`). An
  * `[index]` hop's `raw` is the already-resolved index text (digits, or a name's
  * value substituted by the caller); `.length` on an array yields its element count
- * (a `number`). On a record, `.length` is an ordinary field access.
+ * (a `number`). On a record, `.length` is an ordinary field access. A `.join(sep)`
+ * hop (separator already resolved to a concrete string by the caller) joins an array
+ * of scalars into a string, each element rendered as its canonical text.
  */
 function walkRecord(value: RecordValue, hops: PathHop[]): RecordValue | undefined {
   let cur: RecordValue = value;
@@ -27,6 +29,11 @@ function walkRecord(value: RecordValue, hops: PathHop[]): RecordValue | undefine
       const i = Number(hop.raw);
       if (!Number.isInteger(i) || i < 0 || i >= cur.length) return undefined;
       cur = cur[i]!;
+      continue;
+    }
+    if (hop.kind === "join") {
+      if (!Array.isArray(cur)) return undefined;
+      cur = cur.map((e) => canonicalText(e)).join(hop.sep);
       continue;
     }
     if (hop.name === "length" && Array.isArray(cur)) {
