@@ -403,7 +403,9 @@ jobs:
 
   publish-npm:
     name: Publish npm package
-    needs: [build, sanity-windows]
+    # After the GitHub Release: npm never gets a version whose release assets
+    # (binaries, SHA256SUMS) failed to upload.
+    needs: [build, sanity-windows, release]
     # Never publish from a fork or a pull request — only the canonical repo.
     if: github.repository == 'jaiphlang/jaiph'
     runs-on: ubuntu-latest
