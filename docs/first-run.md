@@ -34,7 +34,7 @@ Install the standalone binary:
 curl -fsSL https://jaiph.org/install | bash
 ```
 
-The installer downloads a per-platform binary, verifies its signature and checksum, and writes it to `~/.local/bin/jaiph`. See [Install and switch versions](setup.md) for other options, such as `JAIPH_BIN_DIR` and version switching.
+The installer downloads a per-platform binary, verifies its signature and checksum, and writes it to `~/.local/bin/jaiph`. If you already run Node 20+, you can instead install the same CLI from npm with `npm i -g jaiph` (or run it once with `npx jaiph`). See [Install and switch versions](setup.md) for both routes, the two-installs-on-`PATH` note, and other options such as `JAIPH_BIN_DIR` and version switching.
 
 Confirm the install:
 

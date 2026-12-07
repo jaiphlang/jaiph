@@ -38,6 +38,75 @@ jobs:
           VERSION="$(node -p "require('./package.json').version")"
           git ls-remote --exit-code https://github.com/jaiphlang/jaiph.git "refs/tags/v${VERSION}"
 
+  npm-smoke:
+    name: npm package smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # Pack the tarball and install it into a throwaway global prefix, then run
+      # the installed bin (not dist/). This catches a broken `files` list or a
+      # missing shebang before a release tag can publish it.
+      - name: Pack, install globally, and exercise the installed bin
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          npm pack
+          tgz="jaiph-${version}.tgz"
+          test -f "${tgz}"
+          prefix="$(mktemp -d)"
+          npm install -g --prefix "${prefix}" "./${tgz}"
+          export PATH="${prefix}/bin:${PATH}"
+
+          got="$(jaiph --version)"
+          echo "installed jaiph --version: ${got}"
+          if [ "${got}" != "jaiph ${version}" ]; then
+            echo "installed --version '${got}' does not equal 'jaiph ${version}'" >&2
+            exit 1
+          fi
+
+          work="$(mktemp -d)"
+          {
+            echo 'export def main(name: string) {'
+            echo '  const greeting = '\''printf "hello %s from script" "$1"'\''(name)'
+            echo '  log greeting'
+            echo '}'
+          } > "${work}/smoke.jh"
+
+          # Run a real workflow (script step + typed parameter) through the bin.
+          set +e
+          combined="$(cd "${work}" && jaiph run smoke.jh World --raw 2>&1)"
+          rc=$?
+          set -e
+          echo "${combined}"
+          if [ "${rc}" -ne 0 ]; then
+            echo "installed jaiph run exited ${rc}" >&2
+            exit 1
+          fi
+          if ! printf '%s' "${combined}" | grep -q "hello World from script"; then
+            echo "workflow output missing the expected log line" >&2
+            exit 1
+          fi
+          echo "npm package smoke passed on ${RUNNER_OS}"
+
   e2e:
     name: E2E (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

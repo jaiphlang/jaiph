@@ -38,6 +38,25 @@ irm https://jaiph.org/install.ps1 | iex
 
 This downloads the same three files from the current stable Release: `jaiph-windows-x64.exe`, `SHA256SUMS`, and `SHA256SUMS.minisig`. It verifies the checksum with `Get-FileHash` and the release signature (see [Verify the release signature](#verify-the-release-signature)). It then installs the binary to `%LOCALAPPDATA%\jaiph\bin\jaiph.exe` and adds that directory to your user `PATH`. Open a new terminal to pick up the new `PATH`. Override the ref with `JAIPH_REPO_REF` (or the first argument), and override the install location with `JAIPH_BIN_DIR`. Windows ships an x64 binary only, because Bun has no Windows arm64 target, so ARM Windows exits with an unsupported-platform message.
 
+### Install from npm (needs Node)
+
+The curl / PowerShell installers above are the recommended route: they ship a signed, self-contained binary and need no Node. If you already run Node **20 or newer**, you can install the same CLI from npm as a second channel instead:
+
+```bash
+npm i -g jaiph        # global install; puts `jaiph` on PATH
+npx jaiph --version   # one-off, no global install
+```
+
+The npm package carries no standalone binary — it runs through `node`, so Node 20+ must be on the host (the runtime uses an ES2024 string API that older Node lacks). Both channels run the identical CLI and still need `bash` (or your `script` steps' interpreter) on the host for `script` subprocesses.
+
+**Two installs on PATH.** Installing both ways can leave two `jaiph` binaries. See which one runs, and every copy on `PATH`, with:
+
+```bash
+which -a jaiph
+```
+
+The first entry wins. From an npm install, `jaiph use` points you back at `npm i -g jaiph@<version>` rather than dropping a standalone binary that would shadow the npm copy (see [CLI — `jaiph use`](cli.md#jaiph-use)).
+
 ## 2. Add jaiph to PATH (if needed)
 
 If `jaiph --version` reports `command not found`, add the install directory to `PATH`:
@@ -53,7 +72,7 @@ jaiph use nightly      # rolling nightly prerelease
 jaiph use 0.16.4       # reinstalls the v0.16.4 release binary
 ```
 
-`jaiph use` runs the same installer as step 1 again, with `JAIPH_REPO_REF` set to `nightly` or `v<version>`. By default it does not pipe `curl … | bash`. It downloads the install script from `${JAIPH_SITE}/install` (default `https://jaiph.org`), verifies it against the published `${JAIPH_SITE}/install.sha256`, and runs it only when the checksum matches. A missing or mismatched checksum fails closed. `jaiph use` then replaces the binary at `~/.local/bin/jaiph`, or at the location set by `JAIPH_BIN_DIR`. Set `JAIPH_INSTALL_COMMAND` to run a verbatim command instead for forks, offline bundles, or local scripts.
+`jaiph use` runs the same installer as step 1 again, with `JAIPH_REPO_REF` set to `nightly` or `v<version>`. By default it does not pipe `curl … | bash`. It downloads the install script from `${JAIPH_SITE}/install` (default `https://jaiph.org`), verifies it against the published `${JAIPH_SITE}/install.sha256`, and runs it only when the checksum matches. A missing or mismatched checksum fails closed. `jaiph use` then replaces the binary at `~/.local/bin/jaiph`, or at the location set by `JAIPH_BIN_DIR`. Set `JAIPH_INSTALL_COMMAND` to run a verbatim command instead for forks, offline bundles, or local scripts. From an npm install, `jaiph use` instead prints the matching `npm i -g jaiph@<version>` command and exits non-zero unless you pass `--force` (see [CLI — `jaiph use`](cli.md#jaiph-use)).
 
 ## Verification
 
