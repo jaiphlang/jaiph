@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, writeFileSync, existsSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runUse } from "./use";
+import { dirname } from "node:path";
+import { isNpmManagedCli, runUse } from "./use";
 
 /**
  * `jaiph use` shells out to a network installer on the happy path, so these
@@ -169,4 +170,111 @@ test("runUse: verified default path fails closed when install.sha256 is missing"
       cap.restore();
     }
   });
+});
+
+// ── npm-aware install detection ───────────────────────────────────────────────
+
+test("isNpmManagedCli: a node_modules/jaiph path is npm-managed (global, local, npx)", () => {
+  // POSIX global install
+  assert.equal(
+    isNpmManagedCli("/usr/local/lib/node_modules/jaiph/dist/src/cli/commands/use.js"),
+    true,
+  );
+  // nvm-style global prefix
+  assert.equal(
+    isNpmManagedCli("/home/u/.nvm/versions/node/v20.11.0/lib/node_modules/jaiph/dist/src/cli.js"),
+    true,
+  );
+  // local project dependency
+  assert.equal(isNpmManagedCli("/home/u/app/node_modules/jaiph/dist/src/cli.js"), true);
+  // Windows global install (backslash separators)
+  assert.equal(
+    isNpmManagedCli("C:\\Users\\u\\AppData\\Roaming\\npm\\node_modules\\jaiph\\dist\\src\\cli.js"),
+    true,
+  );
+});
+
+test("isNpmManagedCli: a standalone-binary or repo path is not npm-managed", () => {
+  // curl/PowerShell installer target
+  assert.equal(isNpmManagedCli("/home/u/.local/bin/jaiph"), false);
+  // Windows standalone install
+  assert.equal(isNpmManagedCli("C:\\Users\\u\\AppData\\Local\\jaiph\\bin\\jaiph.exe"), false);
+  // in-repo dev run (node dist/src/cli.js)
+  assert.equal(isNpmManagedCli("/home/u/projects/jaiph/dist/src/cli/commands/use.js"), false);
+  // a different package that merely has "jaiph" in a file name is not a match
+  assert.equal(isNpmManagedCli("/home/u/app/node_modules/jaiph-helper/dist/cli.js"), false);
+});
+
+test("isNpmManagedCli: the npm global prefix makes a path npm-managed even without node_modules/jaiph", () => {
+  assert.equal(isNpmManagedCli("/opt/node/lib/jaiph/cli.js", "/opt/node"), true);
+  assert.equal(isNpmManagedCli("/opt/node", "/opt/node/"), true);
+  // a standalone binary outside the prefix stays non-npm
+  assert.equal(isNpmManagedCli("/home/u/.local/bin/jaiph", "/opt/node"), false);
+});
+
+/**
+ * Drive `runUse` down the npm-managed branch by pointing npm's global prefix at
+ * the directory the compiled CLI actually runs from, so the prefix check matches
+ * the running module's real path without mocking the filesystem.
+ */
+function withEnv(vars: Record<string, string | undefined>, fn: () => void): void {
+  const prev: Record<string, string | undefined> = {};
+  for (const [k, v] of Object.entries(vars)) {
+    prev[k] = process.env[k];
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  try {
+    fn();
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+test("runUse: an npm-managed install prints the npm command and exits non-zero", () => {
+  const cap = captureStreams();
+  withEnv({ JAIPH_INSTALL_COMMAND: undefined, npm_config_prefix: dirname(__filename) }, () => {
+    try {
+      assert.equal(runUse(["1.2.3"]), 1);
+      assert.match(cap.stderr(), /installed from npm/);
+      assert.match(cap.stderr(), /npm i -g jaiph@1\.2\.3/);
+      // It must not start the binary installer flow.
+      assert.doesNotMatch(cap.stdout(), /Reinstalling Jaiph/);
+    } finally {
+      cap.restore();
+    }
+  });
+});
+
+test("runUse: an npm-managed install maps 'nightly' to jaiph@nightly", () => {
+  const cap = captureStreams();
+  withEnv({ JAIPH_INSTALL_COMMAND: undefined, npm_config_prefix: dirname(__filename) }, () => {
+    try {
+      assert.equal(runUse(["nightly"]), 1);
+      assert.match(cap.stderr(), /npm i -g jaiph@nightly/);
+    } finally {
+      cap.restore();
+    }
+  });
+});
+
+test("runUse: --force overrides the npm guard and proceeds to the verified install", () => {
+  const site = makeSite("#!/usr/bin/env bash\nexit 0\n");
+  const cap = captureStreams();
+  withEnv(
+    { JAIPH_INSTALL_COMMAND: undefined, npm_config_prefix: dirname(__filename), JAIPH_SITE: `file://${site}` },
+    () => {
+      try {
+        assert.equal(runUse(["1.2.3", "--force"]), 0);
+        assert.match(cap.stdout(), /Reinstalling Jaiph from ref 'v1\.2\.3'/);
+        assert.match(cap.stdout(), /Install script verified/);
+        assert.doesNotMatch(cap.stderr(), /installed from npm/);
+      } finally {
+        cap.restore();
+      }
+    },
+  );
 });

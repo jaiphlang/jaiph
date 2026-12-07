@@ -1,15 +1,38 @@
 {
   "name": "jaiph",
   "version": "0.16.4",
-  "description": "jaiph compiler/transpiler",
+  "description": "Compiler and runtime for the Jaiph workflow language — orchestrate LLM prompts and scripts as agentic workflows from the command line.",
+  "keywords": [
+    "jaiph",
+    "workflow",
+    "workflow-engine",
+    "agent",
+    "agentic",
+    "llm",
+    "ai",
+    "orchestration",
+    "cli",
+    "dsl",
+    "prompt",
+    "compiler"
+  ],
+  "homepage": "https://jaiph.org",
   "repository": {
     "type": "git",
-    "url": "https://github.com/jaiphlang/jaiph.git"
+    "url": "git+https://github.com/jaiphlang/jaiph.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jaiphlang/jaiph/issues"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20.0.0"
   },
   "files": [
     "dist/src/",
     "!dist/src/**/*.test.js",
-    "!dist/src/**/*.test.js.map"
+    "!dist/src/**/*.map",
+    "!dist/src/**/*.d.ts"
   ],
   "type": "commonjs",
   "bin": {
@@ -22,6 +45,7 @@
     "prepare": "node tools/embed-assets.js",
     "embed-assets": "node tools/embed-assets.js",
     "build": "npm run embed-assets && tsc -p tsconfig.json",
+    "prepublishOnly": "npm run build",
     "build:standalone": "npm run build && node -e \"const fs=require('node:fs'); fs.cpSync('dist/src/runtime','dist/runtime',{recursive:true});\" && bun build --compile ./src/cli.ts --outfile ./dist/jaiph",
     "registry:build": "npm run build && node scripts/build-registry.mjs",
     "test:compiler": "npm run build && node --test dist/test-infra/compiler-test-runner.js",

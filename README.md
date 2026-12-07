@@ -70,11 +70,13 @@ On Windows, install with PowerShell instead (installs `jaiph-windows-x64.exe` to
 irm https://jaiph.org/install.ps1 | iex
 ```
 
-Or install from npm:
+Or, if you already run Node 20+, install the same CLI from npm (a second channel; the curl / PowerShell binary is recommended and needs no Node):
 
 ```bash
-npm install -g jaiph
+npm install -g jaiph   # or: npx jaiph --version
 ```
+
+If you install both ways, `which -a jaiph` shows every copy on `PATH` (the first wins). See [Install & switch versions](docs/setup.md) for the two-installs note and details.
 
 In GitHub Actions, install a pinned CLI with the [`setup-jaiph`](actions/setup-jaiph/) composite action (same release binaries, no Node required on the runner):
 

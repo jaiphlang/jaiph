@@ -400,3 +400,75 @@ jobs:
               --target "${GITHUB_SHA}" \
               "${assets[@]}"
           fi
+
+  publish-npm:
+    name: Publish npm package
+    needs: [build, sanity-windows]
+    # Never publish from a fork or a pull request — only the canonical repo.
+    if: github.repository == 'jaiphlang/jaiph'
+    runs-on: ubuntu-latest
+    permissions:
+      # OIDC token for npm trusted publishing (no stored npm auth token);
+      # read-only source.
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # npm trusted publishing (OIDC) requires npm >= 11.5. Node 22's bundled npm
+      # is older, so install a current npm; publishing authenticates over OIDC
+      # (id-token: write above), never a stored npm auth token.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Upgrade npm for trusted publishing (needs npm >= 11.5)
+        run: npm install -g npm@latest
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Resolve channel and version
+        id: meta
+        run: |
+          set -euo pipefail
+          pkg_version="$(node -p "require('./package.json').version")"
+          case "${GITHUB_REF}" in
+            refs/tags/v*)
+              tag="${GITHUB_REF_NAME}"
+              want="${tag#v}"
+              if [ "${pkg_version}" != "${want}" ]; then
+                echo "package.json version (${pkg_version}) does not match tag ${tag} (expected ${want})" >&2
+                exit 1
+              fi
+              echo "channel=stable" >> "${GITHUB_OUTPUT}"
+              echo "version=${pkg_version}" >> "${GITHUB_OUTPUT}"
+              ;;
+            refs/heads/nightly)
+              short="${GITHUB_SHA::7}"
+              date="$(date -u +%Y%m%d)"
+              prerelease="${pkg_version}-nightly.${date}.${short}"
+              # Set the prerelease version in place; --no-git-tag-version makes no
+              # commit or tag, so nothing is written back to the repository.
+              npm version "${prerelease}" --no-git-tag-version --allow-same-version >/dev/null
+              echo "channel=nightly" >> "${GITHUB_OUTPUT}"
+              echo "version=${prerelease}" >> "${GITHUB_OUTPUT}"
+              ;;
+            *)
+              echo "Unsupported ref for npm publish: ${GITHUB_REF}" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Publish stable to npm (latest)
+        if: steps.meta.outputs.channel == 'stable'
+        run: npm publish --provenance --access public
+
+      - name: Publish nightly to npm (--tag nightly, never latest)
+        if: steps.meta.outputs.channel == 'nightly'
+        run: npm publish --provenance --access public --tag nightly

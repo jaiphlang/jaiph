@@ -11,7 +11,7 @@ redirect_from:
 
 This page is the complete inventory of the `jaiph` CLI: every subcommand, every flag, and every behavior that affects the exit code. It does not explain how to choose between commands — see [Why Jaiph](why-jaiph.md) for context and the how-to pages for recipes.
 
-The published `jaiph` bin is `node dist/src/cli.js` (npm) or the standalone `dist/jaiph` (Bun-compiled). Both dispatch through `src/cli/index.ts`.
+The published `jaiph` bin is `node dist/src/cli.js` (npm) or the standalone `dist/jaiph` (Bun-compiled). Both dispatch through `src/cli/index.ts`. Install it with the curl / PowerShell installer or with `npm i -g jaiph` — see [Install & switch versions](setup.md).
 
 ## Invocation forms
 
@@ -307,13 +307,16 @@ The lock entry stores the resolved clone URL so restore works without the regist
 Reinstall `jaiph` globally with the selected channel or version.
 
 ```text
-jaiph use <version|nightly>
+jaiph use <version|nightly> [--force]
 ```
 
 | Argument | Effect |
 |---|---|
 | `nightly` | Reinstalls from the rolling `nightly` prerelease. |
 | `<version>` (e.g. `0.16.4`) | Reinstalls the release binary for tag `v<version>`. |
+| `--force` | Install the standalone binary even when `jaiph` was installed from npm. |
+
+When the running CLI came from an npm install (its real path is under a `node_modules/jaiph` directory or the npm global prefix), `jaiph use` does **not** download a standalone binary — that would shadow the npm-managed `jaiph` on `PATH`. It prints the matching `npm i -g jaiph@<version>` (or `jaiph@nightly`) command and exits non-zero. Pass `--force`, or set `JAIPH_INSTALL_COMMAND`, to run the binary installer anyway.
 
 Implementation: with no `JAIPH_INSTALL_COMMAND` override, `jaiph use` downloads the install script from `${JAIPH_SITE}/install` (default `https://jaiph.org`), verifies it against the published `${JAIPH_SITE}/install.sha256`, and only then runs it with `JAIPH_REPO_REF` set to `nightly` or `v<version>`. A mismatched or missing checksum fails closed rather than piping an unverified script to `bash`. Setting `JAIPH_INSTALL_COMMAND` overrides this with a verbatim command (forks, offline bundles, local scripts). The installer then downloads the matching per-platform binary plus `SHA256SUMS` (and its signature), verifies them, and replaces `~/.local/bin/jaiph` (or `JAIPH_BIN_DIR`).
 
