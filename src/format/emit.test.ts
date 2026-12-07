@@ -74,6 +74,21 @@ describe("emitModule", () => {
     assert.equal(roundTrip(source), source);
   });
 
+  it("round-trips a ?? coalesce in record / array literal values and a comprehension row (optional values)", () => {
+    const source = [
+      "export def main(r, files) {",
+      '  const field = { o: r.owner ?? "-" }',
+      '  const elem = [r.owner ?? "-"]',
+      '  const nested = { meta: { o: r.owner ?? "-" } }',
+      "  const def = { m: r.meta ?? { owner: \"nobody\" } }",
+      '  const rows = [{ p: f.path, o: f.owner ?? "-" } for f in files]',
+      "  return rows",
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
   it("formats optional def return types and ?? coalesce with single spaces (optional values)", () => {
     const source = [
       'type R = { name: string?, verdict: "pass" | "fail"?, tags: [string]? }',

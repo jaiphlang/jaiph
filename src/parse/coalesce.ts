@@ -10,13 +10,12 @@
 // a bare name, or a record / array data literal. A call, prompt, inline script,
 // nested `??`, or a parenthesised form is `E_PARSE`.
 
-import type { Coalesce, CoalesceDefault, SourceLoc } from "../types";
+import type { Coalesce, SourceLoc } from "../types";
 import { fail } from "./core";
 import { tokenize, type Token } from "./lexer";
-import { parseDataLiteralTokens } from "./data-literal";
-
-/** The `E_PARSE` message when a `??` default is not a literal or a name. */
-export const COALESCE_DEFAULT_MSG = "?? default must be a literal or a name";
+// The `??` default-token grammar lives with the data-literal parser (its `{ … }` /
+// `[ … ]` default is parsed there), so the two never form an import cycle.
+import { parseCoalesceDefault } from "./data-literal";
 
 /**
  * Index of a top-level `??` punct token in `toks`, or -1. Depth tracks grouping
@@ -95,51 +94,6 @@ function parseSource(toks: Token[], filePath: string, opTok: Token): { source: s
 }
 
 /**
- * Classify a single default token (an `if` / match subject default is one token:
- * a string / number / boolean literal or a bare name). `null` for anything else.
- */
-export function singleTokenDefault(tok: Token): CoalesceDefault | null {
-  if (tok.kind === "string" || tok.kind === "number") return { kind: "literal", raw: tok.text };
-  if (tok.kind === "ident") {
-    if (tok.text === "true" || tok.text === "false") return { kind: "literal", raw: tok.text };
-    return { kind: "name", name: tok.text };
-  }
-  return null;
-}
-
-/** Parse the `<default>` tokens (right of `??`) into a {@link CoalesceDefault}. */
-export function parseCoalesceDefault(toks: Token[], filePath: string, opTok: Token): CoalesceDefault {
-  return parseDefault(toks, filePath, opTok);
-}
-
-/** Parse the `<default>` tokens (right of `??`) into a {@link CoalesceDefault}. */
-function parseDefault(toks: Token[], filePath: string, opTok: Token): CoalesceDefault {
-  const first = toks[0];
-  if (toks.length === 0 || first === undefined) {
-    fail(filePath, COALESCE_DEFAULT_MSG, opTok.line, opTok.col);
-  }
-  if (first.kind === "punct" && (first.text === "{" || first.text === "[")) {
-    // A record / array default is parsed as a data literal (no calls / prompts).
-    const value = parseDataLiteralTokens(toks, filePath);
-    return { kind: "data_lit", value };
-  }
-  if (toks.length !== 1) {
-    fail(filePath, COALESCE_DEFAULT_MSG, first.line, first.col);
-  }
-  if (first.kind === "string") {
-    return { kind: "literal", raw: first.text };
-  }
-  if (first.kind === "number") {
-    return { kind: "literal", raw: first.text };
-  }
-  if (first.kind === "ident") {
-    if (first.text === "true" || first.text === "false") return { kind: "literal", raw: first.text };
-    return { kind: "name", name: first.text };
-  }
-  fail(filePath, COALESCE_DEFAULT_MSG, first.line, first.col);
-}
-
-/**
  * Build a {@link Coalesce} from the value region's tokens, or `null` when there
  * is no top-level `??`. `toks` must be exactly the value tokens (callers slice
  * off any trailing body `{`).
@@ -149,7 +103,7 @@ export function buildCoalesce(toks: Token[], filePath: string): Coalesce | null 
   if (opIdx === -1) return null;
   const opTok = toks[opIdx]!;
   const { source, loc } = parseSource(toks.slice(0, opIdx), filePath, opTok);
-  const def = parseDefault(toks.slice(opIdx + 1), filePath, opTok);
+  const def = parseCoalesceDefault(toks.slice(opIdx + 1), filePath, opTok);
   return { source, sourceLoc: loc, opLoc: { line: opTok.line, col: opTok.col }, default: def };
 }
 

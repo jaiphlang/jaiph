@@ -7,10 +7,13 @@
 // from `record-literal.ts` (the cursor-based const/return parser) so `call-args`
 // can reach it without the two forming an import cycle.
 
-import type { Expr, RecordLitField, SourceLoc } from "../types";
+import type { CoalesceDefault, Expr, RecordLitField, SourceLoc } from "../types";
 import { checkReservedFieldName, fail } from "./core";
 import type { Token } from "./lexer";
 import { blockBody, dedentTripleQuotedBody, tripleQuoteBodyToRaw, validateInterpolation } from "./triple-quote";
+
+/** The `E_PARSE` message when a `??` default is not a literal or a name. */
+export const COALESCE_DEFAULT_MSG = "?? default must be a literal or a name";
 
 const PRODUCING_IN_DATA_MSG = "bind the call to a const first; calls cannot be nested inside call arguments";
 
@@ -77,6 +80,32 @@ function parseDataValueTok(p: TokParser): Expr {
   failTok(p, t, "invalid literal value; a call argument / send payload holds data only");
 }
 
+/**
+ * Parse one data field value / array element, allowing a trailing `<path> ?? <default>`
+ * coalesce (optional values). Delegates to `parseDataValueTok`, then — when a `??`
+ * token follows — wraps it in a `coalesce` Expr via the shared default grammar.
+ */
+function parseDataValueCoalesce(p: TokParser): Expr {
+  const startTok = p.toks[p.i];
+  const value = parseDataValueTok(p);
+  if (!isPunctTok(p.toks[p.i], "??")) return value;
+  if (value.kind !== "literal") {
+    failTok(p, startTok, "?? needs an optional value on the left (a name or a field path)");
+  }
+  const opTok = p.toks[p.i]!;
+  const { def, end } = readCoalesceDefault(p.toks.slice(p.i), p.filePath);
+  p.i += end;
+  return {
+    kind: "coalesce",
+    coalesce: {
+      source: (value as Extract<Expr, { kind: "literal" }>).raw,
+      sourceLoc: { line: startTok!.line, col: startTok!.col },
+      opLoc: { line: opTok.line, col: opTok.col },
+      default: def,
+    },
+  };
+}
+
 function parseRecordTok(p: TokParser, loc: SourceLoc): Expr {
   p.i += 1; // consume {
   const fields: RecordLitField[] = [];
@@ -98,7 +127,7 @@ function parseRecordTok(p: TokParser, loc: SourceLoc): Expr {
     p.i += 1;
     if (seen.has(name)) failTok(p, t, `duplicate field "${name}" in record literal`);
     seen.add(name);
-    fields.push({ name, value: parseDataValueTok(p), loc: fieldLoc });
+    fields.push({ name, value: parseDataValueCoalesce(p), loc: fieldLoc });
   }
 }
 
@@ -113,7 +142,7 @@ function parseArrayTok(p: TokParser, loc: SourceLoc): Expr {
       p.i += 1;
       return { kind: "array_lit", elements, loc };
     }
-    elements.push(parseDataValueTok(p));
+    elements.push(parseDataValueCoalesce(p));
   }
 }
 
@@ -124,8 +153,78 @@ function parseArrayTok(p: TokParser, loc: SourceLoc): Expr {
  */
 export function parseDataLiteralTokens(toks: Token[], filePath: string): Expr {
   const p: TokParser = { toks, i: 0, filePath };
-  const value = parseDataValueTok(p);
+  // `parseDataValueCoalesce` so a bare `<path> ?? <default>` comprehension element
+  // (`[f.owner ?? "-" for f in xs]` as a call argument / send payload) parses here.
+  const value = parseDataValueCoalesce(p);
   skipSepToks(p);
   if (p.i < p.toks.length) failTok(p, p.toks[p.i], "unexpected content after literal");
   return value;
+}
+
+// --- `??` default-token grammar (shared by every coalesce position) ----------
+// Kept here, with `parseDataLiteralTokens`, because a `{ … }` / `[ … ]` default is
+// itself a data literal: co-locating the two keeps `coalesce.ts` off an import cycle.
+
+/**
+ * Classify a single default token (an `if` / match subject default is one token:
+ * a string / number / boolean literal or a bare name). `null` for anything else.
+ */
+export function singleTokenDefault(tok: Token): CoalesceDefault | null {
+  if (tok.kind === "string" || tok.kind === "number") return { kind: "literal", raw: tok.text };
+  if (tok.kind === "ident") {
+    if (tok.text === "true" || tok.text === "false") return { kind: "literal", raw: tok.text };
+    return { kind: "name", name: tok.text };
+  }
+  return null;
+}
+
+/** Parse the `<default>` tokens (right of `??`) into a {@link CoalesceDefault}. */
+export function parseCoalesceDefault(toks: Token[], filePath: string, opTok: Token): CoalesceDefault {
+  const first = toks[0];
+  if (toks.length === 0 || first === undefined) {
+    fail(filePath, COALESCE_DEFAULT_MSG, opTok.line, opTok.col);
+  }
+  if (first.kind === "punct" && (first.text === "{" || first.text === "[")) {
+    // A record / array default is parsed as a data literal (no calls / prompts).
+    const value = parseDataLiteralTokens(toks, filePath);
+    return { kind: "data_lit", value };
+  }
+  if (toks.length !== 1) {
+    fail(filePath, COALESCE_DEFAULT_MSG, first.line, first.col);
+  }
+  if (first.kind === "string" || first.kind === "number") {
+    return { kind: "literal", raw: first.text };
+  }
+  if (first.kind === "ident") {
+    if (first.text === "true" || first.text === "false") return { kind: "literal", raw: first.text };
+    return { kind: "name", name: first.text };
+  }
+  fail(filePath, COALESCE_DEFAULT_MSG, first.line, first.col);
+}
+
+/**
+ * Read a `?? <default>` that follows an already-parsed source value inside a record
+ * / array literal or a comprehension element: `toks[0]` is the `??`, and the default
+ * runs to the first top-level field / element boundary (`,` / `}` / `]` / newline)
+ * or comprehension keyword (`for` / `if`), or the slice end. Returns the parsed
+ * default and `end`, the index in `toks` just past it (the boundary token, if any). A
+ * call / multi-token non-literal default is `E_PARSE` via the shared default grammar.
+ */
+export function readCoalesceDefault(toks: Token[], filePath: string): { def: CoalesceDefault; end: number } {
+  const opTok = toks[0]!;
+  const defToks: Token[] = [];
+  let depth = 0;
+  let i = 1;
+  for (; i < toks.length; i += 1) {
+    const t = toks[i]!;
+    const boundary =
+      t.kind === "newline" ||
+      (t.kind === "punct" && (t.text === "," || t.text === "}" || t.text === "]")) ||
+      (t.kind === "ident" && (t.text === "for" || t.text === "if"));
+    if (depth === 0 && boundary) break;
+    if (t.kind === "punct" && (t.text === "(" || t.text === "{" || t.text === "[" || t.text === "${")) depth += 1;
+    else if (t.kind === "punct" && (t.text === ")" || t.text === "}" || t.text === "]")) depth -= 1;
+    defToks.push(t);
+  }
+  return { def: parseCoalesceDefault(defToks, filePath, opTok), end: i };
 }

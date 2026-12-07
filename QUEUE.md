@@ -45,28 +45,6 @@ Semantics:
 
 Open question: an early exit that keeps the current value (`break acc`). Leave it out unless a real program needs it.
 
-## Allow `??` in record and array literal values #dev-ready
-
-Found reviewing 56bdc888 (comprehensions), 2026-12-07. Implement the whole task in one session, without asking.
-
-A `??` coalesce is rejected as a record-literal field value: `const v = { o: f.o ?? "-" }` fails with `E_PARSE expected a field name in record literal (e.g. { name: value })`, pointing at the `??`. The same happens in an array literal element (`[{ o: f.o ?? "-" }]`) and in a comprehension element (`[{ p: f.p, o: f.owner ?? "-" } for f in r.files]`), which is the main way to build rows from optional fields. `??` already works in `const`, `${…}`, `if`/`match`/`for` subjects, `send`, `stdin`, and call arguments. Literal values are the remaining gap.
-
-Allow `<field path> ?? <default>` (the same left and right forms as elsewhere: the default is a literal, a record or array literal, or a bare name) as:
-1. a record-literal field value, at any nesting depth
-2. an array-literal element
-3. a comprehension element, and a field inside a comprehension's record element
-
-Allow it in every literal position (`const`, `return`, call arguments, `send`, record fields, comprehension elements), not only in producing positions.
-
-Typing is the same as elsewhere: the result is the definite `T`, and the default must be assignable to `T`. A field declared `T?` in the target type can take either a coalesced or a bare optional value (bare passes absence through, as today).
-
-Acceptance:
-- Parser and validator tests: each position above; a nested literal; a default of the wrong type (E_VALIDATE); a call as the default (still E_PARSE `?? default must be a literal or a name`).
-- Runtime tests: a present and an absent value in a record field, an array element, and a comprehension row (`[{ p: f.p, o: f.owner ?? "-" } for f in fs]` with one owner absent).
-- Formatter round-trip.
-- Docs: `docs/language.md` record literals and comprehensions (add the row-building example), and the `docs/grammar.md` literal value EBNF and the `??` positions note. CHANGELOG under Unreleased.
-- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
-
 ## Numeric comparisons `<` `<=` `>` `>=` in conditions #dev-ready
 
 Design agreed 2026-12-07: comparisons yes, general arithmetic no (computation stays in scripts). Implement the whole task in one session, without asking.

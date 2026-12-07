@@ -41,6 +41,12 @@ function validateFieldValue(
     validateValue(v, stepLoc, ctx);
     return;
   }
+  if (v.kind === "coalesce") {
+    // `<path> ?? <default>` field value (optional values) — validate the coalesce
+    // (rule 4/5: source must be optional, default assignable to its definite type).
+    validateValue(v, stepLoc, ctx);
+    return;
+  }
   if (v.kind !== "literal") return;
   const cls = classifyLiteralField(v.raw);
   if (!cls) return;
