@@ -12,8 +12,8 @@ import {
   validateSimpleInterpolationIdentifiers,
 } from "./validate-string";
 import { validateMatchExpr } from "./validate-match";
-import { validateComprehension, validateLiteralRefs, validateTypedCallArgs } from "./validate-literal-refs";
-export { validateTypedChannelSend } from "./validate-literal-refs";
+import { validateComprehension, validateLiteralRefs, validateStringComprehensions, validateTypedCallArgs } from "./validate-literal-refs";
+export { validateStringComprehensions, validateTypedChannelSend } from "./validate-literal-refs";
 import {
   calleeOptionalSlots,
   checkSubjectLeaf,
@@ -154,6 +154,7 @@ function validateLiteralExpr(
   label: ExprLabel,
   ctx: ValidatorCtx,
 ): void {
+  validateStringComprehensions(stripDoubleQuotes(expr.raw), stepLoc, ctx, (v, loc, c) => validateExpr(v, loc, "const", c));
   if (label === "send") {
     const inner = expr.raw.startsWith('"') && expr.raw.endsWith('"') ? expr.raw.slice(1, -1) : expr.raw;
     validateInlineStringCaptures(inner, stepLoc, ctx);
@@ -279,6 +280,7 @@ function validatePromptExpr(
     validateReturnsRef(ctx.diag, ctx.ast.filePath, expr.returnsRef, stepLoc, ctx.typeWorld);
   }
   const pcInner = stripDoubleQuotes(expr.raw);
+  validateStringComprehensions(pcInner, stepLoc, ctx, (v, loc, c) => validateExpr(v, loc, "const", c));
   validateInlineStringCaptures(pcInner, stepLoc, ctx);
   validateDotFieldRefs(pcInner, stepLoc, ctx);
   validateSimpleInterpolationIdentifiers(

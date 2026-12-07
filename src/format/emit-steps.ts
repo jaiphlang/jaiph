@@ -10,6 +10,7 @@ import { encodeQuoted, type Trivia } from "../parser";
 import {
   decodeTripleQuotedInner,
   emitCoalesce,
+  emitCondOperand,
   emitComprehension,
   emitComments,
   emitFencedScriptBodyLines,
@@ -255,11 +256,8 @@ function matchSubject(m: { subject: string; coalesce?: import("../types").Coales
 
 /** Render the `<subject> <op> <operand>` head shared by `if` and `else if`. */
 function ifHead(step: Extract<StepDef, { type: "if" }>): string {
-  const operandStr = step.operand.kind === "string_literal"
-    ? `"${step.operand.value}"`
-    : `/${step.operand.source}/`;
   const subject = step.coalesce ? emitCoalesce(step.coalesce) : step.subject;
-  return `${subject} ${step.operator} ${operandStr}`;
+  return `${subject} ${step.operator} ${emitCondOperand(step.operand)}`;
 }
 
 function emitStep(step: StepDef, pad: string, currentIndent: string, trivia: Trivia): string[] {

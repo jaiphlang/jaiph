@@ -9,14 +9,14 @@
 import type { ComprehensionFilter, Coalesce, CoalesceDefault, Expr, SourceLoc } from "../types";
 import { BodyCursor, adjacent, isPunct } from "./body-cursor";
 import { fail } from "./core";
+import { comprehensionInterpLength, decodeJoinSep } from "../field-path";
 import { parseCoalesceDefault, parseDataLiteralTokens, readCoalesceDefault, singleTokenDefault } from "./data-literal";
 export { parseDataLiteralTokens } from "./data-literal";
 import { SliceLexer, type SliceMode } from "./slice-lexer";
-import { COND_OPERATORS, checkOperandCompat, operandFromRaw, readPathHops } from "./if-condition";
-import type { Token } from "./lexer";
+import { COND_OPERATORS, ORDERING_OPERATORS, checkOperandCompat, readCondOperand, readPathHops } from "./if-condition";
+import { tokenize, type Token } from "./lexer";
 
 const PAIR: SliceMode = { triple: "pair" };
-const REGEX: SliceMode = { regex: true, triple: "pair" };
 
 const COMP_SYNTAX =
   "invalid comprehension; expected: [ <expr> for <name> in <source> [ if <subject> <op> <operand> ] ]";
@@ -221,10 +221,106 @@ function readFilter(
 
   const op = L.at(L.end(last), PAIR);
   if (op?.kind !== "punct" || !COND_OPERATORS.includes(op.text) || adjacent(last, op)) bad(op ? op.offset : last.offset);
-  const operandTok = L.at(L.end(op!), REGEX);
-  if (!operandTok || (operandTok.kind !== "string" && operandTok.kind !== "regex")) bad(op!.offset);
   const operator = op!.text as ComprehensionFilter["operator"];
-  const operand = operandFromRaw(operandTok!.text);
-  checkOperandCompat(filePath, operator, operand, lineNo, subjBase!.col);
-  return { filter: { subject, operator, operand, ...(coalesce ? { coalesce } : {}) }, afterPos: L.end(operandTok!) };
+  const read = readCondOperand(L, op!, ORDERING_OPERATORS.includes(operator));
+  if (!read) bad(op!.offset);
+  checkOperandCompat(filePath, operator, read!.operand, lineNo, subjBase!.col);
+  return { filter: { subject, operator, operand: read!.operand, ...(coalesce ? { coalesce } : {}) }, afterPos: read!.afterPos };
+}
+
+/** The `E_PARSE` message for an illegal suffix after a `${[ … ]}` comprehension. */
+const STRING_COMP_SUFFIX_MSG =
+  "a comprehension in ${…} may be followed only by .join(sep) or .length";
+
+/** One `${[ … ].join(";")}` comprehension interpolation located in string content. */
+export interface StringComprehensionMatch {
+  /** Offset of the `$` of `${` in the scanned content. */
+  index: number;
+  /** Length of the whole `${…}` match. */
+  length: number;
+  /** The text between `${` and `}` (the comprehension plus any `.join(sep)` / `.length`). */
+  inner: string;
+}
+
+/**
+ * Locate every `${[ … ].join(";")}` / `${[ … ].length}` / `${[ … ]}` comprehension
+ * interpolation in `content` (an escaped `\${…}` is literal text, so it is skipped).
+ * Shares the balanced-region scan with the lexer / interpolation checker so all
+ * three agree on where a comprehension interpolation starts and ends.
+ */
+export function scanStringComprehensions(content: string): StringComprehensionMatch[] {
+  const out: StringComprehensionMatch[] = [];
+  for (let i = 0; i + 1 < content.length; i += 1) {
+    if (content[i] === "\\" && content[i + 1] === "$") {
+      i += 1;
+      continue;
+    }
+    if (content[i] !== "$" || content[i + 1] !== "{") continue;
+    const len = comprehensionInterpLength(content, i, content.length);
+    if (len > 0) {
+      out.push({ index: i, length: len, inner: content.slice(i + 2, i + len - 1) });
+      i += len - 1;
+    }
+  }
+  return out;
+}
+
+/** What may follow the `]` of a `${[ … ]}` comprehension interpolation. */
+export type StringComprehensionSuffix =
+  | { kind: "none" }
+  | { kind: "length" }
+  | { kind: "join"; sep: string; sepIsName: boolean };
+
+/** A parsed `${[ … ].join(sep)}` comprehension interpolation: the element expr plus its suffix. */
+export interface ParsedStringComprehension {
+  expr: Expr;
+  suffix: StringComprehensionSuffix;
+}
+
+/**
+ * Parse the inside of a `${ … }` comprehension interpolation (`inner`, the text
+ * between the braces): a `[ … ]` comprehension optionally followed by `.join(sep)`
+ * or `.length`. A bad shape is `E_PARSE`. The comprehension itself is parsed by the
+ * shared token parser, so a `${…}` comprehension accepts exactly what a bracket
+ * comprehension does, with the same field / source rules applied by the validator.
+ */
+export function parseStringComprehension(inner: string, filePath: string): ParsedStringComprehension {
+  const toks = tokenize(inner, filePath);
+  const first = toks[0];
+  if (!first || !(first.kind === "punct" && first.text === "[")) {
+    fail(filePath, STRING_COMP_SUFFIX_MSG, first?.line ?? 1, first?.col ?? 1);
+  }
+  let depth = 0;
+  let closeIdx = -1;
+  for (let i = 0; i < toks.length; i += 1) {
+    const t = toks[i]!;
+    if (t.kind === "punct" && (t.text === "[" || t.text === "{" || t.text === "(")) depth += 1;
+    else if (t.kind === "punct" && (t.text === "]" || t.text === "}" || t.text === ")")) {
+      depth -= 1;
+      if (depth === 0) {
+        closeIdx = i;
+        break;
+      }
+    }
+  }
+  if (closeIdx === -1) fail(filePath, STRING_COMP_SUFFIX_MSG, first!.line, first!.col);
+  const expr = parseComprehensionFromTokens(toks.slice(0, closeIdx + 1), inner, filePath);
+  const suffix = parseJoinLengthSuffix(toks.slice(closeIdx + 1), filePath, first!);
+  return { expr, suffix };
+}
+
+/** Parse the `.join(sep)` / `.length` suffix (or none) after a `${[ … ]}` comprehension. */
+function parseJoinLengthSuffix(toks: Token[], filePath: string, anchor: Token): StringComprehensionSuffix {
+  if (toks.length === 0) return { kind: "none" };
+  const bad = (): never => fail(filePath, STRING_COMP_SUFFIX_MSG, toks[0]?.line ?? anchor.line, toks[0]?.col ?? anchor.col);
+  if (!isPunct(toks[0], ".")) bad();
+  const name = toks[1];
+  if (name?.kind !== "ident") bad();
+  if (name.text === "length" && toks.length === 2) return { kind: "length" };
+  if (name.text === "join" && isPunct(toks[2], "(") && isPunct(toks[toks.length - 1], ")") && toks.length === 5) {
+    const sep = toks[3]!;
+    if (sep.kind === "string") return { kind: "join", sep: decodeJoinSep(sep.text.slice(1, -1)), sepIsName: false };
+    if (sep.kind === "ident") return { kind: "join", sep: sep.text, sepIsName: true };
+  }
+  return bad();
 }

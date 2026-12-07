@@ -9,11 +9,13 @@ import {
   canonicalizeTripleQuotedString,
   MODULE_FIELDS,
   parseNestedCallArg,
+  parseStringComprehension,
+  scanStringComprehensions,
   literalText,
   scanInlineCaptures,
   shebangForLang,
 } from "../../parser";
-import type { Arg, CatchBody, Coalesce, Def, Expr, LocalDecl, MatchExprDef, MatchPatternDef, StepDef, TypeRef } from "../../types";
+import type { Arg, CatchBody, Coalesce, CondOperand, CondOperator, Def, Expr, LocalDecl, MatchExprDef, MatchPatternDef, StepDef, TypeRef } from "../../types";
 import {
   executePrompt,
   modelForStepEvent,
@@ -34,6 +36,7 @@ import { bindRecordConst, readRecordText, readRecordValue, recordPathResolver, w
 import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, buildFieldValue, RECLIT_FIELD_CAPTURE, type LiteralBuildHost, type BuildResult, type FieldResult } from "./build-literal";
+import { conditionHolds } from "./condition-eval";
 import {
   decodeCallArgLiteral,
   interpolate,
@@ -206,19 +209,6 @@ type ExecOutcome = { kind: "value" | "swallowed" | "terminal"; result: StepResul
 type ProducerResult =
   | { ok: true; value: string; output: string; record?: RecordValue; absent?: boolean }
   | { ok: false; result: StepResult; output: string };
-
-/** Evaluate an `if` / comprehension-filter comparison against a resolved subject value. */
-function conditionMet(
-  operator: "==" | "!=" | "=~" | "!~",
-  operand: { kind: "string_literal"; value: string } | { kind: "regex"; source: string },
-  value: string,
-): boolean {
-  if (operator === "==" && operand.kind === "string_literal") return value === operand.value;
-  if (operator === "!=" && operand.kind === "string_literal") return value !== operand.value;
-  if (operator === "=~" && operand.kind === "regex") return new RegExp(operand.source).test(value);
-  if (operator === "!~" && operand.kind === "regex") return !new RegExp(operand.source).test(value);
-  return false;
-}
 
 export class NodeWorkflowRuntime {
   private readonly env: NodeJS.ProcessEnv;
@@ -1089,6 +1079,16 @@ export class NodeWorkflowRuntime {
         run: async () => ({ ok: true, text: this.resolveStringCoalesce(m, scope, fill) }),
       });
     }
+    // `${[ … ].join(";")}` comprehension interpolations: evaluate the comprehension,
+    // then join / count / JSON-stringify its elements. The element is data (a field
+    // path on the loop variable), so this runs synchronously off the records in scope.
+    for (const c of scanStringComprehensions(input)) {
+      spans.push({
+        index: c.index,
+        length: c.length,
+        run: () => this.resolveStringComprehension(scope, c.inner),
+      });
+    }
     if (spans.length === 0) {
       return { ok: true, value: fill(input) };
     }
@@ -1104,6 +1104,33 @@ export class NodeWorkflowRuntime {
     }
     result += fill(input.slice(lastIndex));
     return { ok: true, value: result };
+  }
+
+  /**
+   * Resolve a `${[ … ].join(";")}` / `${[ … ].length}` / `${[ … ]}` comprehension
+   * interpolation to its text: build the comprehension, then join its elements with
+   * the separator (a literal or a bound name), count them, or print canonical JSON.
+   */
+  private async resolveStringComprehension(
+    scope: Scope,
+    inner: string,
+  ): Promise<{ ok: true; text: string } | { ok: false; result: StepResult }> {
+    let parsed: ReturnType<typeof parseStringComprehension>;
+    try {
+      parsed = parseStringComprehension(inner, scope.filePath);
+    } catch (err) {
+      return { ok: false, result: { status: 1, output: "", error: errText(err) } };
+    }
+    const r = await this.evaluateExpr(scope, parsed.expr, undefined, undefined);
+    if (!r.ok) return { ok: false, result: r.result };
+    const arr = Array.isArray(r.record) ? r.record : [];
+    const suffix = parsed.suffix;
+    if (suffix.kind === "length") return { ok: true, text: String(arr.length) };
+    if (suffix.kind === "join") {
+      const sep = suffix.sepIsName ? (scope.vars.get(suffix.sep) ?? scope.env?.[suffix.sep] ?? "") : suffix.sep;
+      return { ok: true, text: arr.map((e) => canonicalText(e)).join(sep) };
+    }
+    return { ok: true, text: r.value };
   }
 
   /** Resolve a `${path ?? default}` match to its text (optional values). */
@@ -1304,7 +1331,9 @@ export class NodeWorkflowRuntime {
           r.ok ? { ok: true as const, value: r.value } : { ok: false as const, result: r.result })
       : await this.resolveSubjectValue(scope, filter.subject);
     if (!resolved.ok) return { ok: false, result: resolved.result };
-    return { ok: true, keep: conditionMet(filter.operator, filter.operand, resolved.value) };
+    const held = await conditionHolds(filter.operator, filter.operand, resolved.value, (p) => this.resolveSubjectValue(scope, p));
+    if (!held.ok) return { ok: false, result: held.result };
+    return { ok: true, keep: held.met };
   }
 
   /**
@@ -1858,8 +1887,9 @@ export class NodeWorkflowRuntime {
               r.ok ? { ok: true as const, value: r.value } : { ok: false as const, result: r.result })
           : await this.resolveSubjectValue(scope, step.subject);
         if (!resolved.ok) return this.mergeStepResult(accOut, accErr, resolved.result);
-        const condMet = conditionMet(step.operator, step.operand, resolved.value);
-        const branch = condMet ? step.body : step.elseBody;
+        const held = await conditionHolds(step.operator, step.operand, resolved.value, (p) => this.resolveSubjectValue(scope, p));
+        if (!held.ok) return this.mergeStepResult(accOut, accErr, held.result);
+        const branch = held.met ? step.body : step.elseBody;
         if (branch) {
           const bodyResult = await this.executeSteps(blockChildScope(scope), branch, io);
           if (bodyResult.status !== 0 || this.stepReturned(bodyResult)) {

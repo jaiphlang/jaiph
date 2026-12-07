@@ -117,3 +117,60 @@ export function resolveIndexNames(hops: PathHop[], lookup: (name: string) => str
     return { kind: "index", raw: lookup(h.raw) ?? "" };
   });
 }
+
+/** A `${path ?? "default"}` coalesce interpolation (nested quoted default), anchored at `${`. */
+const COALESCE_INTERP_RE = new RegExp(
+  `^\\$\\{${FIELD_PATH_SRC} \\?\\? (?:"(?:[^"\\\\\\n]|\\\\.)*"|-?[0-9]+(?:\\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*)\\}`,
+);
+/** A plain `${path}` interpolation (incl. a `.join("…")` hop), anchored at `${`. */
+const PATH_INTERP_RE = new RegExp(`^\\$\\{${FIELD_PATH_SRC}\\}`);
+
+/**
+ * Length of the `${…}` interpolation opening at `start` (`$`, `{` at `start+1`)
+ * inside a double-quoted string — a `${path}` / `${path.join("…")}`, a
+ * `${path ?? "default"}` coalesce, or a `${[ … ].join(";")}` comprehension — or 0
+ * when it is not one of those. Lets a double-quote scanner skip a `${…}` whose
+ * nested `"` / `}` would otherwise close the outer string. Shared by the lexer and
+ * the `const` / record-literal string readers so they agree on where a string ends.
+ */
+export function interpolationSkipLength(content: string, start: number, limit: number): number {
+  const slice = content.slice(start, limit);
+  const m = COALESCE_INTERP_RE.exec(slice) ?? PATH_INTERP_RE.exec(slice);
+  if (m) return m[0].length;
+  return comprehensionInterpLength(content, start, limit);
+}
+
+/**
+ * Length of a `${[ … ].join(";")}` / `${[ … ].length}` / `${[ … ]}` comprehension
+ * interpolation that opens at `$` (`{` at `start+1`), including the closing `}`, or
+ * 0 when `${` is not a `[`-led braced region closing on `[start, limit)`. Balances
+ * `{ }` depth and skips `" … "` strings (honoring `\"`) and never crosses a newline,
+ * so a quoted join separator inside does not end the scan. One definition shared by
+ * the string lexer, the interpolation checker, and the string-comprehension scanner.
+ */
+export function comprehensionInterpLength(content: string, start: number, limit: number): number {
+  let j = start + 2;
+  while (j < limit && (content[j] === " " || content[j] === "\t")) j += 1;
+  if (content[j] !== "[") return 0;
+  let depth = 1; // the `{` of `${`
+  while (j < limit && content[j] !== "\n") {
+    const c = content[j];
+    if (c === '"') {
+      j += 1;
+      while (j < limit && content[j] !== '"' && content[j] !== "\n") {
+        if (content[j] === "\\") j += 1;
+        j += 1;
+      }
+      if (content[j] !== '"') return 0;
+      j += 1;
+      continue;
+    }
+    if (c === "{") depth += 1;
+    else if (c === "}") {
+      depth -= 1;
+      if (depth === 0) return j + 1 - start;
+    }
+    j += 1;
+  }
+  return 0;
+}

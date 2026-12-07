@@ -14,7 +14,7 @@
 
 import type { Expr, RecordLitField, SourceLoc } from "../types";
 import { createTrivia, type Trivia } from "./trivia";
-import { checkReservedFieldName, fail, matchLeadingJoinPath } from "./core";
+import { checkReservedFieldName, fail, interpolationSkipLength, matchLeadingJoinPath } from "./core";
 import type { BodyCursor } from "./body-cursor";
 import { parseCallRef, parseCallRefMultiline } from "./call-args";
 import { parseAnonymousInlineScript, startsScript } from "./inline-script";
@@ -96,12 +96,23 @@ function rejectProducing(r: Reader): never {
   fail(r.cursor.filePath, PRODUCING_IN_DATA_MSG, lineNo(r), col(r));
 }
 
-/** Index of the closing `"` of a leading `"…"` string in `s`, honoring `\"`, or -1. */
+/**
+ * Index of the closing `"` of a leading `"…"` string in `s`, honoring `\"` and
+ * skipping any `${…}` interpolation (a coalesce / join / comprehension) whose
+ * nested `"` must not close the string, or -1.
+ */
 function closingQuoteIndex(s: string): number {
   for (let i = 1; i < s.length; i += 1) {
     if (s[i] === "\\") {
       i += 1;
       continue;
+    }
+    if (s[i] === "$" && s[i + 1] === "{") {
+      const skip = interpolationSkipLength(s, i, s.length);
+      if (skip > 0) {
+        i += skip - 1;
+        continue;
+      }
     }
     if (s[i] === '"') return i;
   }

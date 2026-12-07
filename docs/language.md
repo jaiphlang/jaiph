@@ -620,6 +620,10 @@ if message =~ /ERROR/ {
   logerr "matched error pattern"
 }
 
+if r.score < 7 {
+  logwarn "low score"
+}
+
 if status == "ok" {
   log "healthy"
 } else if status == "warn" {
@@ -631,8 +635,8 @@ if status == "ok" {
 
 | Aspect | Rule |
 |---|---|
-| Subject | Bare identifier or deep record field access `r.a.b.c`. Comparing an enum-typed field against a literal checks the literal, and comparing a whole record / array is `E_VALIDATE` — see [Dot notation](#prompt-agent-interaction). |
-| Operators | `==`, `!=` with double-quoted strings; `=~`, `!~` with `/regex/`. Mixing kinds is `E_PARSE`. |
+| Subject | Bare identifier or deep record field access `r.a.b.c` (including `xs.length` and a `?? <default>` coalesce). Comparing an enum-typed field against a literal checks the literal, and comparing a whole record / array is `E_VALIDATE` — see [Dot notation](#prompt-agent-interaction). |
+| Operators | `==`, `!=` with a double-quoted string **or a number**; `=~`, `!~` with `/regex/`; `<`, `<=`, `>`, `>=` with a number. Numeric operators compare as JSON numbers (so `1.0 == 1`), and both sides must be statically `number` or it is `E_VALIDATE` (`"r.title" is a string; < compares numbers`). A number operand is a literal (`7`, `0.5`, `-1`); `<` / `<=` / `>` / `>=` also take a `number`-typed name or field path on the right (`if r.a < r.b`), while `==` / `!=` take a number literal only (a bare name stays `E_PARSE`). An optional side needs `?? <default>`. There is no arithmetic (`+ - * /` is `E_PARSE`: `arithmetic is not supported; compute it in a script`) — compute values in a `script`. Mixing an operator with the wrong operand kind is `E_PARSE`. |
 | `else` / `else if` | Optional. `} else {` and each `} else if <cond> {` must be on a single line (the closing `}` of the previous arm and the keyword share the line). An `else if` chain of any depth is sugar that desugars to nested `if`/`else`; each `else if` uses the same condition grammar as `if`. An empty `else if` body, an `else if` without a condition, or an `else if` split onto its own line is `E_PARSE`. |
 | Value production | `if` is a statement. For value branching use `match`. |
 | Async handles | Resolved before the comparison. |
@@ -756,7 +760,7 @@ a call, a prompt, or `async` plus a call or prompt.
 | Result type | `[T]`, where `T` is the element's static type. An array cannot hold an absent value, so a `T?` element (an optional field or an index) is `E_VALIDATE` unless coalesced: `[f.owner ?? "-" for f in xs]`. With an annotation (`const xs: [Item] = […]`) the result is checked like an array literal. |
 | Source | Must be an array, exactly like a block [`for`](#for-iterate-the-elements-of-an-array). An optional array source needs `?? []`. |
 | Element | Anything a record-literal field can hold: a field path, a `??` coalesce, a literal, a record or array literal, a string with interpolation, a call, or `async` plus a call / prompt. |
-| Filter | Reuses the `if` condition exactly (`==` / `!=` against a string, `=~` / `!~` against a regex), with the loop variable in scope. A filtered-out element runs no step. |
+| Filter | Reuses the [`if` condition](#if-conditional-guard) exactly — string / number `==` `!=`, regex `=~` `!~`, and numeric `<` `<=` `>` `>=` (`[i.note for i in r.issues if i.severity >= 3]`) — with the loop variable in scope. A filtered-out element runs no step. |
 | Sequential | Without `async`, elements run in input order; each element's step is a child step labelled with its index (`[0]`, `[1]`, …). An empty source gives `[]`. |
 | Per-element `async` | `[async f(x) for x in xs]` follows the join rules of [async record-literal fields](#record-literals): every branch starts in input order, the comprehension waits for all of them (no cancellation), results stay in input order, and a failure reports the first failing element by index. The filter runs before an element starts. `catch` / `recover` on the step is disallowed, as for literals. |
 | Concurrency | At most [`run.max_async`](configuration.md#concurrency-cap-for-async-branches) branches run at once. |
@@ -786,6 +790,7 @@ No string-RHS site accepts two of these but rejects the third.
 | `\$` | Escape — writes a literal `$`, consumed at runtime. `"\${HOME}"` is the text `${HOME}`, `"cost \$5"` is `cost $5`, `"\$(date)"` is `$(date)`. | All orchestration strings. |
 | any other `${…}` | `E_PARSE` — `invalid interpolation "${…}"; write \${ for a literal ${`, reported at the `${` column. Covers whitespace inside the braces (`${ x }`), an operator or shell expansion (`${var:-x}`, `${var%%x}`, `${#var}`), an empty `${}`, a trailing dot (`${r.}`), a missing `}`, and a space before `[`. | — |
 | `${xs[i] ?? "d"}`, `${xs.length}`, `${xs.join(", ")}` | Array indexing / length / join inside a string. Indexing is optional, so it needs `?? <default>`; `.length` is a definite `number`; `.join(sep)` is a definite `string` (`string?` on an optional array). Owned by [Dot notation](#prompt-agent-interaction). | All orchestration strings. |
+| `${[f.path for f in r.files].join(", ")}`, `${[…].length}`, `${[…]}` | A [comprehension](#comprehensions) as the base of the interpolation, optionally followed by `.join(sep)` or `.length`; a bare comprehension prints canonical JSON like any array. The brackets and quotes inside `${…}` are part of the reference, so a quoted `join` separator (`", "`) does not end the string. The comprehension is type-checked exactly as a bracket comprehension. | All orchestration strings. |
 | `$ident`, `$1`, `$2`, … (no braces) | `E_PARSE` — `cannot use bare interpolation; use ${ident} instead of $ident, or \$ for a literal $`. Positional `$1`, `$2`, … are valid only in `script` bodies. | — |
 | `$(…)` | `E_PARSE` command substitution — use a `script`, or `\$` for a literal `$`. | — |
 

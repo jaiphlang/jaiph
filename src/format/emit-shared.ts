@@ -1,5 +1,5 @@
 import type { NodeTrivia, Trivia } from "../parser";
-import type { Arg, Coalesce, CoalesceDefault, ComprehensionFilter, Expr, TypeRef } from "../types";
+import type { Arg, Coalesce, CoalesceDefault, CondOperand, ComprehensionFilter, Expr, TypeRef } from "../types";
 
 // Small formatter helpers shared by the module/declaration emitter (`emit.ts`)
 // and the step/expression emitter (`emit-steps.ts`). Kept in a dependency-free
@@ -85,11 +85,18 @@ export function emitComprehension(
   return `[${renderElement(expr.element)} for ${expr.iterVar} in ${src}${filter}]`;
 }
 
+/** Render an `if` / filter condition operand (`"string"`, `/regex/`, a number, or a number field path). */
+export function emitCondOperand(operand: CondOperand): string {
+  if (operand.kind === "string_literal") return `"${operand.value}"`;
+  if (operand.kind === "regex") return `/${operand.source}/`;
+  if (operand.kind === "number") return operand.raw;
+  return operand.path;
+}
+
 /** Render a comprehension `if` filter `<subject> <op> <operand>`. */
 function emitComprehensionFilter(f: ComprehensionFilter): string {
   const subject = f.coalesce ? emitCoalesce(f.coalesce) : f.subject;
-  const operand = f.operand.kind === "string_literal" ? `"${f.operand.value}"` : `/${f.operand.source}/`;
-  return `${subject} ${f.operator} ${operand}`;
+  return `${subject} ${f.operator} ${emitCondOperand(f.operand)}`;
 }
 
 /** Render a coalesce `source ?? default` with single spaces around `??`. */

@@ -43,7 +43,15 @@ export {
 export { canonicalizeTripleQuotedString } from "./parse/triple-quote";
 export {
   extractInlineCaptures,
+  parseStringComprehension,
   scanInlineCaptures,
+  scanStringComprehensions,
   validateInterpolation,
 } from "./parse/validate-string-content";
-export type { InlineCapture, InlineCaptureMatch } from "./parse/validate-string-content";
+export type {
+  InlineCapture,
+  InlineCaptureMatch,
+  ParsedStringComprehension,
+  StringComprehensionMatch,
+  StringComprehensionSuffix,
+} from "./parse/validate-string-content";

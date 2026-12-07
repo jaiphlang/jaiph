@@ -1,7 +1,21 @@
 import { MODULE_FIELDS } from "../parser";
 import { FIELD_PATH_SRC, parseFieldPath, type PathHop } from "../field-path";
 import type { TypeExpr } from "../prompt-schema";
+import type { CondOperand, CondOperator } from "../types";
 import type { ValidatorCtx } from "./validate-step-ctx";
+
+/** The numeric ordering operators; both operands must be `number`. */
+const ORDERING: ReadonlySet<string> = new Set(["<", "<=", ">", ">="]);
+
+/** A human label for a scalar / enum leaf type, for the "is a string; … compares numbers" errors. */
+function leafLabel(type: TypeExpr): string {
+  return type.kind === "scalar" ? type.type : "string";
+}
+
+/** True when a leaf / source type is definitely the scalar `number`. */
+function isNumberType(type: TypeExpr | undefined): boolean {
+  return type?.kind === "scalar" && type.type === "number";
+}
 
 // Static checking of deep record field access (`r.a.b.c`), array indexing
 // (`xs[i]`) and length (`xs.length`), and `if` / `match` subjects. One
@@ -294,16 +308,17 @@ function enumAllowed(values: string[]): string {
 
 /**
  * Apply the subject-type checks for an `if` or a `match`: a whole record / array
- * subject must be narrowed to a field; an enum field's `==` / `!=` literal, and
- * every `match` string arm, must be one of the enum's values. Regex comparisons
- * and regex arms are not checked.
+ * subject must be narrowed to a field; a numeric comparison needs a `number`
+ * subject (and a string literal against a number subject is rejected); an enum
+ * field's `==` / `!=` literal, and every `match` string arm, must be one of the
+ * enum's values. Regex comparisons and regex arms are not checked.
  */
 export function checkSubjectLeaf(
   leaf: Extract<SubjectLeaf, { kind: "leaf" }>,
   loc: { line: number; col: number },
   ctx: ValidatorCtx,
   probe:
-    | { kind: "if"; operator: string; operand: { kind: "string_literal"; value: string } | { kind: "regex"; source: string } }
+    | { kind: "if"; operator: CondOperator; operand: CondOperand }
     | { kind: "match"; literals: string[] },
 ): void {
   const err = (message: string): void =>
@@ -312,20 +327,95 @@ export function checkSubjectLeaf(
     err(`compare a field of "${leaf.name}", not the whole record`);
     return;
   }
-  if (leaf.type.kind !== "enum") return;
-  const values = leaf.type.values;
-  if (probe.kind === "if") {
-    if ((probe.operator === "==" || probe.operator === "!=") && probe.operand.kind === "string_literal") {
-      if (!values.includes(probe.operand.value)) {
-        err(`enum field "${leaf.name}" allows ${enumAllowed(values)}; got "${probe.operand.value}"`);
+  if (probe.kind === "match") {
+    if (leaf.type.kind !== "enum") return;
+    for (const lit of probe.literals) {
+      if (!leaf.type.values.includes(lit)) {
+        err(`enum field "${leaf.name}" allows ${enumAllowed(leaf.type.values)}; got "${lit}"`);
       }
     }
     return;
   }
-  for (const lit of probe.literals) {
-    if (!values.includes(lit)) {
-      err(`enum field "${leaf.name}" allows ${enumAllowed(values)}; got "${lit}"`);
+  const { operator, operand } = probe;
+  const subjIsNumber = isNumberType(leaf.type);
+  const operandIsNumber = operand.kind === "number" || operand.kind === "number_ref";
+  if (ORDERING.has(operator)) {
+    if (!subjIsNumber) err(`"${leaf.name}" is a ${leafLabel(leaf.type)}; ${operator} compares numbers`);
+    return;
+  }
+  if (operandIsNumber) {
+    if (!subjIsNumber) err(`"${leaf.name}" is a ${leafLabel(leaf.type)}; ${operator} with a number compares numbers`);
+    return;
+  }
+  if (operand.kind === "string_literal") {
+    if (subjIsNumber) {
+      err(`"${leaf.name}" is a number; compare it with a number, not a string`);
+      return;
     }
+    if (leaf.type.kind === "enum" && !leaf.type.values.includes(operand.value)) {
+      err(`enum field "${leaf.name}" allows ${enumAllowed(leaf.type.values)}; got "${operand.value}"`);
+    }
+  }
+}
+
+/**
+ * Numeric checks for a bare (non-record) `if` / filter subject, which is always a
+ * string unless it is a known `number` binding. A string subject in a numeric
+ * comparison, or a number subject compared with a string, is `E_VALIDATE`.
+ */
+export function checkPlainSubjectNumeric(
+  subject: string,
+  operator: CondOperator,
+  operand: CondOperand,
+  loc: { line: number; col: number },
+  ctx: ValidatorCtx,
+): void {
+  const err = (message: string): void =>
+    ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", message);
+  const subjIsNumber = !subject.includes(".") && !subject.includes("[") && (ctx.numberVars?.has(subject) ?? false);
+  const operandIsNumber = operand.kind === "number" || operand.kind === "number_ref";
+  if (subjIsNumber) {
+    if ((operator === "==" || operator === "!=") && operand.kind === "string_literal") {
+      err(`"${subject}" is a number; compare it with a number, not a string`);
+    }
+    return;
+  }
+  if (ORDERING.has(operator)) {
+    err(`"${subject}" is a string; ${operator} compares numbers`);
+  } else if (operandIsNumber) {
+    err(`"${subject}" is a string; ${operator} with a number compares numbers`);
+  }
+}
+
+/**
+ * Validate a `number_ref` operand (a bare name / field path on the right of a
+ * comparison): it must resolve to a definite `number`. An unknown path, an
+ * optional one (needs `??`), or a non-number type is `E_VALIDATE`. Literals /
+ * strings / regexes carry their own type and need no check here.
+ */
+export function checkCondOperandRef(
+  operand: CondOperand,
+  operator: CondOperator,
+  loc: { line: number; col: number },
+  ctx: ValidatorCtx,
+): void {
+  if (operand.kind !== "number_ref") return;
+  const path = operand.path;
+  const err = (message: string): void =>
+    ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", message);
+  if (!path.includes(".") && !path.includes("[") && (ctx.numberVars?.has(path) ?? false)) return;
+  const info = resolveSourceInfo(path, ctx);
+  if (info.kind === "error") {
+    err(info.message);
+    return;
+  }
+  if (info.kind === "typed" && info.optional) {
+    err(optionalUseMessage(path));
+    return;
+  }
+  if (info.kind === "plain" || !isNumberType(info.type)) {
+    const label = info.kind === "plain" ? "string" : leafLabel(info.type);
+    err(`"${path}" is a ${label}; ${operator} compares numbers`);
   }
 }
 

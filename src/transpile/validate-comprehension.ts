@@ -7,6 +7,8 @@ import type { TypeExpr } from "../prompt-schema";
 import { isFieldPath } from "../field-path";
 import { resolveForSource } from "./validate-field-path";
 import {
+  checkCondOperandRef,
+  checkPlainSubjectNumeric,
   checkSubjectLeaf,
   optionalUseMessage,
   resolveSourceInfo,
@@ -89,6 +91,7 @@ function validateComprehensionFilter(
       ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", `invalid regex in if condition: /${filter.operand.source}/`);
     }
   }
+  checkCondOperandRef(filter.operand, filter.operator, loc, ctx);
   const probe = { kind: "if" as const, operator: filter.operator, operand: filter.operand };
   if (filter.coalesce) {
     const t = validateCoalesce(filter.coalesce, ctx);
@@ -102,5 +105,6 @@ function validateComprehensionFilter(
   }
   const leaf = resolveSubjectLeaf(filter.subject, loc, ctx);
   if (leaf.kind === "leaf") checkSubjectLeaf(leaf, loc, ctx, probe);
+  else if (leaf.kind === "plain") checkPlainSubjectNumeric(filter.subject, filter.operator, filter.operand, loc, ctx);
   validateSubjectForwardConst(filter.subject, loc, ctx);
 }

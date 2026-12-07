@@ -8,10 +8,10 @@ import { parseMatchAfterKeyword } from "./match";
 import { adjacent, isPunct, keyOf } from "./body-cursor";
 import { afterKeyword, execStep, isKeywordForm, type BlockCtx, type BlockResult } from "./block-ctx";
 import { SliceLexer, type SliceMode } from "./slice-lexer";
-import { COND_OPERATORS, checkOperandCompat, operandFromRaw, readPathHops, type CondOperator } from "./if-condition";
+import { COND_OPERATORS, ORDERING_OPERATORS, checkOperandCompat, readCondOperand, readPathHops, type CondOperand, type CondOperator } from "./if-condition";
 
 type IfOperator = CondOperator;
-type IfCondition = { subject: string; operator: IfOperator; rawOperand: string; coalesce?: Coalesce };
+type IfCondition = { subject: string; operator: IfOperator; operand: CondOperand; coalesce?: Coalesce };
 
 const OPERATORS = COND_OPERATORS;
 const PAIR: SliceMode = { triple: "pair" };
@@ -19,8 +19,9 @@ const PAIR: SliceMode = { triple: "pair" };
 /**
  * The condition `if <subject> <op> <operand> {` from its tokens: `text` is the
  * line from the `if` keyword on, at line `lineNo`, column `col`. The subject
- * is an identifier or `a.b`; the operand a `"…"` string or `/…/` regex
- * (whatever the operator); `{` ends the line. Null when the line is not that shape.
+ * is an identifier or `a.b`; the operand a `"…"` string, `/…/` regex, a number,
+ * or a `number` field path (per operator); `{` ends the line. Null when the line
+ * is not that shape.
  */
 function readIfCondition(filePath: string, text: string, lineNo: number, col: number): IfCondition | null {
   const L = new SliceLexer(filePath, text, lineNo, col, 0);
@@ -51,17 +52,16 @@ function readIfCondition(filePath: string, text: string, lineNo: number, col: nu
   }
   const op = L.at(L.end(last), PAIR);
   if (op?.kind !== "punct" || !OPERATORS.includes(op.text) || adjacent(last, op)) return null;
-  const operand = L.at(L.end(op), { regex: true, triple: "pair" });
-  if (!operand || adjacent(op, operand)) return null;
   const operator = op.text as IfOperator;
-  if (operand.kind !== "string" && operand.kind !== "regex") return null;
-  const brace = L.at(L.end(operand), PAIR);
+  const read = readCondOperand(L, op, ORDERING_OPERATORS.includes(operator));
+  if (!read) return null;
+  const brace = L.at(read.afterPos, PAIR);
   if (!isPunct(brace, "{") || L.at(L.end(brace!), PAIR)) return null;
-  return { subject, operator, rawOperand: operand.text, ...(coalesce ? { coalesce } : {}) };
+  return { subject, operator, operand: read.operand, ...(coalesce ? { coalesce } : {}) };
 }
 
 const INVALID_IF =
-  'invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, or !~ and operand is "string" or /regex/';
+  'invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is "string", /regex/, or a number';
 
 /**
  * Parse one `if` / `else if` arm and its body, recursing into `else if` chains.
@@ -84,8 +84,7 @@ function parseIfArm(c: BlockCtx, headAt: number, isElseIf: boolean): BlockResult
   if (!cond) {
     fail(c.filePath, INVALID_IF, headNo, ifCol);
   }
-  const { subject, operator, rawOperand, coalesce } = cond;
-  const operand = operandFromRaw(rawOperand);
+  const { subject, operator, operand, coalesce } = cond;
   checkOperandCompat(c.filePath, operator, operand, headNo, ifCol);
   const thenResult = c.parse.body(c, c.cursor.next(headAt), headNo, {
     allowElseTerminator: true,
@@ -136,6 +135,17 @@ export function tryParseIf(c: BlockCtx): BlockResult | null {
  */
 function diagnoseIf(c: BlockCtx): never {
   const toks = c.tokens;
+  // Arithmetic in a condition (`if a + b > 3`) is `E_PARSE`: computation stays in
+  // scripts. An arithmetic operator sits between two value tokens (so a negative
+  // operand like `< -1` and a `/regex/` are not misread).
+  const isValue = (t: typeof toks[number] | undefined): boolean =>
+    !!t && (t.kind === "ident" || t.kind === "number" || (t.kind === "punct" && (t.text === ")" || t.text === "]")));
+  const arith = toks.find(
+    (t, k) => k > 0 && t.kind === "other" && t.text.length === 1 && "+-*/".includes(t.text) && isValue(toks[k - 1]) && isValue(toks[k + 1]),
+  );
+  if (arith) {
+    fail(c.filePath, "arithmetic is not supported; compute it in a script", c.innerNo, arith.col);
+  }
   // Index of the token after the subject (`name` or `name.field`).
   let i = 2;
   if (isPunct(toks[2], ".") && toks[3]?.kind === "ident") i = 4;
