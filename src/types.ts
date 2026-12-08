@@ -196,6 +196,37 @@ export type Expr =
       loc: SourceLoc;
     }
   /**
+   * A postfix `fold` over an array: `<source> fold (<acc>: T = <init>, <x>) { body }`
+   * — the one form that carries a value from one round to the next while keeping
+   * every binding immutable (a comprehension's elements are independent; a script
+   * can carry state but cannot call prompts). Valid only as a `const` / `return`
+   * value. `sourceVar` / `sourceLoc` / `coalesce` mirror `for_each` / comprehension:
+   * the source is an array value, an optional one coalesced with `?? []`. Each
+   * round binds `accName` (type `accType`) and `elemName` (the element type) as
+   * fresh immutable bindings — `acc` holds `init` in the first round, then the
+   * previous round's `return` value — and neither is visible after the fold. The
+   * body is a def-like body: a `return` yields the next accumulator (not the
+   * enclosing def's return), every path must return, and the returned value must
+   * be assignable to `accType`. The fold's value has type `accType`: the last
+   * returned accumulator, or `init` for an empty source. `accTypeOptional` is set
+   * when the annotation was written `T?` (E_VALIDATE — the accumulator must be
+   * definite). `init` takes the same forms as a `??` default. `loc` is the `fold`
+   * keyword.
+   */
+  | {
+      kind: "fold";
+      sourceVar: string;
+      sourceLoc: SourceLoc;
+      coalesce?: Coalesce;
+      accName: string;
+      accType: TypeExpr;
+      accTypeOptional?: boolean;
+      init: CoalesceDefault;
+      elemName: string;
+      body: StepDef[];
+      loc: SourceLoc;
+    }
+  /**
    * `<optional source> ?? <default>` as a whole value (optional values,
    * breaking): `const m = r.meta ?? { owner: "x" }`, `return x ?? ""`,
    * `send p ?? "d" -> ch`, `stdin r.x ?? "d" -> s()`. The definite result has the

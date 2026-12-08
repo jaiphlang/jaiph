@@ -18,6 +18,7 @@
     { "include": "#config-keys" },
     { "include": "#type-annotation" },
     { "include": "#for-loop" },
+    { "include": "#fold" },
     { "include": "#if-statement" },
     { "include": "#conditionals" },
     { "include": "#recover-bindings" },
@@ -897,6 +898,22 @@
             "4": { "name": "variable.other.jaiph" }
           }
         }
+      ]
+    },
+    "fold": {
+      "patterns": [
+        {
+          "comment": "postfix fold: `SOURCE fold (acc: T = init, x) { … }` — the acc / element bindings are parameters",
+          "name": "meta.fold.jaiph",
+          "match": "\\b(fold)\\b\\s*(\\()\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(:)",
+          "captures": {
+            "1": { "name": "keyword.control.loop.jaiph" },
+            "2": { "name": "punctuation.section.parens.begin.jaiph" },
+            "3": { "name": "variable.parameter.jaiph" },
+            "4": { "name": "punctuation.separator.jaiph" }
+          }
+        },
+        { "name": "keyword.control.loop.jaiph", "match": "\\b(fold)\\b" }
       ]
     },
     "stdin-connect": {

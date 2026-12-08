@@ -237,11 +237,12 @@ const_rhs       = double_quoted_string | triple_quoted_block | bare_value
                 | call_ref | inline_script | "async" call_ref
                 | "stdin" stdin_producer "->" stdin_stage { "->" stdin_stage }
                 | "prompt" ( prompt_body | prompt_call ) [ returns_schema ]
-                | "match" IDENT "{" { match_arm } "}" | record_lit | array_lit | comprehension | REF { "." IDENT | "[" ( integer | IDENT ) "]" } "??" ( STRING | NUMBER | "true" | "false" | record_lit | array_lit | IDENT ) ;  (* ?? coalesce: the left side is a field path of any depth, including indexing xs[i]; also valid in ${…} / if / match / for / send / stdin / call args / record & array literal values / comprehension elements; binds tighter than == != =~ !~ *)
+                | "match" IDENT "{" { match_arm } "}" | record_lit | array_lit | comprehension | fold | REF { "." IDENT | "[" ( integer | IDENT ) "]" } "??" ( STRING | NUMBER | "true" | "false" | record_lit | array_lit | IDENT ) ;  (* ?? coalesce: the left side is a field path of any depth, including indexing xs[i]; also valid in ${…} / if / match / for / send / stdin / call args / record & array literal values / comprehension elements; binds tighter than == != =~ !~ *)
 record_lit      = "{" [ IDENT ":" lit_value { sep IDENT ":" lit_value } [ sep ] ] "}" ;
 array_lit       = "[" [ lit_value { sep lit_value } [ sep ] ] "]" ;
 lit_value       = STRING | NUMBER | "true" | "false" | subject_ref [ "??" ( STRING | NUMBER | "true" | "false" | record_lit | array_lit | IDENT ) ] | record_lit | array_lit | [ "async" ] call_ref | inline_script | prompt_stmt | "match" IDENT "{" { match_arm } "}" ;  (* a REF field value may carry a ?? coalesce (field value / array element / comprehension element), same default grammar as const_rhs *)
 comprehension   = "[" ( lit_value | "async" ( call_ref | prompt_stmt ) ) "for" IDENT "in" subject_ref [ "??" array_lit ] [ "if" subject_ref if_op if_operand ] "]" ;  (* list comprehension; a REF element carries the same ?? coalesce as any lit_value; async elements are const/return/record-field only *)
+fold            = subject_ref [ "??" array_lit ] "fold" "(" IDENT ":" type_expr "=" ( STRING | NUMBER | "true" | "false" | record_lit | array_lit | IDENT ) "," IDENT ")" "{" { def_step } "}" ;  (* postfix fold; the starting value is the ?? default grammar; const/return only *)
 ```
 
 For the RHS forms, the immutable-binding rules, the `const name: type_expr = value` annotation (an assignability check over any value), and record / array literals — data vs producing fields, `async` fields, assignability, and the `catch` / `recover` rejection — see [Language — `const`](language.md#const-bind-a-value) and [Record literals](language.md#record-literals). The producing `lit_value` forms (`call_ref` / `inline_script` / `prompt_stmt` / `match`, and `async call_ref`) are allowed in a `const` / `return` literal only; a call or prompt inside a call-argument / `send` literal is `E_PARSE`. A `??` coalesce (`<field path> ?? <default>`) is a data form, allowed as a field value / array element in every literal position (including a call-argument / `send` literal); its typing is owned by [Language — Optional values](language.md#optional-values). A `comprehension` `[ <element> for x in xs [ if … ] ]` is allowed wherever an `array_lit` is (`const`, `return`, call arguments, record-literal fields, `send`); the filter reuses the `subject_ref if_op if_operand` `if`-condition grammar, and the element may be `async` (a call / prompt) only in a `const` / `return` / record-literal position — see [Language — Comprehensions](language.md#comprehensions).
@@ -253,10 +254,10 @@ return_stmt  = "return" return_value ;
 return_value = double_quoted_string | triple_quoted_block | "$" IDENT | "${" IDENT "}" | IDENT
              | call_ref | inline_script
              | "prompt" ( prompt_body | prompt_call ) [ returns_schema ]
-             | "match" IDENT "{" { match_arm } "}" | record_lit | array_lit | comprehension ;
+             | "match" IDENT "{" { match_arm } "}" | record_lit | array_lit | comprehension | fold ;
 ```
 
-For the return forms, their desugaring, and record / array literals, see [Language — `return`](language.md#return-managed-return-value) and [Record literals](language.md#record-literals).
+For the return forms, their desugaring, and record / array literals, see [Language — `return`](language.md#return-managed-return-value) and [Record literals](language.md#record-literals). A `fold` (`SOURCE fold (acc: T = init, x) { … }`) is a value in a `const` / `return` only; its source / accumulator / starting-value / body rules and the `return`-yields-the-accumulator semantics are owned by [Language — fold](language.md#fold).
 
 ### `send`
 
@@ -368,6 +369,7 @@ Validator entry points (`src/transpile/validate.ts` for the outer layer; `src/tr
 9. Type crossings produce specific `E_VALIDATE` messages (see [Types](#types)).
 10. Nested calls appear bare in argument position (`foo(bar())`); there is no `run` keyword.
 11. `for iter in source` — `source` must be a statically-array value (`[T]`); the loop iterates its elements. A string is `E_VALIDATE` (`for iterates arrays only; "<name>" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that`); a whole record (`"<name>" is a record; iterate one of its array fields`), an optional array field (`"<name>" is optional; write <name> ?? <default>`), a non-array field, or an unknown name is `E_VALIDATE`. The source itself is not indexed; bind an element to a `const` and iterate that. A **comprehension** `[ <element> for x in xs [ if … ] ]` obeys the same source rule and produces `[T]` (`T` = the element's static type); a bare `T?` element without `??` is `E_VALIDATE`, and `async` on a non-call/prompt element or `catch` / `recover` on the step is `E_PARSE` — see [Language — Comprehensions](language.md#comprehensions).
+12. `SOURCE fold (acc: T = init, x) { … }` — a postfix fold (a `const` / `return` value). `SOURCE` obeys the same array-source rule as `for` (rule 11; an optional array source needs `?? []`). A missing type annotation or starting value is `E_PARSE` (`fold needs a typed accumulator with a starting value: fold (acc: T = init, x)`), and `catch` / `recover` on the fold itself is `E_PARSE`. `T?` is `E_VALIDATE` (the accumulator must be definite); a starting value not assignable to `T`, a body path without `return`, a `return` not assignable to `T`, and `async` anywhere in the body are each `E_VALIDATE`. `acc` / `x` are scoped to the body (out of scope after the fold). See [Language — fold](language.md#fold).
 
 ## Build artifacts
 

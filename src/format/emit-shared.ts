@@ -1,5 +1,6 @@
 import type { NodeTrivia, Trivia } from "../parser";
-import type { Arg, Coalesce, CoalesceDefault, CondOperand, ComprehensionFilter, Expr, TypeRef } from "../types";
+import type { TypeExpr } from "../prompt-schema";
+import type { Arg, Coalesce, CoalesceDefault, CondOperand, ComprehensionFilter, Expr, StepDef, TypeRef } from "../types";
 
 // Small formatter helpers shared by the module/declaration emitter (`emit.ts`)
 // and the step/expression emitter (`emit-steps.ts`). Kept in a dependency-free
@@ -97,6 +98,24 @@ export function emitCondOperand(operand: CondOperand): string {
 function emitComprehensionFilter(f: ComprehensionFilter): string {
   const subject = f.coalesce ? emitCoalesce(f.coalesce) : f.subject;
   return `${subject} ${f.operator} ${emitCondOperand(f.operand)}`;
+}
+
+/**
+ * Render a postfix fold's value: the `SOURCE fold (acc: T = init, x) {` head line
+ * plus the body (rendered by `renderBody`, the step emitter's `emitSteps`) and the
+ * closing `}` at `ci`. `renderType` renders the accumulator type (the step
+ * emitter's `renderTypeInline`), kept a callback so this leaf stays off `emit-decls`.
+ */
+export function emitFold(
+  expr: Extract<Expr, { kind: "fold" }>,
+  renderType: (t: TypeExpr) => string,
+  renderBody: (body: StepDef[]) => string[],
+  ci: string,
+): ValueLines {
+  const src = expr.coalesce ? emitCoalesce(expr.coalesce) : expr.sourceVar;
+  const acc = `${expr.accName}: ${renderType(expr.accType)}${expr.accTypeOptional ? "?" : ""}`;
+  const head = `${src} fold (${acc} = ${emitCoalesceDefault(expr.init)}, ${expr.elemName}) {`;
+  return { head, tail: [...renderBody(expr.body), `${ci}}`] };
 }
 
 /** Render a coalesce `source ?? default` with single spaces around `??`. */

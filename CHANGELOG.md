@@ -2,7 +2,11 @@
 
 ## Summary
 
+- **Carry state across a loop with `fold`:** When each round needs the previous round's result — a rolling summary, a draft refined document by document, a plan updated after each step — write `r.chunks fold (acc: string = "", chunk) { … return … }`. A comprehension can't do this (its elements are independent) and a script can't call prompts; `fold` threads an accumulator from round to round while every binding stays immutable.
+
 ## All changes
+
+- **Postfix `fold` over an array (`SOURCE fold (acc: T = init, x) { body }`):** The value-producing loop that carries state from one round to the next, shaped like `recover` — a required typed accumulator with a starting value, then a def-like body whose `return` yields the *next accumulator* (not the enclosing def's return). Valid as a `const` / `return` value. The source obeys the same array rule as a block `for` / comprehension (an optional source needs `?? []`); the accumulator type `T` must be definite (`T?` is `E_VALIDATE`) and the starting value (the `??`-default grammar: a literal, record / array literal, or a bare name) must be assignable to `T`. In each round `acc` and `x` are fresh immutable bindings, invisible after the fold; every path must `return` a value assignable to `T` (like a typed def), and `async` anywhere in the body is `E_VALIDATE`. Rounds run strictly sequentially, each a child step labelled `[i]`; a failing round fails the fold and later rounds do not run. `catch` / `recover` inside the body work as usual, but on the fold itself it is `E_PARSE`; folds nest, and an inner body can read the outer `acc` / `x`. The parser (`src/parse/fold.ts`), validator (`src/transpile/validate-fold.ts` + the body scoping in `src/transpile/validate-def-scope.ts`), runtime (`buildFold` in `src/runtime/kernel/node-workflow-runtime.ts`), and formatter (`src/format/emit-shared.ts`) each own their piece; the tree-sitter / Zed / VS Code grammars highlight `fold` as a keyword. See [fold](https://jaiph.org/reference/language#fold). Tests: `src/parse/fold.test.ts`, `src/transpile/validate-fold.test.ts`, `src/runtime/kernel/node-workflow-runtime.fold.test.ts`, the `emitModule` fold round-trips in `src/format/emit.test.ts`, and the e2e rolling summary (`e2e/tests/166_fold.sh`).
 
 # 0.17.0
 

@@ -74,6 +74,36 @@ describe("emitModule", () => {
     assert.equal(roundTrip(source), source);
   });
 
+  it("round-trips a postfix fold in const and return position", () => {
+    const source = [
+      "export def main(r) {",
+      '  const summary = r.chunks fold (acc: string = "", chunk) {',
+      '    return "${acc}${chunk}"',
+      "  }",
+      '  return r.steps ?? [] fold (acc: string = summary, step) {',
+      '    return "${acc}${step}"',
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
+  it("round-trips a fold with a record accumulator and starting value", () => {
+    const source = [
+      "type Acc = { items: [string], note: string }",
+      "",
+      "export def main(r) {",
+      '  const acc = r.steps fold (acc: Acc = { items: [], note: "" }, step) {',
+      "    return { items: acc.items, note: step }",
+      "  }",
+      '  return "${acc.note}"',
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
   it("round-trips a ?? coalesce in record / array literal values and a comprehension row (optional values)", () => {
     const source = [
       "export def main(r, files) {",

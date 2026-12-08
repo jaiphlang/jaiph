@@ -6,7 +6,7 @@
   "import" "export" "as" "config" "channel" "script" "def" "test" "use" "type"
   "const" "prompt" "log" "logerr" "logwarn" "fail" "return"
   "send" "recover" "catch" "stdin"
-  "if" "else" "for" "in" "match" "async" "returns" "not"
+  "if" "else" "for" "in" "match" "async" "returns" "not" "fold"
   "mock" "allow_failure" "expect_contain" "expect_not_contain" "expect_equal"
 ] @keyword
 

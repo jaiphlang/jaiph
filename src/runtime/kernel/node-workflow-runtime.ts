@@ -491,7 +491,19 @@ export class NodeWorkflowRuntime {
       }
       return { ok: true, value: presence.text ?? "" };
     }
-    const d = coalesce.default;
+    return this.resolveCoalesceDefault(scope, coalesce.default);
+  }
+
+  /**
+   * Resolve a `??` / fold-`INIT` default to its value. A string / number /
+   * boolean literal default is interpolated; a name default resolves its binding
+   * (a record carries through as `record`); a record / array literal default is
+   * built with `build-literal.ts`. Shared by `resolveCoalesce` and `buildFold`.
+   */
+  private async resolveCoalesceDefault(
+    scope: Scope,
+    d: import("../../types").CoalesceDefault,
+  ): Promise<{ ok: true; value: string; record?: RecordValue } | { ok: false; result: StepResult }> {
     if (d.kind === "data_lit") {
       const built = await this.buildLiteralValue(
         scope,
@@ -1393,6 +1405,43 @@ export class NodeWorkflowRuntime {
     return { ok: true, value, output };
   }
 
+  /**
+   * Run a postfix `fold` over an array, carrying the accumulator from one round to
+   * the next. Each round runs the body in a fresh child scope binding `acc` (the
+   * previous round's `return`, or `INIT` first) and `x` (the element); the body's
+   * `return` is the next accumulator. Rounds run strictly sequentially, each as a
+   * child step labelled `[i]`; the first failing round fails the fold (later rounds
+   * do not run). An empty source yields `INIT`.
+   */
+  private async buildFold(
+    scope: Scope,
+    expr: Extract<Expr, { kind: "fold" }>,
+    io: StepIO | undefined,
+  ): Promise<{ ok: true; value: string; output: string; record?: RecordValue } | { ok: false; result: StepResult; output: string }> {
+    const src = await this.resolveArraySource(scope, expr.sourceVar, expr.coalesce);
+    if (!src.ok) return { ok: false, result: src.result, output: "" };
+    const init = await this.resolveCoalesceDefault(scope, expr.init);
+    if (!init.ok) return { ok: false, result: init.result, output: "" };
+    let accText = init.value;
+    let accRecord = init.record;
+    let output = "";
+    for (let i = 0; i < src.elements.length; i += 1) {
+      const roundScope = blockChildScope(scope);
+      this.bindCapture(roundScope, expr.accName, accRecord, accText);
+      const element = src.elements[i]!;
+      const elemRecord = element !== null && typeof element === "object" ? element : undefined;
+      this.bindCapture(roundScope, expr.elemName, elemRecord, canonicalText(element));
+      const label = `[${i}]`;
+      const r = await this.stepLabelOverride.run(label, () => this.executeSteps(roundScope, expr.body, io));
+      output += r.output;
+      if (r.status !== 0) return { ok: false, result: r, output };
+      // The body's `return` is the next accumulator (validator: every path returns).
+      accText = r.returnValue ?? "";
+      accRecord = r.returnRecord;
+    }
+    return { ok: true, value: accText, output, ...(accRecord !== undefined ? { record: accRecord } : {}) };
+  }
+
   private async evaluateExpr(
     scope: Scope,
     expr: Expr,
@@ -1440,6 +1489,11 @@ export class NodeWorkflowRuntime {
       const built = await this.buildComprehension(scope, expr, io);
       if (!built.ok) return { ok: false, result: built.result, output: built.output };
       return { ok: true, value: canonicalText(built.value), output: built.output, record: built.value };
+    }
+    if (expr.kind === "fold") {
+      const built = await this.buildFold(scope, expr, io);
+      if (!built.ok) return { ok: false, result: built.result, output: built.output };
+      return { ok: true, value: built.value, output: built.output, record: built.record };
     }
     if (expr.kind === "prompt") {
       const inv = await this.resolvePromptInvocation(scope, expr);

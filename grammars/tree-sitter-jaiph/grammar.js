@@ -46,7 +46,7 @@ module.exports = grammar({
         "const", "prompt", "log", "logerr", "logwarn",
         "fail", "return", "send", "recover", "catch", "stdin",
         // control keywords
-        "if", "else", "for", "in", "match", "async", "returns", "not",
+        "if", "else", "for", "in", "match", "async", "returns", "not", "fold",
         // test-block keywords
         "mock", "allow_failure",
         "expect_contain", "expect_not_contain", "expect_equal",

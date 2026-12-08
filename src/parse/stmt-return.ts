@@ -6,7 +6,7 @@ import { parseCallRefMultiline, coalesceFromText } from "./call-args";
 import { parseAnonymousInlineScript } from "./inline-script";
 import { parsePromptStep } from "./prompt";
 import { parseMatchAfterKeyword } from "./match";
-import { parseConstReturnLiteral } from "./const-literal";
+import { parseConstReturnLiteral, tryParseFold } from "./const-literal";
 import { isCallShaped, isScriptHead } from "./stmt-call";
 import {
   afterKeyword,
@@ -88,6 +88,11 @@ export function tryParseReturn(c: BlockCtx): BlockResult | null {
   if (!/^\s/.test(after)) return null;
   const returnValue = after.trim();
   const value = c.tokens[1]!;
+  // `return SOURCE fold (acc: T = init, x) { ... }` — a postfix fold value.
+  const fold = tryParseFold(c, 1);
+  if (fold) {
+    return { step: { type: "return", value: fold.value, loc: retLoc }, next: fold.next };
+  }
   // `return <optional source> ?? <default>` (optional values): a top-level `??`.
   const coalesce = coalesceFromText(returnValue, c.filePath, c.innerNo, value.col);
   if (coalesce) {

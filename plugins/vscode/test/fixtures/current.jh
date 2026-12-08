@@ -166,6 +166,11 @@ export def tour() {
   const names = [c.path for c in r.changes if total >= 1]
   log "${names.join(", ")}"
 
+  const rollup = r.changes fold (acc: string = "", c) {
+    return "${acc}${c.path}"
+  }
+  log "${rollup}"
+
   const bundle = { title: "report", label: build_label() }
   const alias = bundle
   log "${alias.label}"
