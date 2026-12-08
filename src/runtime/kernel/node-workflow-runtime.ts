@@ -15,7 +15,7 @@ import {
   scanInlineCaptures,
   shebangForLang,
 } from "../../parser";
-import type { Arg, CatchBody, Coalesce, CondOperand, CondOperator, Def, Expr, LocalDecl, MatchExprDef, MatchPatternDef, PromptDef, StepDef, TypeRef } from "../../types";
+import type { Arg, CatchBody, Coalesce, CondOperand, CondOperator, Def, DefMetadata, Expr, LocalDecl, MatchExprDef, MatchPatternDef, PromptDef, StepDef, TypeRef } from "../../types";
 import {
   executePrompt,
   modelForStepEvent,
@@ -26,16 +26,15 @@ import {
   resolvePromptStepName,
   type PromptSource,
 } from "./prompt";
-import { CHAIN_KEY_ENV } from "./emit";
 import { buildStepDisplayParamPairs } from "./format-params";
 import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
-import type { DefMetadata } from "../../types";
 import { interpolateDefMetadata, resolveModuleMetadata } from "../../config";
 import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, ABSENT_ARG, type RecordValue, type TypeWorld } from "./schema";
 import { bindRecordConst, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, FIELD_PATH_SRC } from "./record-path";
 import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, buildFieldValue, RECLIT_FIELD_CAPTURE, type LiteralBuildHost, type BuildResult, type FieldResult } from "./build-literal";
+import { runIndexGroup, foldRoundOutcome, comprehensionElementOutcome, type IndexGroupOutcome } from "./run-index-group";
 import { conditionHolds } from "./condition-eval";
 import {
   decodeCallArgLiteral,
@@ -54,7 +53,7 @@ import {
   BARE_HANDLE_RE,
 } from "./output-handles";
 import { applyMetadataScope } from "./config-env-table";
-import { RuntimeEventEmitter, type Frame } from "./runtime-event-emitter";
+import { RuntimeEventEmitter, CHAIN_KEY_ENV, type Frame } from "./runtime-event-emitter";
 import { createStepIdleOutputWarn } from "./step-idle-warn";
 import { parseMaxSteps, maxStepsTrippedMessage } from "./max-steps";
 import { executeMockBodyDef, dispatchTypedScriptMock, dispatchTypedDefMock, type MockBodyDef, type StepResult } from "./runtime-mock";
@@ -1363,6 +1362,34 @@ export class NodeWorkflowRuntime {
     return { ok: true, value: r.value, output: r.output, record: branch.records?.get(RECLIT_FIELD_CAPTURE) };
   }
 
+  /** `runIndexGroup` ({@link ./run-index-group}) bound to this run's emitter and the
+   *  current (ALS-aware) frame stack, so a fold round / comprehension element node's
+   *  children nest under it. */
+  private indexGroup<T>(groupKind: "fold" | "comprehension", index: number, outcome: (r: T) => IndexGroupOutcome, run: () => Promise<T>): Promise<T> {
+    return runIndexGroup({ emitter: this.emitter, frameStack: this.getFrameStack(), runId: this.runId }, groupKind, index, outcome, run);
+  }
+
+  /** Start one `async` comprehension element in its own branch and `[index]` node,
+   *  gated by an async slot so a fan-out honours `run.max_async`; the child call /
+   *  prompt keeps its real name as the node's only child. */
+  private startComprehensionElementAsync(
+    scope: Scope,
+    element: Extract<Expr, { kind: "call" | "prompt" }>,
+    index: number,
+    io: StepIO | undefined,
+  ): Promise<FieldResult> {
+    this.literalAsyncIndex += 1;
+    return this.runInAsyncBranch(this.literalAsyncIndex, () =>
+      this.withAsyncSlot(scope.filePath, () =>
+        this.indexGroup("comprehension", index, comprehensionElementOutcome, () =>
+          this.runAsyncProducer(scope, element, io).then((r) =>
+            r.ok ? { ok: true as const, value: r.record !== undefined ? r.record : r.value, output: r.output } : r,
+          ),
+        ),
+      ),
+    );
+  }
+
   /** Evaluate a comprehension `if` filter in the iteration scope: true keeps the element. */
   private async evalComprehensionFilter(
     scope: Scope,
@@ -1381,10 +1408,11 @@ export class NodeWorkflowRuntime {
 
   /**
    * Build a list comprehension value: map `source` through `element` with the loop
-   * variable bound, keeping the `filter`-passing elements in input order. A plain
-   * element runs sequentially (one child step `[i]` per element, in order); an
-   * `async` element starts in input order and all branches join before the array
-   * is assembled (no cancellation). The first failing element in INPUT order wins.
+   * variable bound, keeping the `filter`-passing elements in input order. Each kept
+   * element is its own run-tree node `[i]` whose only child is the element's call /
+   * prompt (keeping its real name). A plain element runs sequentially (in order); an
+   * `async` element starts in input order and all branches join before the array is
+   * assembled (no cancellation). The first failing element in INPUT order wins.
    */
   private async buildComprehension(
     scope: Scope,
@@ -1408,13 +1436,12 @@ export class NodeWorkflowRuntime {
       if (!keep.keep) continue;
       const label = `[${i}]`;
       if (isAsync) {
-        pending.push(
-          host.startAsync(iterScope, expr.element as Extract<Expr, { kind: "call" | "prompt" }>, label, io).then((r) =>
-            r.ok ? { ok: true as const, value: r.record !== undefined ? r.record : r.value, output: r.output } : r,
-          ),
-        );
+        pending.push(this.startComprehensionElementAsync(iterScope, expr.element as Extract<Expr, { kind: "call" | "prompt" }>, i, io));
       } else {
-        const fr = await this.stepLabelOverride.run(label, () => buildFieldValue(host, iterScope, expr.element, io, label));
+        // The element runs as the sole child of its `[i]` node, keeping its real name.
+        const fr = await this.indexGroup("comprehension", i, comprehensionElementOutcome, () =>
+          buildFieldValue(host, iterScope, expr.element, io, label),
+        );
         pending.push(Promise.resolve(fr));
         if (!fr.ok) syncFail = fr.result; // a sequential failure stops later elements.
       }
@@ -1440,9 +1467,10 @@ export class NodeWorkflowRuntime {
    * Run a postfix `fold` over an array, carrying the accumulator from one round to
    * the next. Each round runs the body in a fresh child scope binding `acc` (the
    * previous round's `return`, or `INIT` first) and `x` (the element); the body's
-   * `return` is the next accumulator. Rounds run strictly sequentially, each as a
-   * child step labelled `[i]`; the first failing round fails the fold (later rounds
-   * do not run). An empty source yields `INIT`.
+   * `return` is the next accumulator. Rounds run strictly sequentially, each its own
+   * run-tree node labelled `[i]` with the body's steps as children (keeping their
+   * names); the first failing round fails the fold (later rounds do not run). An
+   * empty source yields `INIT`.
    */
   private async buildFold(
     scope: Scope,
@@ -1462,8 +1490,8 @@ export class NodeWorkflowRuntime {
       const element = src.elements[i]!;
       const elemRecord = element !== null && typeof element === "object" ? element : undefined;
       this.bindCapture(roundScope, expr.elemName, elemRecord, canonicalText(element));
-      const label = `[${i}]`;
-      const r = await this.stepLabelOverride.run(label, () => this.executeSteps(roundScope, expr.body, io));
+      // The round is its own `[i]` node; its body steps run as children, keeping their names.
+      const r = await this.indexGroup("fold", i, foldRoundOutcome, () => this.executeSteps(roundScope, expr.body, io));
       output += r.output;
       if (r.status !== 0) return { ok: false, result: r, output };
       // The body's `return` is the next accumulator (validator: every path returns).

@@ -1,7 +1,8 @@
 // Runtime behaviour of list comprehensions: sequential order, the filter, an empty
 // source, async concurrency / input-order results, first-by-index failure, the
-// `run.max_async` cap, run-tree `[i]` labels, and comprehensions nested in a record
-// literal and passed as a call argument.
+// `run.max_async` cap, per-element `[i]` run-tree nodes whose call/prompt child
+// keeps its real name, and comprehensions nested in a record literal and passed as
+// a call argument.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,6 +12,8 @@ import { join } from "node:path";
 import { buildRuntimeGraph } from "./graph";
 import { buildScripts } from "../../transpiler";
 import { NodeWorkflowRuntime } from "./node-workflow-runtime";
+
+type StepRec = { type: string; kind: string; name: string; func: string; index?: number; status: number | null; id: string; parent_id: string | null };
 
 async function runProgram(root: string, src: string): Promise<{ status: number; returned: string; runDir: string; ms: number }> {
   const jh = join(root, "m.jh");
@@ -28,6 +31,43 @@ async function runProgram(root: string, src: string): Promise<{ status: number; 
   const returnFile = join(runDir, "return_value.txt");
   const returned = status === 0 && existsSync(returnFile) ? readFileSync(returnFile, "utf8") : "";
   return { status, returned, runDir, ms };
+}
+
+/**
+ * Run a program and capture the live `__JAIPH_EVENT__` step stream. In-process
+ * runs do not write the durable `run_summary.jsonl` (it keys off the global
+ * `process.env`), so the live stream is how a unit test inspects the step tree.
+ */
+async function runProgramWithEvents(root: string, src: string): Promise<{ status: number; returned: string; runDir: string; events: StepRec[] }> {
+  const jh = join(root, "m.jh");
+  writeFileSync(jh, src);
+  const { scriptsDir } = buildScripts(jh, root);
+  const runtime = new NodeWorkflowRuntime(buildRuntimeGraph(jh), {
+    env: { ...process.env, JAIPH_RUNS_DIR: join(root, ".jaiph", "runs"), JAIPH_SCRIPTS: scriptsDir, JAIPH_WORKSPACE: root },
+    cwd: root,
+    suppressLiveEvents: false,
+  });
+  const lines: string[] = [];
+  const original = process.stderr.write.bind(process.stderr);
+  (process.stderr.write as unknown as (c: string | Uint8Array) => boolean) = (chunk: string | Uint8Array) => {
+    const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+    for (const line of text.split(/\n/)) {
+      const i = line.indexOf("__JAIPH_EVENT__ ");
+      if (i !== -1) lines.push(line.slice(i + "__JAIPH_EVENT__ ".length));
+    }
+    return true;
+  };
+  let status: number;
+  try {
+    status = await runtime.runMain([]);
+  } finally {
+    (process.stderr.write as unknown as typeof process.stderr.write) = original as typeof process.stderr.write;
+  }
+  const runDir = runtime.getRunDir();
+  const returnFile = join(runDir, "return_value.txt");
+  const returned = status === 0 && existsSync(returnFile) ? readFileSync(returnFile, "utf8") : "";
+  const events = lines.map((l) => JSON.parse(l) as StepRec).filter((o) => o.type === "STEP_START" || o.type === "STEP_END");
+  return { status, returned, runDir, events };
 }
 
 function withTempDir(fn: (root: string) => Promise<void>): Promise<void> {
@@ -69,12 +109,18 @@ test("the filter skips an element — and that element runs no step", async () =
       "}",
       "",
     ].join("\n");
-    const { status, returned, runDir } = await runProgram(root, src);
+    const { status, returned, runDir, events } = await runProgramWithEvents(root, src);
     assert.equal(status, 0);
     assert.equal(returned, '["a","c"]');
-    // Two child steps run (a, c), labelled [0] and [2] — the filtered-out [1] ran no
-    // step. Brackets are sanitised to `_` in the on-disk step filename.
-    assert.deepEqual(childStepNames(runDir), ["def__main", "script___0_", "script___2_"]);
+    // Two child steps run (a, c), each keeping its real name `mark`; the filtered-out
+    // element ran no step, so the element nodes are `[0]` and `[2]` — not `[1]`.
+    assert.deepEqual(childStepNames(runDir), ["def__main", "script__mark", "script__mark"]);
+    const elements = events.filter((e) => e.type === "STEP_START" && e.kind === "comprehension");
+    assert.deepEqual(elements.map((e) => e.index), [0, 2]);
+    for (const el of elements) {
+      const children = events.filter((e) => e.type === "STEP_START" && e.parent_id === el.id);
+      assert.deepEqual(children.map((c) => `${c.kind} ${c.name}`), ["script mark"]);
+    }
   });
 });
 
@@ -180,21 +226,53 @@ test("run.max_async = 2 with 5 sleeping elements takes about three rounds", asyn
   });
 });
 
-test("run-tree labels each element step [i]", async () => {
+test("sync: each element is an [i] node whose call child keeps its real name", async () => {
   await withTempDir(async (root) => {
     const src = [
-      "script mark = 'printf %s \"$1\"'",
+      "script review = 'printf \"%s!\" \"$1\"'",
       "export def main() {",
       '  const xs = [{ n: "a" }, { n: "b" }]',
-      "  const out = [mark(x.n) for x in xs]",
+      "  const out = [review(x.n) for x in xs]",
       "  return out",
       "}",
       "",
     ].join("\n");
-    const { status, runDir } = await runProgram(root, src);
+    const { status, returned, runDir, events } = await runProgramWithEvents(root, src);
     assert.equal(status, 0);
-    // `[0]` / `[1]` labels; brackets are sanitised to `_` in the on-disk step filename.
-    assert.deepEqual(childStepNames(runDir), ["def__main", "script___0_", "script___1_"]);
+    assert.equal(returned, '["a!","b!"]');
+    // The call keeps its name `review` (not `[i]`); the index rides the element node.
+    assert.deepEqual(childStepNames(runDir), ["def__main", "script__review", "script__review"]);
+    const main = events.find((e) => e.type === "STEP_START" && e.kind === "def" && e.name === "main")!;
+    const elements = events.filter((e) => e.type === "STEP_START" && e.kind === "comprehension");
+    assert.deepEqual(elements.map((e) => [e.name, e.index]), [["[0]", 0], ["[1]", 1]]);
+    for (const el of elements) {
+      assert.equal(el.parent_id, main.id);
+      const children = events.filter((e) => e.type === "STEP_START" && e.parent_id === el.id);
+      assert.deepEqual(children.map((c) => `${c.kind} ${c.name}`), ["script review"]);
+    }
+  });
+});
+
+test("async: each element is an [i] node whose call child keeps its real name", async () => {
+  await withTempDir(async (root) => {
+    const src = [
+      "script review = 'printf \"%s!\" \"$1\"'",
+      "export def main() {",
+      '  const xs = [{ n: "a" }, { n: "b" }]',
+      "  const out = [async review(x.n) for x in xs]",
+      "  return out",
+      "}",
+      "",
+    ].join("\n");
+    const { status, returned, events } = await runProgramWithEvents(root, src);
+    assert.equal(status, 0);
+    assert.equal(returned, '["a!","b!"]');
+    const elements = events.filter((e) => e.type === "STEP_START" && e.kind === "comprehension");
+    assert.deepEqual(elements.map((e) => [e.name, e.index]), [["[0]", 0], ["[1]", 1]]);
+    for (const el of elements) {
+      const children = events.filter((e) => e.type === "STEP_START" && e.parent_id === el.id);
+      assert.deepEqual(children.map((c) => `${c.kind} ${c.name}`), ["script review"], "the async call keeps its real name as the element's only child");
+    }
   });
 });
 

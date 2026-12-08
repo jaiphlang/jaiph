@@ -22,6 +22,8 @@ import type { BlockCtx } from "./block-ctx";
 const FOLD_ACC_MSG = "fold needs a typed accumulator with a starting value: fold (acc: T = init, x)";
 /** The general fold-shape error. */
 const FOLD_SHAPE_MSG = "invalid fold; expected: SOURCE fold (acc: T = init, x) { ... }";
+/** A fold is a value, not a step: `catch` / `recover` cannot attach to it. */
+const FOLD_CATCH_MSG = "catch / recover cannot attach to a fold; bind its inputs first or catch inside the body";
 
 /** Is `tok` an opening bracket that increases nesting depth? */
 function opensDepth(tok: Token): boolean {
@@ -102,9 +104,15 @@ function parseFoldBody(
   braceTok: Token,
 ): { steps: import("../types").StepDef[]; next: number } {
   const { filePath, innerRaw, innerNo } = c;
-  // Multi-line: `{` is the last token on the header line.
+  // Multi-line: `{` is the last token on the header line. A `catch` / `recover`
+  // attaching to the fold — on the body's closing `} catch (e) { … }` line (the
+  // hook) or on its own line right after `}` (the peek below) — is the fold's to
+  // reject, not the block parser's generic "not a statement".
   if (braceIdx === toks.length - 1) {
-    const { steps, next } = c.parse.body(c, c.cursor.next(c.at), innerNo, c.opts);
+    const rejectCatch = (kw: Token): never => fail(filePath, FOLD_CATCH_MSG, kw.line, kw.col);
+    const { steps, next } = c.parse.body(c, c.cursor.next(c.at), innerNo, { ...c.opts, onTrailingCatchRecover: rejectCatch });
+    const trailing = c.cursor.tokens(next)[0];
+    if (trailing?.kind === "ident" && (trailing.text === "catch" || trailing.text === "recover")) rejectCatch(trailing);
     return { steps, next };
   }
   // Inline: find the `}` that matches this `{`.
@@ -113,7 +121,7 @@ function parseFoldBody(
   const after = toks[closeIdx + 1];
   if (after) {
     if (after.kind === "ident" && (after.text === "catch" || after.text === "recover")) {
-      fail(filePath, "catch / recover is not supported on a fold; handle failure on the steps inside the body", innerNo, after.col);
+      fail(filePath, FOLD_CATCH_MSG, innerNo, after.col);
     }
     fail(filePath, "unexpected content after fold body", innerNo, after.col);
   }

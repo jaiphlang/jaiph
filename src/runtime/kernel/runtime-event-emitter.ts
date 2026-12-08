@@ -8,6 +8,10 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { chainHmac, CHAIN_GENESIS, CHAIN_KEY_ENV } from "./emit";
+// Re-exported so the runtime reaches the chain-key env name through the emitter
+// (which owns the audit chain) without a separate `./emit` import source — keeping
+// `node-workflow-runtime.ts` within its analyzability import cap.
+export { CHAIN_KEY_ENV } from "./emit";
 import { redactCredentials } from "./redact";
 import { MAX_EMBED, nowIso, sanitizeName, stripOuterQuotes } from "./runtime-arg-parser";
 

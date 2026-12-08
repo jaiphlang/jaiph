@@ -104,10 +104,37 @@ test("missing starting value is E_PARSE", () => {
   assert.match(err!.message, /fold needs a typed accumulator with a starting value/);
 });
 
-test("catch on the fold is E_PARSE", () => {
+test("catch on an inline fold is E_PARSE with the fold-specific message", () => {
   const err = parseErr(['const o = xs fold (acc: string = "", x) { return acc } catch (e) { log e }']);
   assert.equal(err?.code, "E_PARSE");
-  assert.match(err!.message, /catch \/ recover is not supported on a fold/);
+  assert.match(err!.message, /catch \/ recover cannot attach to a fold; bind its inputs first or catch inside the body/);
+});
+
+test("catch on a multi-line fold's closing `}` line is E_PARSE with the fold-specific message", () => {
+  // The common form `} catch (e) {` previously fell through to the generic
+  // "not a statement; put the command in a script"; it must name the fold instead.
+  const err = parseErr([
+    'const o = xs fold (acc: string = "", x) {',
+    "  return acc",
+    "} catch (e) {",
+    "  log e",
+    "}",
+  ]);
+  assert.equal(err?.code, "E_PARSE");
+  assert.match(err!.message, /catch \/ recover cannot attach to a fold; bind its inputs first or catch inside the body/);
+});
+
+test("recover on a multi-line fold (catch on its own line after `}`) is E_PARSE with the fold-specific message", () => {
+  const err = parseErr([
+    'const o = xs fold (acc: string = "", x) {',
+    "  return acc",
+    "}",
+    "recover (e) {",
+    "  return acc",
+    "}",
+  ]);
+  assert.equal(err?.code, "E_PARSE");
+  assert.match(err!.message, /catch \/ recover cannot attach to a fold/);
 });
 
 test("a def named fold called with no source is still a call, not a fold", () => {

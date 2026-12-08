@@ -45,6 +45,7 @@ test("registerTTYSubscriber: STEP_END fallback indent uses event depth", () => {
       out_content: "",
       err_content: "",
       async_indices: [],
+      index: null,
     };
     emitter.emit("step_end", { event, eventId: "missing-start-id", isRoot: false });
   } finally {
