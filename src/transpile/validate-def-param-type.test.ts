@@ -223,3 +223,90 @@ test("an optional scalar parameter needs ?? before use", () => {
 test("an optional scalar parameter is usable with ??", () => {
   expectOk(["export def main(n: number?) {", "  const m: number = n ?? 0", '  log "${m}"', "}"]);
 });
+
+// --- Parameter defaults (`name: T = default`) -------------------------------
+
+test("a default assignable to its type compiles; inside the body the parameter is definite", () => {
+  expectOk([
+    'def greet(name: string = "world") {',
+    '  const n: string = name',
+    '  log "${n}"',
+    "}",
+    "export def main() {",
+    "  greet()",
+    "}",
+  ]);
+});
+
+test("a default of the wrong type is E_VALIDATE", () => {
+  expectError(
+    ['export def main(n: number = "x") {', '  log "${n}"', "}"],
+    /parameter "n" default is not assignable to number: expected number, got string/,
+  );
+});
+
+test("a non-const name as a default is E_VALIDATE", () => {
+  expectError(
+    ['export def main(name: string = nope) {', '  log "${name}"', "}"],
+    /parameter "name" default: unknown name "nope"/,
+  );
+});
+
+test("a module-level const name is a valid default", () => {
+  expectOk([
+    'const fallback = "anon"',
+    'def greet(name: string = fallback) {',
+    '  log "${name}"',
+    "}",
+    "export def main() {",
+    "  greet()",
+    "}",
+  ]);
+});
+
+test("arity counts only required parameters: a defaulted trailing argument may be omitted", () => {
+  expectOk([
+    'def greet(a, name: string = "world") {',
+    '  log "${a}${name}"',
+    "}",
+    "export def main() {",
+    '  greet("x")',
+    "}",
+  ]);
+});
+
+test("too many arguments is still an error even with a defaulted parameter", () => {
+  expectError(
+    [
+      'def greet(name: string = "world") {',
+      '  log "${name}"',
+      "}",
+      "export def main() {",
+      '  greet("a", "b")',
+      "}",
+    ],
+    /def "greet" expects 0 to 1 argument\(s\).*but got 2/,
+  );
+});
+
+test("a T? argument into a defaulted slot compiles; into a required slot it still needs ??", () => {
+  expectOk([
+    'def greet(name: string = "world") {',
+    '  log "${name}"',
+    "}",
+    "export def main(who: string?) {",
+    "  greet(who)",
+    "}",
+  ]);
+  expectError(
+    [
+      'def takes(name: string) {',
+      '  log "${name}"',
+      "}",
+      "export def main(who: string?) {",
+      "  takes(who)",
+      "}",
+    ],
+    /"who" is optional; write who \?\? <default>/,
+  );
+});

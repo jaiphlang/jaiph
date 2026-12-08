@@ -135,6 +135,10 @@ def greet(name: string?) {
   return "hi ${name ?? "world"}"
 }
 
+def salute(name: string = "world", punct: string = "!") {
+  return "hello ${name}${punct}"
+}
+
 def owner_of(r: Report): string? {
   return r.meta.owner
 }
@@ -192,6 +196,8 @@ export def tour() {
   log "${g1}"
   const g2 = greet()
   log "${g2}"
+  const g3 = salute()
+  log "${g3}"
 
   const picks = [async prompt summarize(c.path) for c in r.changes]
   log "${picks}"

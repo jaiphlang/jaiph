@@ -254,8 +254,13 @@ function splitTopLevelCommas(content: string): { text: string; offset: number }[
   return parts;
 }
 
-/** True when `s` has an `=` outside any double-quoted string (a parameter default). */
-function hasUnquotedEquals(s: string): boolean {
+/**
+ * Index of the first top-level `=` outside a double-quoted string and outside any
+ * `{}` / `[]` group (the separator before a parameter default `name: T = value`),
+ * or -1. A `=` inside a record / array default is skipped.
+ */
+function topLevelEquals(s: string): number {
+  let depth = 0;
   let inStr = false;
   for (let i = 0; i < s.length; i += 1) {
     const ch = s[i]!;
@@ -264,9 +269,11 @@ function hasUnquotedEquals(s: string): boolean {
       continue;
     }
     if (ch === '"') inStr = true;
-    else if (ch === "=") return true;
+    else if (ch === "{" || ch === "[") depth += 1;
+    else if (ch === "}" || ch === "]") depth -= 1;
+    else if (ch === "=" && depth === 0) return i;
   }
-  return false;
+  return -1;
 }
 
 /** Index of the first top-level `:` in `s` (not inside `{}` / `[]` / `"…"`), or -1. */
@@ -292,7 +299,10 @@ function topLevelColon(s: string): number {
  * Input: the content between '(' and ')' (exclusive).
  * Returns validated, deduplicated parameter names. When `onType` is provided
  * (def headers, typed-records 7/11), a `name: type_expr` annotation calls it with
- * the type text; without it (mock defs, prompts) a type annotation is rejected.
+ * the type text; without it (mock defs) a type annotation is rejected. When
+ * `onDefault` is provided, a `name: T = value` default (parameter defaults) calls
+ * it with the type text, the default text, and the default's start column;
+ * without it a default is rejected.
  */
 export function parseParamList(
   filePath: string,
@@ -300,6 +310,15 @@ export function parseParamList(
   lineNo: number,
   baseCol = 1,
   onType?: (name: string, typeText: string, lineNo: number, col: number) => void,
+  onDefault?: (
+    name: string,
+    typeText: string | undefined,
+    defaultText: string,
+    lineNo: number,
+    col: number,
+    defaultCol: number,
+  ) => void,
+  opts: { lenientNames?: boolean } = {},
 ): string[] {
   if (!content.trim()) return [];
   const names: string[] = [];
@@ -310,20 +329,14 @@ export function parseParamList(
   for (const { text: raw, offset } of splitTopLevelCommas(content)) {
     // 1-based column of the parameter's first non-space character on the line.
     const col = baseCol + offset + (raw.length - raw.trimStart().length);
-    // A declaration-site default (`x = "v"` or `x: T? = "v"`) is rejected before the
-    // colon split: optionality + `??` replace a default value (optional parameters, rule 6).
-    if (hasUnquotedEquals(raw)) {
-      fail(
-        filePath,
-        "default values are not supported; make the parameter optional (name: T?) and write ?? at the use site",
-        lineNo,
-        col,
-      );
-    }
-    const colonAt = topLevelColon(raw);
-    const name = (colonAt === -1 ? raw : raw.slice(0, colonAt)).trim();
-    const typeText = colonAt === -1 ? undefined : raw.slice(colonAt + 1).trim();
-    if (!name && typeText === undefined) {
+    // Split off a declaration-site default (`name: T = value`, parameter defaults)
+    // at the first top-level `=`; the declaration part is then split on its colon.
+    const eqIdx = topLevelEquals(raw);
+    const declPart = eqIdx === -1 ? raw : raw.slice(0, eqIdx);
+    const colonAt = topLevelColon(declPart);
+    const name = (colonAt === -1 ? declPart : declPart.slice(0, colonAt)).trim();
+    const typeText = colonAt === -1 ? undefined : declPart.slice(colonAt + 1).trim();
+    if (!name && typeText === undefined && eqIdx === -1) {
       fail(filePath, "empty parameter name in parameter list", lineNo);
     }
     // Optionality is written on the type (`name: string?`), never on the name
@@ -331,20 +344,43 @@ export function parseParamList(
     if (name.endsWith("?")) {
       fail(filePath, "optional is written on the type: name: string?", lineNo, col);
     }
-    if (typeText !== undefined && onType === undefined) {
-      fail(filePath, "parameters are bare names; default values and types are not supported", lineNo, col);
-    }
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
       fail(filePath, `invalid parameter name "${name}"; must be an identifier`, lineNo);
     }
-    if (JAIPH_KEYWORDS.has(name)) {
-      fail(filePath, `parameter name "${name}" is a reserved keyword`, lineNo);
+    // Named-prompt parameters are free text substitution names (`lenientNames`): they
+    // may shadow a keyword (`log`) and are not deduplicated, as before. `def` / mock
+    // parameters keep the reserved-keyword and duplicate checks.
+    if (!opts.lenientNames) {
+      if (JAIPH_KEYWORDS.has(name)) {
+        fail(filePath, `parameter name "${name}" is a reserved keyword`, lineNo);
+      }
+      if (seen.has(name)) {
+        fail(filePath, `duplicate parameter name "${name}"`, lineNo);
+      }
+      seen.add(name);
     }
-    if (seen.has(name)) {
-      fail(filePath, `duplicate parameter name "${name}"`, lineNo);
-    }
-    seen.add(name);
     names.push(name);
+    if (eqIdx !== -1) {
+      // `name: T = value` — a defaulted parameter is an optional call slot, so it
+      // joins the trailing optional group. Without `onDefault` (mock defs) a
+      // default is rejected, as before.
+      if (onDefault === undefined) {
+        fail(
+          filePath,
+          "default values are not supported; make the parameter optional (name: T?) and write ?? at the use site",
+          lineNo,
+          col,
+        );
+      }
+      const defaultText = raw.slice(eqIdx + 1);
+      const defaultCol = baseCol + offset + eqIdx + 1;
+      onDefault(name, typeText, defaultText, lineNo, col, defaultCol);
+      sawOptional = true;
+      continue;
+    }
+    if (typeText !== undefined && onType === undefined) {
+      fail(filePath, "parameters are bare names; default values and types are not supported", lineNo, col);
+    }
     // A parameter is optional when its type carries a trailing `?`; an untyped
     // parameter is a required string.
     const isOptional = typeText !== undefined && /\?\s*$/.test(typeText);

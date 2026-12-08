@@ -312,19 +312,29 @@ function validateNamedPromptCall(
   validateNoShellRedirection(ctx.diag, ctx.ast.filePath, loc, "prompt", expr.args);
   validateRef({ value: ref, loc }, ctx.ast, ctx.refCtx, { mode: "expect", expect: PROMPT_REF_EXPECT });
   const def = resolvePromptDef(ref, ctx.ast, ctx.refCtx);
+  // A defaulted prompt parameter (`prompt greet(name: string = "x")`, parameter
+  // defaults) is an optional call slot: a trailing argument may be omitted, and a
+  // `T?` argument into its slot is accepted (rule 4).
+  const optionalSlots = new Set<number>();
   if (def) {
+    const defaulted = new Set(Object.keys(def.paramDefaults ?? {}));
+    def.params.forEach((p, i) => {
+      if (defaulted.has(p)) optionalSlots.add(i);
+    });
+    const required = def.params.filter((p) => !defaulted.has(p)).length;
     const argCount = expr.args?.length ?? 0;
-    if (argCount !== def.params.length) {
+    if (argCount < required || argCount > def.params.length) {
+      const expected = required === def.params.length ? `${def.params.length}` : `${required} to ${def.params.length}`;
       ctx.diag.error(
         ctx.ast.filePath,
         loc.line,
         loc.col,
         "E_VALIDATE",
-        `prompt "${ref}" expects ${def.params.length} argument(s) (${def.params.join(", ") || "none"}), but got ${argCount}`,
+        `prompt "${ref}" expects ${expected} argument(s) (${def.params.join(", ") || "none"}), but got ${argCount}`,
       );
     }
   }
-  validateArgVarRefs(ctx.diag, ctx.ast.filePath, loc, expr.args, ctx.knownVars, ctx.recoverBindings, ctx);
+  validateArgVarRefs(ctx.diag, ctx.ast.filePath, loc, expr.args, ctx.knownVars, ctx.recoverBindings, ctx, optionalSlots);
 }
 
 /**

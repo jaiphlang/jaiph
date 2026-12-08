@@ -130,7 +130,10 @@ export default [
       // 2287 -> 2324: postfix `fold` — the interpreter owns `buildFold` (carry the
       // accumulator across sequential rounds, each a `[i]` child step) and the
       // `resolveCoalesceDefault` helper now shared with `resolveCoalesce`.
-      "max-lines": ["error", { max: 2324, skipBlankLines: true, skipComments: true }],
+      // 2324 -> 2387: parameter defaults — `executeDef` / `executeLocalDef` apply a
+      // declared default to an absent slot (reusing `resolveCoalesceDefault`), plus
+      // the shared `bindPromptParams` helper for the two named-prompt binding sites.
+      "max-lines": ["error", { max: 2387, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -170,7 +173,9 @@ export default [
       // 6 -> 7: postfix `fold` adds the validate-fold.ts sibling (source element
       // type, acc type `T`, starting-value assignability, async rejection, and the
       // per-`return`-against-`T` check); the body scoping / descent stays here.
-      "import/max-dependencies": ["error", { max: 7, ignoreTypeImports: true }],
+      // 7 -> 8: parameter defaults add the validate-param-default.ts sibling (default
+      // assignability + the module-const name check), checked at the def header.
+      "import/max-dependencies": ["error", { max: 8, ignoreTypeImports: true }],
       // 454 -> 459: optional parameters (`name: T?`) seed the def's optional-value
       // map so a bare body use needs `??` (rule 3).
       // 459 -> 483: array indexing / length — the `numberVars` tracking (flat helper,
@@ -181,7 +186,9 @@ export default [
       // `bindFoldVar` binder, the `ReturnCheck` indirection, and the const / return
       // fold hooks. These need `descend` / `childScope` / `litCtxFor`, so they stay
       // here rather than in the validate-fold.ts sibling.
-      "max-lines": ["error", { max: 538, skipBlankLines: true, skipComments: true }],
+      // 538 -> 548: parameter defaults — the per-defaulted-param assignability /
+      // non-const-name check, run against the def's module-const scope and litCtx.
+      "max-lines": ["error", { max: 548, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -197,7 +204,10 @@ export default [
       // 408 -> 433: optional parameters (`name: T?`) add the callee optional-slot
       // lookup, the required/optional-aware arity range, and the optional-slot-aware
       // bare-argument check (rule 4).
-      "max-lines": ["error", { max: 433, skipBlankLines: true, skipComments: true }],
+      // 433 -> 442: parameter defaults fold a callee's defaulted params into the
+      // optional-slot set (`lookupCalleeParams`) and widen the `resolvePromptDef`
+      // return shape with `paramTypes` / `paramDefaults`.
+      "max-lines": ["error", { max: 442, skipBlankLines: true, skipComments: true }],
     },
   },
 ];

@@ -3,6 +3,7 @@ import type { TypeExpr } from "../prompt-schema";
 import type { Trivia } from "../parser";
 import {
   decodeTripleQuotedInner,
+  emitCoalesceDefault,
   emitComments,
   emitFencedScriptBodyLines,
   returnsClause,
@@ -31,10 +32,29 @@ const RECORD_WIDTH = 80;
  * unannotated parameter is emitted bare, exactly as before.
  */
 export function renderDefParams(def: Def): string {
-  const optional = new Set(def.paramOptional ?? []);
-  return def.params
+  return renderParams(def.params, def.paramTypes, def.paramOptional, def.paramDefaults);
+}
+
+/**
+ * Render a parameter list from its parallel maps: a `: Type` suffix on each
+ * annotated parameter, a trailing `?` on each optional one, and a ` = default`
+ * suffix on each defaulted one (`def greet(name: string = "world")`, parameter
+ * defaults). Shared by `def` and named-`prompt` headers.
+ */
+export function renderParams(
+  params: string[],
+  paramTypes: Def["paramTypes"],
+  paramOptional: Def["paramOptional"],
+  paramDefaults: Def["paramDefaults"],
+): string {
+  const optional = new Set(paramOptional ?? []);
+  return params
     .map((p) => {
-      const t = def.paramTypes?.[p];
+      const d = paramDefaults?.[p];
+      const t = paramTypes?.[p];
+      if (d !== undefined && t !== undefined) {
+        return `${p}: ${renderTypeInline(t)} = ${emitCoalesceDefault(d)}`;
+      }
       if (t === undefined) return p;
       return `${p}: ${renderTypeInline(t)}${optional.has(p) ? "?" : ""}`;
     })
@@ -128,7 +148,8 @@ export function emitPromptDecl(
   for (const c of emitComments(prompt.comments)) lines.push(`${ci}${c}`);
   const prefix = exported ? "export " : "";
   const useClause = emitUseClause(prompt.use);
-  const header = `${ci}${prefix}prompt ${prompt.name}(${prompt.params.join(", ")})${useClause} = `;
+  const paramList = renderParams(prompt.params, prompt.paramTypes, undefined, prompt.paramDefaults);
+  const header = `${ci}${prefix}prompt ${prompt.name}(${paramList})${useClause} = `;
   const returns = returnsClause(prompt);
   if (tn(trivia, prompt).bodyKind === "triple_quoted") {
     const inner = decodeTripleQuotedInner(prompt.raw);

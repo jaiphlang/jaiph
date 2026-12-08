@@ -150,3 +150,33 @@ const alias = other
   (identifier)
   (operator)
   (identifier))
+
+==================
+Parameter defaults on a def and a named prompt
+==================
+
+def greet(name: string = "world", punct: string = "!") {
+  log "hi"
+}
+prompt ask(name: string = "world") = "Hi"
+
+---
+
+(source_file
+  (identifier)
+  (identifier)
+  (identifier)
+  (operator)
+  (string)
+  (identifier)
+  (identifier)
+  (operator)
+  (string)
+  (string)
+  (identifier)
+  (identifier)
+  (identifier)
+  (operator)
+  (string)
+  (operator)
+  (string))

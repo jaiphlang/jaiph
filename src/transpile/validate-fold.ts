@@ -77,8 +77,12 @@ export function expandFoldAccType(fold: Fold, ctx: ValidatorCtx): TypeExpr | und
   return expanded.type;
 }
 
-/** Turn the starting value into the `Expr` the shared assignability check reads. */
-function initExpr(init: CoalesceDefault): Expr {
+/**
+ * Turn a `CoalesceDefault` (a `??` default, a fold starting value, or a parameter
+ * default) into the `Expr` the shared assignability check reads. Shared with the
+ * parameter-default check (`validate-param-default.ts`).
+ */
+export function coalesceDefaultToExpr(init: CoalesceDefault): Expr {
   if (init.kind === "data_lit") return init.value;
   if (init.kind === "name") return { kind: "literal", raw: init.name };
   return { kind: "literal", raw: init.raw };
@@ -96,7 +100,7 @@ export function checkFoldInit(fold: Fold, accType: TypeExpr, ctx: ValidatorCtx):
       return;
     }
   }
-  const res = checkLiteralAgainst(initExpr(fold.init), accType, litCtxOf(ctx));
+  const res = checkLiteralAgainst(coalesceDefaultToExpr(fold.init), accType, litCtxOf(ctx));
   if (!res.ok) {
     ctx.diag.error(file, line, col, "E_VALIDATE", `fold starting value is not assignable to ${foldTypeName(accType)}: ${res.message}`);
   }

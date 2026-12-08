@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import type { jaiphModule, Def } from "../../types";
+import type { jaiphModule, Def, CoalesceDefault, Expr } from "../../types";
 import type { TypeExpr } from "../../prompt-schema";
 import { expandType, type TypeWorld } from "../../type-world";
 import { typeToJsonSchema, UNTYPED_PARAM_SCHEMA, type JsonSchema } from "../../type-json-schema";
@@ -30,6 +30,12 @@ export interface McpToolSpec {
   paramTypes?: Record<string, TypeExpr>;
   /** Names of optional parameters (`def f(x: T?)`), omittable at the entry. */
   optionalParams?: string[];
+  /**
+   * Names of defaulted parameters (`def f(x: T = default)`, parameter defaults),
+   * omittable at the entry (an omitted one takes its default). The default value is
+   * also advertised in the input schema's `default`.
+   */
+  defaultParams?: string[];
   /**
    * JSON Schema of a definite record return (`def f(): T`, `T` a record). Present
    * only then; `tools/list` advertises it as `outputSchema` and a successful call
@@ -160,14 +166,56 @@ function schemaForParams(
   const properties: Record<string, JsonSchema> = {};
   const required: string[] = [];
   const optional = new Set(wf.paramOptional ?? []);
+  const defaults = wf.paramDefaults ?? {};
   for (const p of wf.params) {
     const base = p in expandedTypes ? typeToJsonSchema(expandedTypes[p]!) : { ...UNTYPED_PARAM_SCHEMA };
-    properties[p] = p in descriptions ? { ...base, description: descriptions[p] } : base;
-    if (!optional.has(p)) required.push(p);
+    let prop: JsonSchema = p in descriptions ? { ...base, description: descriptions[p] } : base;
+    // A defaulted parameter carries its default value as JSON and is left out of
+    // `required` (parameter defaults, rule 6).
+    if (p in defaults) {
+      const json = coalesceDefaultToJson(defaults[p]!);
+      if (json !== undefined) prop = { ...prop, default: json };
+    }
+    properties[p] = prop;
+    if (!optional.has(p) && !(p in defaults)) required.push(p);
   }
   const schema: McpInputSchema = { type: "object", properties, additionalProperties: false };
   if (required.length > 0) schema.required = required;
   return schema;
+}
+
+/**
+ * The JSON value a parameter default advertises in its schema `default`: a string /
+ * number / boolean / record / array literal becomes that value. A bare-const-name
+ * default resolves to no static value here (the runtime applies it), so it is left
+ * out of the schema while the parameter still stays out of `required`.
+ */
+function coalesceDefaultToJson(d: CoalesceDefault): unknown {
+  if (d.kind === "name") return undefined;
+  if (d.kind === "data_lit") return exprLiteralToJson(d.value);
+  try {
+    return JSON.parse(d.raw);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Convert a data-only literal `Expr` (record / array / scalar) to its JSON value. */
+function exprLiteralToJson(e: Expr): unknown {
+  if (e.kind === "literal") {
+    try {
+      return JSON.parse(e.raw);
+    } catch {
+      return e.raw;
+    }
+  }
+  if (e.kind === "array_lit") return e.elements.map(exprLiteralToJson);
+  if (e.kind === "record_lit") {
+    const out: Record<string, unknown> = {};
+    for (const f of e.fields) out[f.name] = exprLiteralToJson(f.value);
+    return out;
+  }
+  return undefined;
 }
 
 /**
@@ -203,6 +251,7 @@ function buildTool(
     inputSchema: schemaForParams(wf, expandedTypes, paramDescriptions),
     ...(Object.keys(expandedTypes).length > 0 ? { paramTypes: expandedTypes } : {}),
     ...(wf.paramOptional && wf.paramOptional.length > 0 ? { optionalParams: [...wf.paramOptional] } : {}),
+    ...(wf.paramDefaults && Object.keys(wf.paramDefaults).length > 0 ? { defaultParams: Object.keys(wf.paramDefaults) } : {}),
     ...(outputSchema !== undefined ? { outputSchema } : {}),
   };
 }

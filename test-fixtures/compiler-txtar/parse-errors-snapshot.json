@@ -2267,19 +2267,19 @@
     "code": "E_PARSE",
     "message": "if right side must be a string or regex literal: if <name> == \"value\" { … }"
   },
-  "parameter with a default value": {
+  "an untyped parameter default needs a type": {
     "file": "input.jh",
     "line": 1,
     "col": 17,
     "code": "E_PARSE",
-    "message": "default values are not supported; make the parameter optional (name: T?) and write ?? at the use site"
+    "message": "a parameter default needs a type: write a: string = \"x\""
   },
-  "optional parameter with a default value is rejected at the use site": {
+  "a parameter is either optional or has a default, not both": {
     "file": "input.jh",
     "line": 1,
     "col": 17,
     "code": "E_PARSE",
-    "message": "default values are not supported; make the parameter optional (name: T?) and write ?? at the use site"
+    "message": "a parameter is either optional (T?) or has a default, not both"
   },
   "optional parameter written on the name (bare name?) is rejected": {
     "file": "input.jh",

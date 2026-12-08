@@ -15,7 +15,7 @@ import {
   scanInlineCaptures,
   shebangForLang,
 } from "../../parser";
-import type { Arg, CatchBody, Coalesce, CondOperand, CondOperator, Def, Expr, LocalDecl, MatchExprDef, MatchPatternDef, StepDef, TypeRef } from "../../types";
+import type { Arg, CatchBody, Coalesce, CondOperand, CondOperator, Def, Expr, LocalDecl, MatchExprDef, MatchPatternDef, PromptDef, StepDef, TypeRef } from "../../types";
 import {
   executePrompt,
   modelForStepEvent,
@@ -904,15 +904,31 @@ export class NodeWorkflowRuntime {
       // non-trailing optional hole with {@link ABSENT_ARG}. An explicit `""` is a
       // present empty string, never absent (rule 5).
       const absentParams = new Set<string>();
-      resolved.def.params.forEach((name, i) => {
+      const defaults = resolved.def.paramDefaults;
+      for (let i = 0; i < resolved.def.params.length; i += 1) {
+        const name = resolved.def.params[i]!;
         const absent = i >= args.length || absentArgs?.has(i) || args[i] === ABSENT_ARG;
-        if (absent) {
-          metadataVars.delete(name);
-          absentParams.add(name);
-        } else {
+        if (!absent) {
           metadataVars.set(name, args[i]!);
+          continue;
         }
-      });
+        // An absent argument to a defaulted parameter (`name: T = default`) binds the
+        // default instead of leaving the parameter absent, so absence never reaches
+        // the body (parameter defaults, rule 4/7). The default resolves against the
+        // module consts already in `metadataVars`.
+        const d = defaults?.[name];
+        if (d !== undefined) {
+          const resolvedDefault = await this.resolveCoalesceDefault(
+            { filePath: resolved.filePath, vars: metadataVars, env: scope.env, records: scope.records },
+            d,
+          );
+          if (!resolvedDefault.ok) return resolvedDefault.result;
+          metadataVars.set(name, resolvedDefault.value);
+          continue;
+        }
+        metadataVars.delete(name);
+        absentParams.add(name);
+      }
       // Root entry (`runMain`, inheritCallerMetadataScope=false): apply entry module + workflow metadata.
       // Nested cross-module `run`: layer callee module + workflow metadata on top of the caller's
       // effective env (same mechanics as root entry, respecting `${NAME}_LOCKED`).  A module's
@@ -999,14 +1015,29 @@ export class NodeWorkflowRuntime {
       // binds the parameter as absent, overriding any inherited same-named binding
       // (optional values, rule 7).
       const absentParams = new Set<string>();
-      def.params.forEach((name, i) => {
-        if (i >= args.length || absentArgs?.has(i)) {
-          childVars.delete(name);
-          absentParams.add(name);
-        } else {
+      const defaults = def.paramDefaults;
+      for (let i = 0; i < def.params.length; i += 1) {
+        const name = def.params[i]!;
+        if (!(i >= args.length || absentArgs?.has(i) || args[i] === ABSENT_ARG)) {
           childVars.set(name, args[i]!);
+          continue;
         }
-      });
+        // An absent argument to a defaulted parameter binds the default (parameter
+        // defaults, rule 4/7); the default resolves against the enclosing scope the
+        // nested def closes over.
+        const d = defaults?.[name];
+        if (d !== undefined) {
+          const resolvedDefault = await this.resolveCoalesceDefault(
+            { filePath: callerScope.filePath, vars: childVars, env: callerScope.env, records: callerScope.records },
+            d,
+          );
+          if (!resolvedDefault.ok) return resolvedDefault.result;
+          childVars.set(name, resolvedDefault.value);
+          continue;
+        }
+        childVars.delete(name);
+        absentParams.add(name);
+      }
       const childScope: Scope = {
         filePath: callerScope.filePath,
         vars: childVars,
@@ -2460,6 +2491,40 @@ export class NodeWorkflowRuntime {
    * scope, and computes the `use` env (granted host keys) injected on top of the
    * scrubbed agent env.
    */
+  /**
+   * Bind a named prompt's parameters positionally into `childVars`, applying a
+   * declared default (`prompt greet(name: string = "x")`, parameter defaults) when
+   * the argument is omitted or an absent `T?` source — so absence never reaches the
+   * body. A missing argument to a parameter without a default binds `""`, as before.
+   * Returns a failure `StepResult` if a default could not resolve, else `undefined`.
+   */
+  private async bindPromptParams(
+    prompt: PromptDef,
+    argValues: string[],
+    absentArgs: Set<number>,
+    childVars: Map<string, string>,
+    defaultScope: Scope,
+  ): Promise<StepResult | undefined> {
+    const defaults = prompt.paramDefaults;
+    for (let i = 0; i < prompt.params.length; i += 1) {
+      const name = prompt.params[i]!;
+      const absent = i >= argValues.length || absentArgs.has(i);
+      if (!absent) {
+        childVars.set(name, argValues[i]!);
+        continue;
+      }
+      const d = defaults?.[name];
+      if (d !== undefined) {
+        const resolvedDefault = await this.resolveCoalesceDefault({ ...defaultScope, vars: childVars }, d);
+        if (!resolvedDefault.ok) return resolvedDefault.result;
+        childVars.set(name, resolvedDefault.value);
+        continue;
+      }
+      childVars.set(name, "");
+    }
+    return undefined;
+  }
+
   /** Resolve a prompt's `returns` to schema fields (defensive: compiler validated it). */
   private async resolvePromptInvocation(
     scope: Scope,
@@ -2477,10 +2542,17 @@ export class NodeWorkflowRuntime {
       const local = scope.locals?.get(expr.name);
       if (local?.kind === "prompt") {
         const prompt = local.prompt;
-        const argValues = await this.resolveArgs(scope, expr.args);
+        const absentArgs = new Set<number>();
+        const argValues = await this.resolveArgs(scope, expr.args, absentArgs);
         if (!Array.isArray(argValues)) return { ok: false, result: argValues };
         const childVars = new Map(scope.vars);
-        prompt.params.forEach((p, i) => childVars.set(p, argValues[i] ?? ""));
+        const bindErr = await this.bindPromptParams(prompt, argValues, absentArgs, childVars, {
+          filePath: scope.filePath,
+          vars: childVars,
+          env: scope.env,
+          records: scope.records,
+        });
+        if (bindErr) return { ok: false, result: bindErr };
         // Clone handles (not share via spread) so the body's force of an
         // enclosing handle var does not mutate the caller's binding.
         const promptScope: Scope = { ...scope, vars: childVars, handles: cloneHandles(scope) };
@@ -2498,12 +2570,18 @@ export class NodeWorkflowRuntime {
     if (!resolved) {
       return { ok: false, result: { status: 1, output: "", error: `Unknown prompt: ${expr.name}` } };
     }
-    const argValues = await this.resolveArgs(scope, expr.args);
+    const absentArgs = new Set<number>();
+    const argValues = await this.resolveArgs(scope, expr.args, absentArgs);
     if (!Array.isArray(argValues)) return { ok: false, result: argValues };
     // Definition-site scope: only the prompt's params + its module `const`s are
     // visible in the body (caller locals are not), mirroring a def call.
     const childVars = this.newScopeVars(resolved.filePath, undefined, scope.env);
-    resolved.prompt.params.forEach((p, i) => childVars.set(p, argValues[i] ?? ""));
+    const bindErr = await this.bindPromptParams(resolved.prompt, argValues, absentArgs, childVars, {
+      filePath: resolved.filePath,
+      vars: childVars,
+      env: scope.env,
+    });
+    if (bindErr) return { ok: false, result: bindErr };
     // A module named prompt is a definition-site scope: caller locals (and so
     // caller handles) are not visible — drop them rather than inherit via spread.
     const promptScope: Scope = { ...scope, filePath: resolved.filePath, vars: childVars, handles: undefined };

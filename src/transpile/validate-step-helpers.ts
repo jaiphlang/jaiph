@@ -9,7 +9,7 @@ export { validateCoalesce } from "./validate-coalesce";
 export { optionalUseMessage, resolveSourceInfo } from "./validate-field-path";
 import { classifyLiteralField } from "../literal-field";
 export { checkCondOperandRef, checkPlainSubjectNumeric, checkSubjectLeaf, resolveForSource, resolveSubjectLeaf, validateDottedRef, wholeInterpolationPath } from "./validate-field-path";
-import type { Arg, Expr, jaiphModule, TypeRef } from "../types";
+import type { Arg, CoalesceDefault, Expr, jaiphModule, TypeRef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import {
   lookupKind,
@@ -377,8 +377,13 @@ function lookupCalleeParams(
   ast: jaiphModule,
   refCtx: RefResolutionContext,
 ): { params: string[]; optional: Set<string> } | undefined {
-  const pick = (wf: { params: string[]; paramOptional?: string[] } | undefined) =>
-    wf ? { params: wf.params, optional: new Set(wf.paramOptional ?? []) } : undefined;
+  // A defaulted parameter (`name: T = x`, parameter defaults) is an optional call
+  // slot exactly like a `T?` one: the arity count treats it as not required and a
+  // `T?` argument into its slot is accepted.
+  const pick = (wf: { params: string[]; paramOptional?: string[]; paramDefaults?: Record<string, unknown> } | undefined) =>
+    wf
+      ? { params: wf.params, optional: new Set([...(wf.paramOptional ?? []), ...Object.keys(wf.paramDefaults ?? {})]) }
+      : undefined;
   const parts = ref.split(".");
   if (parts.length === 1) {
     const name = parts[0];
@@ -404,7 +409,14 @@ export function resolvePromptDef(
   ref: string,
   ast: jaiphModule,
   refCtx: RefResolutionContext,
-): { params: string[]; returns?: string; returnsRef?: TypeRef; modulePath: string } | undefined {
+): {
+  params: string[];
+  paramTypes?: Record<string, TypeExpr>;
+  paramDefaults?: Record<string, CoalesceDefault>;
+  returns?: string;
+  returnsRef?: TypeRef;
+  modulePath: string;
+} | undefined {
   const parts = ref.split(".");
   if (parts.length === 1) {
     const nested = refCtx.localPromptsByName?.get(parts[0]);

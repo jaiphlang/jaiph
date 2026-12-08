@@ -241,3 +241,40 @@ test("codex backend: named prompt `use` + --env grant reaches the request env; a
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("named prompt applies a parameter default when the argument is omitted", async () => {
+  const root = mkdtempSync(join(tmpdir(), "jaiph-named-prompt-default-"));
+  try {
+    const jh = join(root, "flow.jh");
+    writeFileSync(
+      jh,
+      [
+        'prompt analyze(name: string = "world") = "Look at ${name}"',
+        "export def main() {",
+        '  const out = prompt analyze()',
+        "  return out",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const agent = join(root, "echo-agent");
+    writeEchoAgent(agent);
+    const runtime = new NodeWorkflowRuntime(buildRuntimeGraph(jh), {
+      env: {
+        ...process.env,
+        JAIPH_RUNS_DIR: join(root, ".jaiph", "runs"),
+        JAIPH_AGENT_BACKEND: "cursor",
+        JAIPH_AGENT_COMMAND: agent,
+        JAIPH_WORKSPACE: root,
+      },
+      cwd: root,
+      suppressLiveEvents: true,
+    });
+    const status = await runtime.runMain([]);
+    assert.equal(status, 0);
+    const value = readFileSync(join(runtime.getRunDir(), "return_value.txt"), "utf8");
+    assert.match(value, /Look at world/, "an omitted argument must bind the parameter default");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

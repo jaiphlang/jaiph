@@ -91,6 +91,20 @@ test("positionalToolArgs drops a trailing omitted optional (so the entry binds i
   assert.deepEqual(positionalToolArgs(s, { p: '{"x":1}', note: "hi" }), ['{"x":1}', "hi"]);
 });
 
+test("a defaulted parameter may be omitted and is left out of the args (the run applies the default)", () => {
+  const s = spec({
+    params: ["name", "who"],
+    paramTypes: { who: { kind: "scalar", type: "string" } },
+    defaultParams: ["who"],
+  });
+  assert.deepEqual(validateToolArgs(s, { name: "x" }), { ok: true, args: { name: "x" } });
+  // Trailing defaulted param omitted → dropped from the argv, so the entry applies
+  // the default from a short argv.
+  assert.deepEqual(positionalToolArgs(s, { name: "x" }), ["x"]);
+  // Present → used as is.
+  assert.deepEqual(positionalToolArgs(s, { name: "x", who: "Ann" }), ["x", "Ann"]);
+});
+
 test("positionalToolArgs marks a non-trailing omitted optional absent, never \"\"", () => {
   const s = spec({
     params: ["note", "target"],
