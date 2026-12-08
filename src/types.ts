@@ -357,6 +357,17 @@ export interface Def {
    * left unbound. Absent when no parameter is optional.
    */
   paramOptional?: string[];
+  /**
+   * Declared defaults for parameters written `name: T = default` (parameter
+   * defaults), keyed by parameter name. The type is required (an untyped
+   * `name = x` is `E_PARSE`) and definite (`name: T? = x` is `E_PARSE`); the
+   * value takes the same forms as a `??` default / fold starting value and must
+   * be assignable to `T`. A defaulted parameter is an optional call slot: a
+   * trailing argument may be omitted, and an omitted or absent `T?` argument
+   * falls back to the default at the call that binds it (so absence never reaches
+   * the body). Absent when no parameter has a default.
+   */
+  paramDefaults?: Record<string, CoalesceDefault>;
   comments: string[];
   steps: StepDef[];
   /**
@@ -412,6 +423,20 @@ export interface PromptDef {
   name: string;
   /** Named parameters declared on the definition (`()` means none). */
   params: string[];
+  /**
+   * Declared parameter types, keyed by name. A prompt parameter is otherwise
+   * text (untyped); a type appears only on a defaulted parameter
+   * (`prompt greet(name: string = "world")`, parameter defaults), where the type
+   * is required so the default can be checked. Absent when no parameter carries
+   * a default.
+   */
+  paramTypes?: Record<string, TypeExpr>;
+  /**
+   * Declared defaults for parameters written `name: T = default` (parameter
+   * defaults), keyed by name. Same shape and rules as {@link Def.paramDefaults}.
+   * Absent when no parameter has a default.
+   */
+  paramDefaults?: Record<string, CoalesceDefault>;
   comments: string[];
   /** JSON-quoted prompt body text (same shape as an anonymous prompt `Expr.raw`). */
   raw: string;

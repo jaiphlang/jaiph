@@ -341,14 +341,17 @@ export function bindEntryArgs(
   args: string[],
   world: TypeWorld,
 ): { ok: true } | { ok: false; error: string } {
-  const optional = new Set(def.paramOptional ?? []);
+  // A defaulted parameter (`name: T = default`, parameter defaults) is an optional
+  // entry slot: an omitted argument takes the default, applied by `executeDef` when
+  // it binds the parameters. Here it is treated exactly like a `T?` optional.
+  const optional = new Set([...(def.paramOptional ?? []), ...Object.keys(def.paramDefaults ?? {})]);
   for (let i = 0; i < def.params.length; i += 1) {
     const name = def.params[i]!;
     // An omitted parameter: a trailing argument left off the entry (fewer args than
     // params) or the explicit {@link ABSENT_ARG} marker the MCP / serve argv builder
-    // leaves in a non-trailing optional's slot. A missing optional is absent (left
-    // unbound); a missing required one fails before any step runs. An explicit `""`
-    // is a present empty string, not absent (rule 5).
+    // leaves in a non-trailing optional's slot. A missing optional / defaulted one is
+    // absent here (the default is bound later); a missing required one fails before
+    // any step runs. An explicit `""` is a present empty string, not absent (rule 5).
     if (i >= args.length || args[i] === ABSENT_ARG) {
       if (optional.has(name)) continue;
       return { ok: false, error: `missing argument "${name}"` };

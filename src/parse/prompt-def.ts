@@ -1,6 +1,8 @@
-import type { PromptDef } from "../types";
+import type { CoalesceDefault, PromptDef } from "../types";
+import type { TypeExpr } from "../prompt-schema";
 import { createTrivia, type Trivia } from "./trivia";
-import { fail } from "./core";
+import { fail, parseParamList } from "./core";
+import { parseParamDefault } from "./param-default";
 import { parsePromptStep } from "./prompt";
 import { declHead, isPunct, type BodyCursor } from "./body-cursor";
 import { parseUseClauseKeys, useClauseAndEquals } from "./scripts";
@@ -55,21 +57,26 @@ export function parsePromptDefBlock(
 
   const isExported = head.at === 1;
   const promptName = head.name.text;
-  const params = raw
-    .slice(open!.col, close)
-    .split(",")
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0);
-  for (const p of params) {
-    // A typed prompt parameter (`r: Review`) is rejected: prompt bodies are text,
-    // so their parameters are always strings (typed-records 7/11).
-    if (p.includes(":")) {
-      fail(filePath, "prompt parameters are text", lineNo);
-    }
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(p)) {
-      fail(filePath, `invalid prompt parameter name "${p}"`, lineNo);
-    }
-  }
+  // A bare typed prompt parameter (`r: Review`) stays E_PARSE — prompt bodies are
+  // text (typed-records 7/11) — but a defaulted parameter (`name: string = "x"`,
+  // parameter defaults) may carry a type, since a default needs one to be checked.
+  const paramTypes: Record<string, TypeExpr> = {};
+  const paramDefaults: Record<string, CoalesceDefault> = {};
+  const params = parseParamList(
+    filePath,
+    raw.slice(open!.col, close),
+    lineNo,
+    open!.col + 1,
+    (_name, _typeText, typeLineNo) => {
+      fail(filePath, "prompt parameters are text", typeLineNo);
+    },
+    (paramName, typeText, defaultText, defLineNo, col, defaultCol) => {
+      const { type, value } = parseParamDefault(filePath, paramName, typeText, defaultText, defLineNo, col, defaultCol);
+      paramTypes[paramName] = type;
+      paramDefaults[paramName] = value;
+    },
+    { lenientNames: true },
+  );
   const useKeys = eq.use !== undefined ? parseUseClauseKeys(filePath, eq.use, lineNo) : undefined;
   const rhs = raw.slice(eq.afterEq).trim();
 
@@ -97,6 +104,8 @@ export function parsePromptDefBlock(
   const promptDef: PromptDef = {
     name: promptName,
     params,
+    ...(Object.keys(paramTypes).length > 0 ? { paramTypes } : {}),
+    ...(Object.keys(paramDefaults).length > 0 ? { paramDefaults } : {}),
     comments: pendingComments,
     raw: body.raw,
     ...(body.returns !== undefined ? { returns: body.returns } : {}),

@@ -6,6 +6,7 @@ import { validatePromptDefBody } from "./validate-prompt-def";
 import { defReturnRecordType, returnsType, validateScriptReturns } from "./validate-types";
 import { constRecordType, optionalUseMessage, resolveForSource, resolveSourceInfo, wholeInterpolationPath } from "./validate-field-path";
 import { checkFoldInit, checkFoldReturn, expandFoldAccType, foldElementType, rejectAsyncInFold } from "./validate-fold";
+import { checkParamDefault } from "./validate-param-default";
 import {
   DEF_SCOPE,
   localDeclName,
@@ -619,6 +620,21 @@ export function validateDef(
     bindings: new Map(def.params.map((p) => [p, { kind: "parameter", line: def.loc.line }])),
     pending: new Set(),
   };
+
+  // Parameter defaults (`name: T = default`): each default is read by the shared
+  // reader and must be assignable to the parameter's declared type; a bare-name
+  // default must resolve to a name visible where the def is declared (a module
+  // const / enclosing binding), never one of this def's own parameters.
+  if (def.paramDefaults) {
+    const knownConsts = new Set<string>([...inheritedKnownVars, ...envNames]);
+    const defaultLitCtx = litCtxFor(root);
+    for (const [p, d] of Object.entries(def.paramDefaults)) {
+      const paramType = paramRecordTypes.get(p);
+      if (paramType === undefined) continue; // an unresolvable type was already reported
+      diag.capture(() => checkParamDefault(diag, filePath, p, d, paramType, knownConsts, defaultLitCtx, def.loc));
+    }
+  }
+
   descend(def.steps, root, undefined);
 
   // Definite return: a typed def whose body can finish without returning is

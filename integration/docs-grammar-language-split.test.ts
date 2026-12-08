@@ -48,7 +48,10 @@ function grammarBody(): { lines: string[]; text: string } {
 // a syntax production, not a semantic table (meaning lives in language.md).
 // 381 -> 383: the `fold` EBNF production plus its validation-catalog rule (12) —
 // again syntax + an error-code line, not a semantic table (meaning in language.md).
-const GRAMMAR_BODY_CAP = 383;
+// 383 -> 386: parameter defaults — the `def_param` / `prompt_param` /
+// `coalesce_default` EBNF productions (`name: T = default`), still syntax not
+// semantics (the meaning lives in language.md#typed-parameters).
+const GRAMMAR_BODY_CAP = 386;
 
 test("docs-split: grammar.md body is at most 380 lines (semantic tables removed)", () => {
   const { lines } = grammarBody();

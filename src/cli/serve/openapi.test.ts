@@ -98,6 +98,20 @@ test("param descriptions from # name: lines flow into the OpenAPI request schema
   assert.equal(doc.paths["/deploy"].post.description, "Deploys the service.");
 });
 
+test("a defaulted parameter carries a schema default and is left out of the request body's required", () => {
+  const tools = toolsFrom(
+    [
+      "export def greet(name, who: string = \"world\") {",
+      '  return "${name}${who}"',
+      "}",
+    ].join("\n"),
+  );
+  const doc = buildOpenApi(tools, SERVER_INFO) as any;
+  const schema = doc.paths["/greet"].post.requestBody.content["application/json"].schema;
+  assert.equal(schema.properties.who.default, "world");
+  assert.deepEqual(schema.required, ["name"]);
+});
+
 test("buildOpenApi validates for a multi-tool exported module too", async () => {
   const tools = toolsFrom(
     ["# Build.", "export def build(target) {", '  return "${target}"', "}", "", "# Deploy.", "export def deploy() {", '  return "ok"', "}", ""].join("\n"),

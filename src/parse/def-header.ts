@@ -1,8 +1,9 @@
-import type { StepDef } from "../types";
+import type { CoalesceDefault, StepDef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import { parseDefReturnType } from "../prompt-schema";
 import type { Token } from "./lexer";
 import { fail, failTypeParse, parseParamList } from "./core";
+import { parseParamDefault } from "./param-default";
 import { declHead, isPunct, keyOf } from "./body-cursor";
 
 // Def-header parsing shared by the module-level def parser (`defs.ts`) and the
@@ -27,6 +28,8 @@ export interface DefHeader {
    * when no parameter is optional.
    */
   paramOptional?: string[];
+  /** Defaults for parameters written `name: T = value` (parameter defaults), by name. */
+  paramDefaults?: Record<string, CoalesceDefault>;
 }
 
 /**
@@ -142,6 +145,7 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
   // unannotated parameter stays required `string` (absent from both maps).
   const paramTypes: Record<string, TypeExpr> = {};
   const paramOptional: string[] = [];
+  const paramDefaults: Record<string, CoalesceDefault> = {};
   const params = parseParamList(
     filePath,
     raw.slice(open!.col, close),
@@ -155,6 +159,11 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
       paramTypes[paramName] = parsed.type;
       if (parsed.optional) paramOptional.push(paramName);
     },
+    (paramName, typeText, defaultText, defLineNo, col, defaultCol) => {
+      const { type, value } = parseParamDefault(filePath, paramName, typeText, defaultText, defLineNo, col, defaultCol);
+      paramTypes[paramName] = type;
+      paramDefaults[paramName] = value;
+    },
   );
 
   return {
@@ -165,6 +174,7 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
     ...(returnTypeOptional ? { returnTypeOptional: true } : {}),
     ...(Object.keys(paramTypes).length > 0 ? { paramTypes } : {}),
     ...(paramOptional.length > 0 ? { paramOptional } : {}),
+    ...(Object.keys(paramDefaults).length > 0 ? { paramDefaults } : {}),
   };
 }
 

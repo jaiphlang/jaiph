@@ -267,6 +267,37 @@ test("deriveTools: an optional parameter is left out of required and recorded in
   assert.deepEqual(tools[0].optionalParams, ["title"]);
 });
 
+test("deriveTools: a defaulted parameter is left out of required, carries a schema default, and is in defaultParams", () => {
+  const m = mod(
+    [
+      'export def greet(name, who: string = "world") {',
+      "  log name",
+      "}",
+    ].join("\n"),
+  );
+  const { tools } = deriveTools(m, FILE);
+  assert.deepEqual(tools[0].inputSchema.properties, {
+    name: { type: "string" },
+    who: { type: "string", default: "world" },
+  });
+  assert.deepEqual(tools[0].inputSchema.required, ["name"]);
+  assert.deepEqual(tools[0].defaultParams, ["who"]);
+});
+
+test("deriveTools: a record default is advertised as a JSON default", () => {
+  const m = mod(
+    [
+      "type Cfg = { owner: string }",
+      'export def show(cfg: Cfg = { owner: "none" }) {',
+      '  log "${cfg.owner}"',
+      "}",
+    ].join("\n"),
+  );
+  const { tools } = deriveTools(m, FILE);
+  assert.deepEqual(tools[0].inputSchema.properties.cfg.default, { owner: "none" });
+  assert.equal(tools[0].inputSchema.required, undefined);
+});
+
 test("deriveTools: a definite record return gets an outputSchema; other returns do not", () => {
   const recordDef = mod(
     [

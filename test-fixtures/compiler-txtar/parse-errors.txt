@@ -3064,15 +3064,15 @@ export def main() {
   }
 }
 
-=== parameter with a default value
-# @expect error E_PARSE "default values are not supported; make the parameter optional (name: T?) and write ?? at the use site" @1:17
+=== an untyped parameter default needs a type
+# @expect error E_PARSE "a parameter default needs a type: write a: string = "x"" @1:17
 --- input.jh
 export def main(a = "x") {
   log "x"
 }
 
-=== optional parameter with a default value is rejected at the use site
-# @expect error E_PARSE "default values are not supported; make the parameter optional (name: T?) and write ?? at the use site" @1:17
+=== a parameter is either optional or has a default, not both
+# @expect error E_PARSE "a parameter is either optional (T?) or has a default, not both" @1:17
 --- input.jh
 export def main(a: string? = "x") {
   log "x"

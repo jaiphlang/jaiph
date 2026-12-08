@@ -73,3 +73,67 @@ test("an empty type after the colon is E_PARSE", () => {
   assert.equal(e.code, "E_PARSE");
   assert.match(e.message, /empty type/);
 });
+
+// --- Parameter defaults (`name: T = default`) -------------------------------
+
+test("a scalar default records its type and value", () => {
+  const mod = parsejaiph('def greet(name: string = "world", punct: string = "!") {\n  log "x"\n}', "test.jh");
+  assert.deepEqual(mod.defs[0].paramTypes, {
+    name: { kind: "scalar", type: "string" },
+    punct: { kind: "scalar", type: "string" },
+  });
+  assert.deepEqual(mod.defs[0].paramDefaults, {
+    name: { kind: "literal", raw: '"world"' },
+    punct: { kind: "literal", raw: '"!"' },
+  });
+});
+
+test("number, boolean, const-name, record, and array defaults", () => {
+  const mod = parsejaiph(
+    [
+      "const base = 3",
+      "def f(n: number = 1, flag: boolean = true, m: number = base, cfg: { a: string } = { a: \"b\" }, xs: [string] = [\"x\"]) {",
+      "  log \"x\"",
+      "}",
+    ].join("\n"),
+    "test.jh",
+  );
+  const d = mod.defs[0].paramDefaults!;
+  assert.deepEqual(d.n, { kind: "literal", raw: "1" });
+  assert.deepEqual(d.flag, { kind: "literal", raw: "true" });
+  assert.deepEqual(d.m, { kind: "name", name: "base" });
+  assert.equal(d.cfg!.kind, "data_lit");
+  assert.equal(d.xs!.kind, "data_lit");
+});
+
+test("a defaulted parameter after a required one is allowed", () => {
+  const mod = parsejaiph('def f(a, b: string = "x") {\n  log "x"\n}', "test.jh");
+  assert.deepEqual(mod.defs[0].params, ["a", "b"]);
+  assert.deepEqual(mod.defs[0].paramDefaults, { b: { kind: "literal", raw: '"x"' } });
+});
+
+test("an untyped default is E_PARSE with a typed hint", () => {
+  const e = parseErr('def main(a = "x") {\n  log "x"\n}');
+  assert.equal(e.code, "E_PARSE");
+  assert.match(e.message, /a parameter default needs a type: write a: string = "x"/);
+});
+
+test("an optional type with a default is E_PARSE (not both)", () => {
+  const e = parseErr('def main(a: string? = "x") {\n  log "x"\n}');
+  assert.equal(e.code, "E_PARSE");
+  assert.match(e.message, /either optional \(T\?\) or has a default, not both/);
+});
+
+test("a required parameter after a defaulted one is E_PARSE", () => {
+  const e = parseErr('def f(a: string = "x", b) {\n  log "x"\n}');
+  assert.equal(e.code, "E_PARSE");
+  assert.match(e.message, /optional parameters must come after required ones/);
+});
+
+test("a named prompt accepts a typed default but a bare type is still text", () => {
+  const mod = parsejaiph('prompt greet(name: string = "world") = "Hi ${name}"', "test.jh");
+  assert.deepEqual(mod.prompts![0].paramTypes, { name: { kind: "scalar", type: "string" } });
+  assert.deepEqual(mod.prompts![0].paramDefaults, { name: { kind: "literal", raw: '"world"' } });
+  const e = parseErr('prompt greet(name: string) = "Hi"');
+  assert.match(e.message, /prompt parameters are text/);
+});

@@ -46,7 +46,9 @@ function entryArgText(type: TypeExpr, value: unknown): string {
  * args are the canonical argv strings handed to the run.
  */
 export function validateToolArgs(spec: McpToolSpec, raw: Record<string, unknown>): ToolArgsResult {
-  const optional = new Set(spec.optionalParams ?? []);
+  // A defaulted parameter (parameter defaults) is an optional entry slot — an
+  // omitted one takes its default at the run — so it joins the optional set here.
+  const optional = new Set([...(spec.optionalParams ?? []), ...(spec.defaultParams ?? [])]);
   const missing = spec.params.filter((p) => {
     const v = raw[p];
     if (spec.paramTypes?.[p] === undefined) return typeof v !== "string";
@@ -87,7 +89,7 @@ export function validateToolArgs(spec: McpToolSpec, raw: Record<string, unknown>
  * entry binder also reads as absent.
  */
 export function positionalToolArgs(spec: McpToolSpec, args: Record<string, string>): string[] {
-  const optional = new Set(spec.optionalParams ?? []);
+  const optional = new Set([...(spec.optionalParams ?? []), ...(spec.defaultParams ?? [])]);
   const out = spec.params.map((p) => (p in args ? args[p]! : ABSENT_ARG));
   while (out.length > 0 && out[out.length - 1] === ABSENT_ARG && optional.has(spec.params[out.length - 1]!)) {
     out.pop();
