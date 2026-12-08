@@ -22,7 +22,7 @@ out="$(jaiph test "${TEST_DIR}/comprehensions.test.jh" 2>&1)" || {
 e2e::assert_contains "${out}" "passed" "async prompt comprehension joins in input order"
 e2e::pass "comprehensions.test.jh passes"
 
-e2e::section "A sequential comprehension maps a list and keeps run-tree labels [i]"
+e2e::section "A sequential comprehension nests each element under an [i] node, keeping names"
 
 cat > "${TEST_DIR}/seq.jh" <<'EOF'
 script mark = 'printf %s "$1"'
@@ -33,15 +33,32 @@ export def main() {
 }
 EOF
 
-e2e::run "seq.jh" >/dev/null
+seq_out="$(e2e::run "seq.jh")"
+# Full progress-tree snapshot: the kept elements are `comprehension [0]` / `[2]`
+# nodes (the filtered-out `[1]` runs no step), and each call keeps its real name.
+e2e::expect_stdout "${seq_out}" <<'EOF'
+
+Jaiph: Running seq.jh
+
+def main
+  ▸ comprehension [0]
+  ·   ▸ script mark (1="a")
+  ·   ✓ script mark (<time>)
+  ✓ comprehension [0] (<time>)
+  ▸ comprehension [2]
+  ·   ▸ script mark (1="c")
+  ·   ✓ script mark (<time>)
+  ✓ comprehension [2] (<time>)
+  ℹ got=["a","c"]
+✓ PASS def main (<time>)
+EOF
 # Full .out comparison: the def's stdout is exactly the one logged line.
 e2e::expect_out "seq.jh" "main" 'got=["a","c"]'
-# The filtered-out element [1] runs no step; [0] and [2] each run one (brackets -> _).
+# The leaf keeps its real name on disk (`script__mark`), not a `[i]` placeholder.
 dir="$(e2e::run_dir "seq.jh")"
-[[ -n "$(find "${dir}" -name '*script___0_.out' -print -quit)" ]] || e2e::fail "missing [0] element step"
-[[ -n "$(find "${dir}" -name '*script___2_.out' -print -quit)" ]] || e2e::fail "missing [2] element step"
-[[ -z "$(find "${dir}" -name '*script___1_.out' -print -quit)" ]] || e2e::fail "filtered-out [1] should run no step"
-e2e::pass "a filtered sequential comprehension maps the list and labels element steps [i]"
+[[ -n "$(find "${dir}" -name '*script__mark.out' -print -quit)" ]] || e2e::fail "missing named mark step"
+[[ -z "$(find "${dir}" -name '*script___0_.out' -print -quit)" ]] || e2e::fail "element step must not be relabelled [i]"
+e2e::pass "a filtered sequential comprehension nests its real-named calls under each [i] node"
 
 e2e::section "Numeric if comparisons, .length, a numeric filter, and a string comprehension"
 

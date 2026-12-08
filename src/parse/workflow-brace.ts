@@ -108,6 +108,12 @@ export function parseBraceBlockBody(
     if (isPunct(head, "}") && c.tokens.length === 1) {
       return { steps, next: cursor.next(at) };
     }
+    // `} catch (e) { … }` closing a fold body: let the fold own the message
+    // (`onTrailingCatchRecover`); every other block body leaves it unset.
+    const trailingKw = c.tokens[1];
+    if (opts?.onTrailingCatchRecover && isPunct(head, "}") && trailingKw?.kind === "ident" && (trailingKw.text === "catch" || trailingKw.text === "recover")) {
+      opts.onTrailingCatchRecover(trailingKw);
+    }
     const afterConfig = tryConfigBlock(c, hadNonCommentStep);
     if (afterConfig !== null) {
       at = afterConfig;

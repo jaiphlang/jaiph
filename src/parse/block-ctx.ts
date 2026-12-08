@@ -35,6 +35,13 @@ export type BlockParseOpts = {
    * rejection. Top-level def bodies and module level are unaffected.
    */
   inNestedDef?: boolean;
+  /**
+   * Set by the fold parser only. Called when the body's closing `}` is followed
+   * by `catch` / `recover` on the same line (`} catch (e) { … }`), so the fold
+   * can report its own message instead of the generic "not a statement". Other
+   * block bodies leave it unset and keep the fallthrough error.
+   */
+  onTrailingCatchRecover?: (kw: Token) => never;
 };
 
 export type BraceBodyResult = {

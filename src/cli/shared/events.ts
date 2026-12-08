@@ -27,6 +27,8 @@ export type StepEvent = {
   err_content: string;
   /** Chain of 1-based async branch indices (one per nested `run async` level). */
   async_indices: number[];
+  /** 0-based round / element index for a `fold` / `comprehension` container node (else null). */
+  index: number | null;
 };
 
 export type LogEvent = {
@@ -114,6 +116,7 @@ export function parseStepEvent(line: string): StepEvent | undefined {
       out_content: typeof (parsed as Record<string, unknown>).out_content === "string" ? (parsed as Record<string, unknown>).out_content as string : "",
       err_content: typeof (parsed as Record<string, unknown>).err_content === "string" ? (parsed as Record<string, unknown>).err_content as string : "",
       async_indices: parseAsyncIndices(parsed as Record<string, unknown>),
+      index: typeof (parsed as Record<string, unknown>).index === "number" ? (parsed as Record<string, unknown>).index as number : null,
     };
   } catch {
     return undefined;

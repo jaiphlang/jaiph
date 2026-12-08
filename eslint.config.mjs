@@ -133,7 +133,13 @@ export default [
       // 2324 -> 2387: parameter defaults — `executeDef` / `executeLocalDef` apply a
       // declared default to an absent slot (reusing `resolveCoalesceDefault`), plus
       // the shared `bindPromptParams` helper for the two named-prompt binding sites.
-      "max-lines": ["error", { max: 2387, skipBlankLines: true, skipComments: true }],
+      // 2387 -> 2403: fold round / comprehension element run-tree nodes — the generic
+      // `[i]` container emission moved out to the `run-index-group.ts` sibling (it
+      // takes no `Scope`); the residual is the `indexGroup` binder and the
+      // `startComprehensionElementAsync` starter, both of which orchestrate private
+      // `this`-methods (`runInAsyncBranch` / `withAsyncSlot` / `runAsyncProducer`) and
+      // the private `Scope`, so they stay here like `buildComprehension` / `buildFold`.
+      "max-lines": ["error", { max: 2403, skipBlankLines: true, skipComments: true }],
     },
   },
   {
