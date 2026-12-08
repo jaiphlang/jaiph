@@ -12,6 +12,7 @@ import {
   emitCoalesce,
   emitCondOperand,
   emitComprehension,
+  emitFold,
   emitComments,
   emitFencedScriptBodyLines,
   emitLiteralLines,
@@ -245,6 +246,7 @@ function emitExprFirstLine(
   if (expr.kind === "comprehension") {
     return { head: emitComprehension(expr, (e) => emitExprFirstLine(e, trivia, ci, pad).head), tail: [] };
   }
+  if (expr.kind === "fold") return emitFold(expr, renderTypeInline, (body) => emitSteps(body, pad, ci + pad, trivia), ci);
   // bare_ref
   return { head: expr.ref.value, tail: [] };
 }

@@ -56,7 +56,7 @@ test("keywords, comments, and strings highlight in current.jh", () => {
     "import", "export", "config", "channel", "script", "def", "use",
     "const", "prompt", "log", "logerr", "logwarn", "fail",
     "return", "recover", "catch", "stdin", "if", "else", "for", "in", "match", "async",
-    "returns",
+    "returns", "fold",
   ];
   for (const kw of keywords) {
     assert.ok(has(caps, "keyword", kw), `expected "${kw}" to highlight as @keyword`);

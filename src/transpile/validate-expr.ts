@@ -116,6 +116,12 @@ export function validateExpr(
     validateComprehension(expr, ctx, (v, loc, c) => validateExpr(v, loc, "const", c));
     return;
   }
+  if (expr.kind === "fold") {
+    // A fold is scoped and descended by `validate-def-scope.ts` (it owns the
+    // single recursive `StepDef[]` walk, needed for the acc / x bindings and the
+    // body's own `return`-against-`T` check). Nothing to do at the value level.
+    return;
+  }
   if (expr.kind === "bare_ref") {
     if (label !== "send") {
       ctx.diag.error(

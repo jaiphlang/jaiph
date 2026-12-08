@@ -66,6 +66,7 @@ function exprLabel(expr: Expr): string {
   if (expr.kind === "array_lit") return "[ … ]";
   if (expr.kind === "coalesce") return `${expr.coalesce.source} ?? …`;
   if (expr.kind === "comprehension") return `[ … for ${expr.iterVar} in ${expr.sourceVar} ]`;
+  if (expr.kind === "fold") return `${expr.sourceVar} fold (${expr.accName}, ${expr.elemName}) { … }`;
   return expr.ref.value;
 }
 

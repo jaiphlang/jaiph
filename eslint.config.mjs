@@ -127,7 +127,10 @@ export default [
       // `.length`) adds the `scanStringComprehensions` interpolation span and the
       // `resolveStringComprehension` builder; the `conditionMet` / `conditionHolds`
       // comparison helpers move out to condition-eval.ts, partly offsetting it.
-      "max-lines": ["error", { max: 2287, skipBlankLines: true, skipComments: true }],
+      // 2287 -> 2324: postfix `fold` — the interpreter owns `buildFold` (carry the
+      // accumulator across sequential rounds, each a `[i]` child step) and the
+      // `resolveCoalesceDefault` helper now shared with `resolveCoalesce`.
+      "max-lines": ["error", { max: 2324, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -148,7 +151,10 @@ export default [
     files: ["src/parse/stmt-return.ts"],
     rules: {
       "import/max-dependencies": ["error", { max: 9, ignoreTypeImports: true }],
-      "max-lines": ["error", { max: 159, skipBlankLines: true, skipComments: true }],
+      // 159 -> 163: postfix `fold` — `return SOURCE fold (…) { … }` detects a fold
+      // (through the `tryParseFold` re-export on const-literal, which this file
+      // already imports, so no new import source) before the coalesce / value path.
+      "max-lines": ["error", { max: 163, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -161,13 +167,21 @@ export default [
     // pinned to the measured values; lower them on split.
     files: ["src/transpile/validate-def-scope.ts"],
     rules: {
-      "import/max-dependencies": ["error", { max: 6, ignoreTypeImports: true }],
+      // 6 -> 7: postfix `fold` adds the validate-fold.ts sibling (source element
+      // type, acc type `T`, starting-value assignability, async rejection, and the
+      // per-`return`-against-`T` check); the body scoping / descent stays here.
+      "import/max-dependencies": ["error", { max: 7, ignoreTypeImports: true }],
       // 454 -> 459: optional parameters (`name: T?`) seed the def's optional-value
       // map so a bare body use needs `??` (rule 3).
       // 459 -> 483: array indexing / length — the `numberVars` tracking (flat helper,
       // `isDefiniteNumber`, and the per-param / per-const / per-for-iterator number
       // seeding) that makes a `number` name a valid array `[index]`.
-      "max-lines": ["error", { max: 483, skipBlankLines: true, skipComments: true }],
+      // 483 -> 538: postfix `fold` — the `handleFold` orchestrator (acc / x child
+      // scope, body descend with a fold `return`-check, definite-return), the
+      // `bindFoldVar` binder, the `ReturnCheck` indirection, and the const / return
+      // fold hooks. These need `descend` / `childScope` / `litCtxFor`, so they stay
+      // here rather than in the validate-fold.ts sibling.
+      "max-lines": ["error", { max: 538, skipBlankLines: true, skipComments: true }],
     },
   },
   {

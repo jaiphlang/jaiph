@@ -39,6 +39,7 @@ test("current .jh constructs highlight with the expected scopes", async () => {
     ["if", "keyword.control.conditional.jaiph"],
     ["for", "keyword.control.loop.jaiph"],
     ["in", "keyword.control.loop.jaiph"],
+    ["fold", "keyword.control.loop.jaiph"],
     ["match", "keyword.control.match.jaiph"],
     ["=>", "keyword.operator.arrow.jaiph"],
     ["_", "constant.language.wildcard.jaiph"],

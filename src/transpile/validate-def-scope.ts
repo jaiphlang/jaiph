@@ -5,6 +5,7 @@ import { checkLiteralAgainst, inferExprType, inferLiteralType, toTypeExpr, type 
 import { validatePromptDefBody } from "./validate-prompt-def";
 import { defReturnRecordType, returnsType, validateScriptReturns } from "./validate-types";
 import { constRecordType, optionalUseMessage, resolveForSource, resolveSourceInfo, wholeInterpolationPath } from "./validate-field-path";
+import { checkFoldInit, checkFoldReturn, expandFoldAccType, foldElementType, rejectAsyncInFold } from "./validate-fold";
 import {
   DEF_SCOPE,
   localDeclName,
@@ -72,6 +73,13 @@ interface LexScope {
   /** `const`s declared later in this scope, not yet reached (forward-reference set). */
   pending: Set<string>;
 }
+
+/**
+ * How a `return` is checked in the current body: the enclosing def's declared
+ * return type by default, or the accumulator type `T` inside a `fold` body. Both
+ * the typed-return check and the definite-return requirement follow it.
+ */
+type ReturnCheck = (s: Extract<StepDef, { type: "return" }>, scope: LexScope) => void;
 
 function childScope(parent: LexScope): LexScope {
   return {
@@ -288,10 +296,31 @@ export function validateDef(
     resolvePromptType: (e) => promptRecordType(e, scope),
   });
 
+  // Default return check: the enclosing def's declared return type (and the
+  // bare-optional-return rule). A `fold` body overrides this with its own check
+  // against the accumulator type `T`.
+  const defReturnCheck: ReturnCheck = (s, scope) => {
+    // Returning a bare optional value is only allowed in a `: T?` def; a definite
+    // / untyped def needs `return <expr> ?? <default>`.
+    if (s.value.kind === "literal" && !def.returnTypeOptional) {
+      const path = wholeInterpolationPath(s.value.raw);
+      if (path !== undefined) {
+        const info = resolveSourceInfo(path, { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope) });
+        if (info.kind === "typed" && info.optional) {
+          diag.capture(() => diag.error(filePath, s.loc.line, s.loc.col, "E_VALIDATE", optionalUseMessage(path)));
+        }
+      }
+    }
+    if (returnTarget !== undefined) {
+      diag.capture(() => checkTypedReturn(diag, filePath, def.name, returnTypeName, s, returnTarget!, litCtxFor(scope)));
+    }
+  };
+
   const descend = (
     steps: Def["steps"],
     scope: LexScope,
     recoverBindings: Set<string> | undefined,
+    returnCheck: ReturnCheck = defReturnCheck,
   ): void => {
     // Forward-reference set for this body: a `const` naming rule / TDZ message
     // needs the not-yet-declared `const`s of the current scope.
@@ -305,6 +334,21 @@ export function validateDef(
         // A `const` is visible in its own RHS (self-reference behavior unchanged).
         scope.vars.add(s.name);
         scope.pending.delete(s.name);
+        // `const name [: T2] = SOURCE fold (acc: T = …, x) { … }` — validate the
+        // fold body / source / init here (it owns an acc / x child scope and a
+        // body walk); an unannotated fold binds `name` with the accumulator type.
+        if (s.value.kind === "fold") {
+          diag.capture(() => {
+            const accType = handleFold(s.value as Extract<Expr, { kind: "fold" }>, scope, recoverBindings);
+            if (accType !== undefined && s.annotation === undefined) {
+              if (accType.kind === "record" || accType.kind === "array" || accType.kind === "enum") {
+                scope.recordTypes.set(s.name, accType);
+              } else if (isDefiniteNumber(accType)) {
+                scope.numberVars.add(s.name);
+              }
+            }
+          });
+        }
         const litCtx = (): LiteralTypeCtx => litCtxFor(scope);
         if (s.annotation !== undefined) {
           // `const r: T = value` — assignability check; the binding gets type T.
@@ -419,11 +463,11 @@ export function validateDef(
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
         if (s.catch) {
           const catchSteps = "single" in s.catch ? [s.catch.single] : s.catch.block;
-          descend(catchSteps, childScope(scope), new Set([s.catch.bindings.failure]));
+          descend(catchSteps, childScope(scope), new Set([s.catch.bindings.failure]), returnCheck);
         }
         if (s.recover) {
           const recoverSteps = "single" in s.recover ? [s.recover.single] : s.recover.block;
-          descend(recoverSteps, childScope(scope), new Set([s.recover.bindings.failure]));
+          descend(recoverSteps, childScope(scope), new Set([s.recover.bindings.failure]), returnCheck);
         }
         continue;
       }
@@ -431,8 +475,8 @@ export function validateDef(
       if (s.type === "if") {
         // Subject / operand are evaluated in the enclosing scope, before the body.
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
-        descend(s.body, childScope(scope), recoverBindings);
-        if (s.elseBody) descend(s.elseBody, childScope(scope), recoverBindings);
+        descend(s.body, childScope(scope), recoverBindings, returnCheck);
+        if (s.elseBody) descend(s.elseBody, childScope(scope), recoverBindings, returnCheck);
         continue;
       }
 
@@ -473,29 +517,66 @@ export function validateDef(
           // `for n in r.counts` over a `[number]` — `n` is a valid index name.
           body.numberVars.add(s.iterVar);
         }
-        descend(s.body, body, recoverBindings);
+        descend(s.body, body, recoverBindings, returnCheck);
         continue;
       }
 
       // return / send / say
       diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
-      // Returning a bare optional value is only allowed in a `: T?` def (optional
-      // values); a definite / untyped def needs `return <expr> ?? <default>`.
-      if (s.type === "return" && s.value.kind === "literal" && !def.returnTypeOptional) {
-        const path = wholeInterpolationPath(s.value.raw);
-        if (path !== undefined) {
-          const info = resolveSourceInfo(path, { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope) });
-          if (info.kind === "typed" && info.optional) {
-            diag.capture(() => diag.error(filePath, s.loc.line, s.loc.col, "E_VALIDATE", optionalUseMessage(path)));
-          }
+      if (s.type === "return") {
+        // `return SOURCE fold (…) { … }` — validate the fold body first, then check
+        // the fold's result (type `T`) against the enclosing return target.
+        if (s.value.kind === "fold") {
+          diag.capture(() => { handleFold(s.value as Extract<Expr, { kind: "fold" }>, scope, recoverBindings); });
         }
+        // The active return check — the def's declared type, or the accumulator
+        // type `T` when this `return` sits inside a `fold` body.
+        returnCheck(s, scope);
       }
-      // A typed def checks every `return` — including one inside a `catch` /
-      // `recover` body, reached here through the recursive descent — against the
-      // declared return type.
-      if (s.type === "return" && returnTarget !== undefined) {
-        diag.capture(() => checkTypedReturn(diag, filePath, def.name, returnTypeName, s, returnTarget!, litCtxFor(scope)));
-      }
+    }
+  };
+
+  /**
+   * Validate a `fold` value: source element type, accumulator type `T` (rejecting
+   * `T?`), the starting value against `T`, no `async` in the body, and the body's
+   * own `return`-against-`T` and definite-return rules. Descends the body in a
+   * child scope binding `acc: T` and `x: <element>` as fresh immutable bindings
+   * (invisible after the fold). Returns the expanded `T`, for the `const` binding.
+   */
+  const handleFold = (
+    fold: Extract<Expr, { kind: "fold" }>,
+    scope: LexScope,
+    recoverBindings: Set<string> | undefined,
+  ): TypeExpr | undefined => {
+    const ctx = stepCtx(scope, recoverBindings);
+    const elemType = foldElementType(fold, ctx);
+    const accType = expandFoldAccType(fold, ctx);
+    if (accType !== undefined) checkFoldInit(fold, accType, ctx);
+    rejectAsyncInFold(fold, ctx);
+
+    const body = childScope(scope);
+    bindFoldVar(body, fold.accName, accType, fold.loc);
+    bindFoldVar(body, fold.elemName, elemType, fold.loc);
+
+    const foldReturnCheck: ReturnCheck = (s, sc) => {
+      if (accType !== undefined) diag.capture(() => checkFoldReturn(diag, filePath, s, accType, litCtxFor(sc)));
+    };
+    descend(fold.body, body, recoverBindings, foldReturnCheck);
+    if (!definitelyReturns(fold.body)) {
+      diag.capture(() =>
+        diag.error(filePath, fold.loc.line, fold.loc.col, "E_VALIDATE", "fold body must return the next accumulator on every path"),
+      );
+    }
+    return accType;
+  };
+
+  /** Bind a fold's `acc` / `x` into its body scope (vars + rebind map + record / number type). */
+  const bindFoldVar = (sc: LexScope, name: string, type: TypeExpr | undefined, loc: { line: number; col: number }): void => {
+    checkBinding(sc, name, "fold binding", loc, false);
+    sc.vars.add(name);
+    if (type) {
+      if (type.kind === "record" || type.kind === "array" || type.kind === "enum") sc.recordTypes.set(name, type);
+      else if (isDefiniteNumber(type)) sc.numberVars.add(name);
     }
   };
 

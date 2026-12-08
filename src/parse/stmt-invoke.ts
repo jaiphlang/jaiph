@@ -14,7 +14,7 @@ import {
 import { parseCallRef, coalesceFromText } from "./call-args";
 import { parseAnonymousInlineScript } from "./inline-script";
 import { firstToken, startsScript } from "./slice-lexer";
-import { parseConstValue, tryParseAnnotatedConst } from "./const-literal";
+import { parseConstValue, tryParseAnnotatedConst, tryParseFold } from "./const-literal";
 import { isCallShaped, isScriptHead, parseCallStatement, parseInlineScriptTail } from "./stmt-call";
 import { firstCol, isKeywordForm, makeInlineScriptExpr, type BlockCtx, type BlockResult } from "./block-ctx";
 import {
@@ -288,6 +288,14 @@ export function tryParseConst(c: BlockCtx): BlockResult | null {
   const constCol = constTok!.col;
   if (isReservedBuiltinName(name)) {
     fail(c.filePath, `"${name}" is a reserved builtin record and cannot be used as a const name`, c.innerNo, constCol);
+  }
+  // const name = SOURCE fold (acc: T = init, x) { ... } — a postfix fold value.
+  const fold = tryParseFold(c, 3);
+  if (fold) {
+    return {
+      step: { type: "const", name, value: fold.value, loc: { line: c.innerNo, col: constCol } },
+      next: fold.next,
+    };
   }
   // const out = stdin <expr> -> ref()  →  an exec step that captures into `out`.
   if (rhs === "stdin" || rhs.startsWith("stdin ")) {

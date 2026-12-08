@@ -320,6 +320,8 @@ Validation rules:
 | Mutual exclusion | A single call step accepts `catch` or `recover` but not both. |
 | Inline-script position | `catch` / `recover` only on standalone call steps. Forbidden on inline scripts in `log` / `logerr` / `logwarn` / `return` / `const` RHS. |
 
+Inside a [`fold`](#fold) body, `return` yields the next accumulator rather than returning from the enclosing def — the one position where `return` differs from a def body.
+
 ## `prompt` — agent interaction {#prompt-agent-interaction}
 
 Sends text to the configured agent backend. The body can take one of these forms:
@@ -765,6 +767,53 @@ a call, a prompt, or `async` plus a call or prompt.
 | Per-element `async` | `[async f(x) for x in xs]` follows the join rules of [async record-literal fields](#record-literals): every branch starts in input order, the comprehension waits for all of them (no cancellation), results stay in input order, and a failure reports the first failing element by index. The filter runs before an element starts. `catch` / `recover` on the step is disallowed, as for literals. |
 | Concurrency | At most [`run.max_async`](configuration.md#concurrency-cap-for-async-branches) branches run at once. |
 | Allowed in | `const`, `return`, call arguments, record-literal fields, `send`. |
+
+## fold — carry state across an array
+{: #fold}
+
+Every binding in Jaiph is immutable, and `fold` keeps it that way while filling the
+one gap a comprehension cannot: a loop where each round needs the previous round's
+result — a rolling summary, a draft refined document by document, a plan updated
+after each step. A comprehension can't express it, because its elements are
+independent; a `script` can carry state but cannot call prompts. A postfix `fold`
+runs the array one element at a time, threading an accumulator from round to round.
+
+```jaiph
+const summary = r.chunks fold (acc: string = "", chunk) {
+  const s = prompt "Summary so far: ${acc}. Extend it with: ${chunk}"
+  return "${acc}\n${s}"
+}
+
+const plan = r.steps fold (acc: Plan = { done: [], notes: "" }, step) {
+  const r2 = apply_step(acc, step)
+  return r2
+}
+```
+
+The grammar is `SOURCE fold (ACC: T = INIT, X) { body }`. The accumulator comes
+first, and both its type annotation `: T` and starting value `= INIT` are required
+(`E_PARSE: fold needs a typed accumulator with a starting value: fold (acc: T = init, x)`).
+In each round `ACC` (type `T`) and `X` (the element type) are fresh immutable
+bindings: `ACC` holds `INIT` in the first round, then the previous round's returned
+value; neither is visible after the fold. Nothing is ever reassigned.
+
+**`return` in a fold body returns the next accumulator**, not from the enclosing
+def — the one place `return` means something different from a [def body](#return-managed-return-value). `return acc` keeps the value unchanged. Its value must be assignable to
+`T`, and every path through the body must `return` (`E_VALIDATE` otherwise, like a
+typed def). The fold's value has type `T`: the last returned accumulator, or `INIT`
+for an empty source.
+
+| Aspect | Rule |
+|---|---|
+| Source | Must be an array, exactly like a block [`for`](#for-iterate-the-elements-of-an-array) / comprehension — a name, field path, or index. An optional array source needs `?? []`. |
+| Accumulator type `T` | Any type expression or named type, and **not** optional: `T?` is `E_VALIDATE` (use a definite type with a definite starting value). |
+| Starting value `INIT` | The same forms as a [`??` default](#optional-values): a string / number / boolean literal, a record or array literal, or a bare name. Must be assignable to `T`. |
+| Body | A def-like body; `return` yields the next accumulator (above). `catch` / `recover` on steps **inside** the body work as usual. |
+| Sequential | Rounds run strictly in input order, each a child step labelled with its index (`[0]`, `[1]`, …); the fold itself is one step. `async` anywhere in the body is `E_VALIDATE`. |
+| Failure | A failing step fails the fold, and later rounds do not run. `catch` / `recover` on the fold **itself** is `E_PARSE` (handle failure on the steps inside the body), like a [record literal](#record-literals). |
+| Nested | A fold may nest; an inner fold's `return` belongs to the inner body, and the inner body can read the outer `acc` and `x`. |
+| Not included | No early exit (`break acc`) and no postfix `map` / `filter` — [comprehensions](#comprehensions) cover those. |
+| Allowed in | `const`, `return`. |
 
 ## String interpolation
 

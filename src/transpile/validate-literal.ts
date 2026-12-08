@@ -80,6 +80,8 @@ export function inferExprType(expr: Expr, ctx: LiteralTypeCtx): InferResult {
     return { ok: true, type: refType(expr.coalesce.source, ctx) };
   }
   if (expr.kind === "comprehension") return inferComprehensionType(expr, ctx);
+  // `<source> fold (acc: T = …, x) { … }` is a value of the accumulator type `T`.
+  if (expr.kind === "fold") return { ok: true, type: widen(expr.accType) };
   // literal
   const whole = WHOLE_INTERP_RE.exec(expr.raw);
   if (whole) return { ok: true, type: refType(whole[1]!, ctx) };

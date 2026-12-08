@@ -1,0 +1,42 @@
+==================
+Postfix fold over a name source
+==================
+
+const summary = chunks fold (acc: string = "", chunk) {
+  return acc
+}
+
+---
+
+(source_file
+  (identifier)
+  (operator)
+  (identifier)
+  (identifier)
+  (identifier)
+  (operator)
+  (string)
+  (identifier)
+  (identifier))
+
+==================
+Fold after a field path with a ?? [] source
+==================
+
+const out = r.files ?? [] fold (acc: string = "", f) {
+  return acc
+}
+
+---
+
+(source_file
+  (identifier)
+  (operator)
+  (qualified_identifier)
+  (operator)
+  (identifier)
+  (identifier)
+  (operator)
+  (string)
+  (identifier)
+  (identifier))

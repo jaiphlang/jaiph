@@ -2305,3 +2305,72 @@ Requirements:
 3. VS Code: add TextMate rules for the same constructs, and extend `plugins/vscode/test/fixtures/current.jh` with every form above. It must still compile with the current CLI (the existing compile test). Add grammar tests in `plugins/vscode/test/grammar.test.ts` for the new scopes.
 4. Run each plugin's own test suite (`npm test` in `plugins/vscode`, `plugins/zed`, and `grammars/tree-sitter-jaiph`), plus the repo gate: `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh`.
 5. CHANGELOG under Unreleased: one bullet ("Editor support: highlighting and parsing for typed records, optional values, comprehensions, indexing, and numeric comparisons in VS Code and Zed").
+
+## fold: `xs fold (acc: T = init, x) { return … }`
+
+Completed: 2026-12-08
+
+Design agreed 2026-12-08, for 0.17.0: postfix `fold`, shaped like `recover`, with a required typed accumulator and starting value. No assignment. Implement the whole task in one session, without asking.
+
+Every binding in Jaiph is immutable, and this keeps it that way. The one gap is a loop where each round needs the previous round's result (a rolling summary, a draft refined document by document, a plan updated after each step). A comprehension can't express it, because its elements are independent. A script can carry state but can't call prompts. Close the gap with a postfix `fold` on an array:
+
+```jaiph
+const summary = r.chunks fold (acc: string = "", chunk) {
+  const s = prompt "Summary so far: ${acc}. Extend it with: ${chunk}"
+  return "${acc}\n${s}"
+}
+
+const plan = r.steps fold (acc: Plan = { done: [], notes: "" }, step) {
+  const r2 = apply_step(acc, step)
+  return r2
+}
+```
+
+Semantics:
+1. **Form:** `SOURCE fold (ACC: T = INIT, X) { body }`, valid wherever a value-producing call is (`const`, `return`).
+   - `SOURCE` is an array-typed name, field path, or index, or `… ?? []` for an optional array.
+   - The accumulator comes first.
+   - The type annotation `: T` and the starting value `= INIT` are both required (E_PARSE: `fold needs a typed accumulator with a starting value: fold (acc: T = init, x)`).
+   - `T` is any type expression or named type, and must not be optional: `T?` is E_VALIDATE. Use a definite type with a definite starting value instead.
+   - `INIT` takes the same forms as a `??` default (a string, number, or boolean literal, a record or array literal, or a bare name) and must be assignable to `T` (E_VALIDATE otherwise).
+2. **Bindings:** in each round, `ACC` (type `T`) and `X` (the element type) are fresh immutable bindings. `ACC` holds `INIT` in the first round, then the previous round's return value. Neither is visible after the fold. Nothing is ever reassigned.
+3. **`return` in a fold body returns the next accumulator**, not from the enclosing def.
+   - Its value must be assignable to `T`. `return acc` keeps the value.
+   - Every path through the body must `return` (E_VALIDATE otherwise, like a typed def).
+   - Document this difference from a def body explicitly in `docs/language.md`, next to `catch` / `recover`.
+4. **Result:** the fold's value has type `T`: the last returned accumulator, or `INIT` for an empty source.
+5. **Strictly sequential.** `async` anywhere in the body is E_VALIDATE. Each round is a child step in the run tree, labelled `[i]`, and the fold itself is one step.
+6. **Failure:** a failing step fails the fold. `catch` / `recover` on steps inside the body work as usual. `catch` / `recover` on the fold itself is E_PARSE (bind the inputs first), like record literals.
+7. **Nested folds:** an inner fold's `return` belongs to the inner body. An inner body can read the outer `acc` and `x`.
+8. **Not included:** an early exit (`break acc`), and `map` / `filter` in this postfix form (comprehensions cover them).
+
+Acceptance:
+- Parser tests: the form in `const` and `return`; a missing annotation or starting value; `catch` on the fold; `fold` after a field path, an index, and `?? []`.
+- Validator tests:
+  - `T?` accumulator, starting value of the wrong type
+  - a path without `return`, a `return` of the wrong type
+  - `async` in the body
+  - `acc` / `x` used after the fold
+  - a non-array source, an optional source without `?? []`
+  - a nested fold
+- Runtime tests:
+  - string accumulation over three elements
+  - a record accumulator
+  - an empty source gives `INIT`
+  - `return acc` keeps the value
+  - order is sequential
+  - a failing round fails the fold (and later rounds don't run)
+  - `catch` inside the body
+  - a nested fold
+  - run-tree labels `[i]`
+  - a prompt in the body (mocked)
+- An e2e test: a rolling summary over three chunks with a mocked prompt.
+- Formatter round-trip.
+- Editor support: the tree-sitter grammar (a corpus test, and `no-errors` still passes), Zed highlights (`fold` as a keyword), and the VS Code TextMate grammar and fixture `current.jh` (add a fold).
+- Docs:
+  - `docs/language.md`: a `fold` section next to comprehensions, plus the `return` note
+  - `docs/grammar.md`: EBNF and the validation catalog
+  - `docs/jaiph-skill.md`: "carry state across steps with fold; there is no mutation"; run `npm run build` afterwards
+  - the design doc Follow-ups
+  - CHANGELOG under Unreleased: the package version is already 0.17.0, so write it under `# Unreleased`; the release workflow merges it into 0.17.0
+- `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh`, and `npm test` in `plugins/vscode`, `plugins/zed`, and `grammars/tree-sitter-jaiph` pass.

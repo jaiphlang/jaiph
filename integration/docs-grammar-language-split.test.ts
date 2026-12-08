@@ -46,7 +46,9 @@ function grammarBody(): { lines: string[]; text: string } {
 // The cap is what keeps a future edit from pasting a language.md table back.
 // 380 -> 381: one new EBNF production (`comprehension`) for list comprehensions —
 // a syntax production, not a semantic table (meaning lives in language.md).
-const GRAMMAR_BODY_CAP = 381;
+// 381 -> 383: the `fold` EBNF production plus its validation-catalog rule (12) —
+// again syntax + an error-code line, not a semantic table (meaning in language.md).
+const GRAMMAR_BODY_CAP = 383;
 
 test("docs-split: grammar.md body is at most 380 lines (semantic tables removed)", () => {
   const { lines } = grammarBody();
