@@ -2529,3 +2529,29 @@ The existing guards (`skipWorkspaceMarkerOnSharedTmpRoot`, `skipStrayWorkspaceMa
 - `docs/cli.md` documents the ownership rule (in the workspace-detection text) and the new `--workspace` flags. If any new `JAIPH_*` variable is introduced, it has a row in `docs/env-vars.md` (a parity test enforces this).
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Security: `POST /mcp` must authorize on the same parsed message the MCP engine runs
+
+Completed: 2026-12-10
+
+Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, low. Reproduced in a sandbox.
+
+### Problem
+
+In `jaiph serve`, `handleMcp` (`src/cli/serve/routes-mcp.ts`) decides the required capability from `safeJsonObject(req.body)`, a plain `JSON.parse` of the untrimmed body. It then passes the raw body to `McpServer.handleLine` (`src/cli/shared/mcp-server.ts`), which runs `JSON.parse(line.trim())`. `String.prototype.trim()` strips characters that `JSON.parse` rejects as whitespace, such as U+FEFF (BOM), U+00A0, U+000B, and U+2028. So a body prefixed with a BOM fails the route's parse, the route sees no method and requires no capability, and the engine still parses and runs the message. `handleToolsList` has no capability check of its own.
+
+Observed: an OIDC token with no `jaiph:inspect` scope got the full `tools/list` (names, descriptions, input schemas) when the body had a BOM prefix or a U+00A0 suffix. The plain body correctly got JSON-RPC error `-32003`. `tools/call` is not affected because `callToolAsRun` re-checks `invoke`. Static-token and open modes are not affected (their single principal has every capability).
+
+### Required behavior
+
+- `handleMcp` trims the body once, parses it once, and if the result is not a JSON object, answers with a JSON-RPC parse error without calling the engine.
+- The capability decision and the engine use exactly the same trimmed text, in both the JSON and the SSE response paths.
+- Defense in depth: add an `inspect` flag to `McpHttpScope`, and have the engine refuse `tools/list` with `-32003` when the HTTP scope says the principal lacks it, mirroring the `invoke` re-check in `callToolAsRun`. Stdio calls pass no scope and are unaffected.
+
+### Acceptance criteria
+
+- Serve tests with an OIDC principal that has no `jaiph:inspect`, each failing on the current code: `tools/list` with a U+FEFF prefix, and with a U+00A0 suffix, returns `-32003` or a parse error and never a `tools` array.
+- A test that a principal with `jaiph:inspect` still gets `tools/list` with a BOM-prefixed body (trim behaves as before for allowed callers).
+- An engine-level test: `tools/list` with an HTTP scope lacking `inspect` is refused; with no scope (stdio) it succeeds.
+- CHANGELOG entry under `# Unreleased`, in the "All changes" section.
+- `npm test`, `npm run lint`, and `npm run arch:check` pass.

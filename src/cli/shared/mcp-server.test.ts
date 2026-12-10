@@ -87,6 +87,26 @@ test("tools/list: returns name, description, inputSchema", async () => {
   });
 });
 
+test("tools/list: refused with -32003 when the HTTP scope lacks inspect; allowed with no scope (stdio)", async () => {
+  const { server, written } = makeServer();
+  await initialize(server);
+  const list = JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+
+  // HTTP scope without inspect → JSON-RPC not-authorized, no tools array.
+  const noInspect: McpHttpScope = { owner: "alice", canCancel: false, canInspect: false };
+  await server.handleLine(list, (m) => written.push(m), noInspect);
+  const refused = written[1] as { id: number; error: { code: number }; result?: unknown };
+  assert.equal(refused.id, 2);
+  assert.equal(refused.error.code, -32003, "a principal without inspect is refused");
+  assert.equal("result" in refused, false, "the refusal carries no result (no tool list leaks)");
+
+  // No scope (stdio, a trusted local client) → the full list.
+  await server.handleLine(list);
+  const allowed = written[2] as { result: { tools: Array<Record<string, unknown>> } };
+  assert.equal(allowed.result.tools.length, 1, "stdio (no scope) still lists tools");
+  assert.equal(allowed.result.tools[0].name, "build");
+});
+
 // === tools/call ===
 
 test("tools/call: maps arguments by name and returns text content", async () => {
@@ -497,8 +517,8 @@ test("handleLine scope: notifications/cancelled cancels only the sending princip
     },
   });
   await initialize(server);
-  const alice: McpHttpScope = { owner: "alice", canCancel: true };
-  const bob: McpHttpScope = { owner: "bob", canCancel: true };
+  const alice: McpHttpScope = { owner: "alice", canCancel: true, canInspect: true };
+  const bob: McpHttpScope = { owner: "bob", canCancel: true, canInspect: true };
   const callP = server.handleLine(
     JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "build", arguments: { target: "x" } } }),
     () => {},
@@ -534,7 +554,7 @@ test("handleLine scope: a principal without the cancel capability cannot cancel 
     },
   });
   await initialize(server);
-  const carol: McpHttpScope = { owner: "carol", canCancel: false };
+  const carol: McpHttpScope = { owner: "carol", canCancel: false, canInspect: true };
   const callP = server.handleLine(
     JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "build", arguments: { target: "x" } } }),
     () => {},
@@ -562,7 +582,7 @@ test("handleLine scope: two calls sharing a client id are independent; a capture
   });
   await initialize(server);
   const captured: Array<() => void> = [];
-  const scopeFor = (): McpHttpScope => ({ owner: "op", canCancel: true, registerCanceller: (fn) => void captured.push(fn) });
+  const scopeFor = (): McpHttpScope => ({ owner: "op", canCancel: true, canInspect: true, registerCanceller: (fn) => void captured.push(fn) });
   const sinkA: Array<Record<string, unknown>> = [];
   const sinkB: Array<Record<string, unknown>> = [];
   const line = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "build", arguments: { target: "x" } } });
