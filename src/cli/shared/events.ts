@@ -52,12 +52,15 @@ function parseAsyncIndices(parsed: Record<string, unknown>): number[] {
 const PREFIX = "__JAIPH_EVENT__ ";
 
 export function parseLogEvent(line: string): LogEvent | undefined {
-  const markerIndex = line.indexOf(PREFIX);
-  if (markerIndex === -1) {
+  // The marker must be at the very START of the line. The runner emits each
+  // event as its own line beginning with PREFIX; accepting a mid-line marker
+  // let any raw stderr writer (e.g. model text echoed by a diagnostic) forge an
+  // event. See CHANGELOG "prompt answer text must not be able to forge events".
+  if (!line.startsWith(PREFIX)) {
     return undefined;
   }
   try {
-    const parsed = JSON.parse(line.slice(markerIndex + PREFIX.length)) as Record<string, unknown>;
+    const parsed = JSON.parse(line.slice(PREFIX.length)) as Record<string, unknown>;
     if (!parsed || (parsed.type !== "LOG" && parsed.type !== "LOGERR" && parsed.type !== "LOGWARN")) {
       return undefined;
     }
@@ -73,12 +76,13 @@ export function parseLogEvent(line: string): LogEvent | undefined {
 }
 
 export function parseStepEvent(line: string): StepEvent | undefined {
-  const markerIndex = line.indexOf(PREFIX);
-  if (markerIndex === -1) {
+  // The marker must be at the very START of the line (see parseLogEvent): a
+  // mid-line marker is treated as plain stderr text, not an event.
+  if (!line.startsWith(PREFIX)) {
     return undefined;
   }
   try {
-    const parsed = JSON.parse(line.slice(markerIndex + PREFIX.length)) as Partial<StepEvent>;
+    const parsed = JSON.parse(line.slice(PREFIX.length)) as Partial<StepEvent>;
     if (!parsed || (parsed.type !== "STEP_START" && parsed.type !== "STEP_END")) {
       return undefined;
     }

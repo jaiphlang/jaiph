@@ -151,7 +151,7 @@ describe("extractJson stays fast on pathological lines", () => {
     const start = process.hrtime.bigint();
     const result = extractJson(line);
     const elapsedMs = Number(process.hrtime.bigint() - start) / 1e6;
-    assert.equal(result, null);
+    assert.equal(result.obj, null);
     assert.ok(elapsedMs < 1000, `extraction took ${elapsedMs.toFixed(0)} ms (expected < 1000)`);
   });
 

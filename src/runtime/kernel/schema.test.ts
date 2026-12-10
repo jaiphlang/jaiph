@@ -65,12 +65,18 @@ describe("extractJson", () => {
     assert.deepEqual(result.obj, { name: "test" });
   });
 
-  it("returns null for non-JSON text", () => {
+  it("reports a diagnostic (obj null) for non-JSON text, writing nothing to stderr", () => {
+    const chunks: string[] = [];
     const origWrite = process.stderr.write;
-    process.stderr.write = (() => true) as typeof process.stderr.write;
+    process.stderr.write = ((c: string | Uint8Array) => {
+      chunks.push(typeof c === "string" ? c : Buffer.from(c).toString("utf8"));
+      return true;
+    }) as typeof process.stderr.write;
     const result = extractJson("not json at all");
     process.stderr.write = origWrite;
-    assert.equal(result, null);
+    assert.equal(result.obj, null);
+    assert.ok("diagnostic" in result && result.diagnostic.includes("prompt returned invalid JSON"));
+    assert.equal(chunks.join(""), "", "extractJson must not write to stderr");
   });
 });
 

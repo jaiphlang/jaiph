@@ -2858,10 +2858,13 @@ export class NodeWorkflowRuntime {
       // a live one; only the error wording differs, naming the mock's source line.
       const mockPrefix = (m: string): string => lastMockLine === undefined ? m : `mock prompt at line ${lastMockLine}: ${m}`;
       const extracted = extractJson(lastFinal);
-      if (!extracted) {
+      if (extracted.obj === null) {
+        // `extractJson` no longer writes the (untrusted) model text to stderr;
+        // it returns the diagnostic so we carry it in the step error, where it
+        // travels JSON-encoded in `err_content` and stays visible to the user.
         return {
           ok: false,
-          result: { status: 1, output: "", error: mockPrefix("prompt returned invalid JSON") },
+          result: { status: 1, output: "", error: mockPrefix(extracted.diagnostic) },
           output: lastOutput,
         };
       }

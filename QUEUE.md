@@ -52,35 +52,6 @@ Two gaps combine:
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
 
-## Security: prompt answer text must not be able to forge runtime events #dev-ready
-
-Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, low. Reproduced in a sandbox.
-
-### Problem
-
-The runner sends events to the host as lines on stderr carrying the `__JAIPH_EVENT__` marker. Two gaps let model output forge them:
-
-1. `parseLogEvent` and `parseStepEvent` (`src/cli/shared/events.ts`) find the marker with `indexOf` anywhere in a stderr line, not only at the start.
-2. `extractJson` (`src/runtime/kernel/schema-extract.ts`, around line 101) writes unescaped model text (the `Last line:` of a typed-prompt parse failure) straight to the runner's stderr.
-
-Observed: a crafted typed-prompt answer produced a forged failed step in the caller's result, a forged `step_end` hook payload with an arbitrary `out_file`, and a forged operator log line. The path is reachable from a serve caller (`POST /{def}`) whose input steers the prompt answer.
-
-### Required behavior
-
-- `extractJson` no longer writes model text to stderr. It returns the diagnostic, and the caller attaches it to the step's error (which travels JSON-encoded in `err_content`) or emits it through `emitter.emitLog`.
-- On the host, an event is accepted only when the marker is at the very start of the stderr line. The existing unit test `parseLogEvent: handles prefix appearing after other text in line` (`src/cli/shared/events.test.ts`, around line 52) asserts the old mid-line acceptance and must be changed to assert rejection.
-- Audit the runner for any other path that writes lower-trust text raw to the leader's stderr, and route it the same way. List what you found in the CHANGELOG entry.
-
-Out of scope (a follow-up, not this task): moving events to a dedicated file descriptor so no raw stderr writer can ever forge one.
-
-### Acceptance criteria
-
-- A regression test: a typed prompt whose mocked answer is not valid JSON and contains a line starting with the event marker followed by a well-formed `STEP_END` (status failed) and a `LOG` event. Running it produces no extra step, no extra log line, no hook call, and no progress notification beyond the real failure. Fails on the current code.
-- The parse-failure diagnostic (including the answer's last line) is still visible to the user in the step's error output.
-- `events.test.ts` asserts that a marker after other text on the line is not parsed as an event.
-- CHANGELOG entry under `# Unreleased`, in the "All changes" section.
-- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
-
 ## Security: data equal to the absent-argument marker must not drop a nested def's argument #dev-ready
 
 Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, low. Reproduced in a sandbox.
