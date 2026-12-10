@@ -41,10 +41,9 @@ export const openRoutes: Route[] = [
     pattern: /^\/openapi\.json$/,
     capability: "open",
     handle: (ctx) => {
-      if (!ctx.exposeDocs) return errorResponse(404, "E_NOT_FOUND", "not found: /openapi.json");
-      return jsonResponse(
-        200,
-        buildOpenApi(ctx.opts.getTools(), { title: ctx.opts.serverTitle, version: ctx.opts.version }),
+      if (!ctx.exposeDocs) return withDocsHeaders(errorResponse(404, "E_NOT_FOUND", "not found: /openapi.json"));
+      return withDocsHeaders(
+        jsonResponse(200, buildOpenApi(ctx.opts.getTools(), { title: ctx.opts.serverTitle, version: ctx.opts.version })),
       );
     },
   },
@@ -53,23 +52,40 @@ export const openRoutes: Route[] = [
     pattern: /^\/docs$/,
     capability: "open",
     handle: (ctx) => {
-      if (!ctx.exposeDocs) return errorResponse(404, "E_NOT_FOUND", "not found: /docs");
-      return { status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: DOCS_HTML };
+      if (!ctx.exposeDocs) return withDocsHeaders(errorResponse(404, "E_NOT_FOUND", "not found: /docs"));
+      return withDocsHeaders({ status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: DOCS_HTML });
     },
   },
   {
     method: "GET",
     pattern: exactPath(SWAGGER_UI_BUNDLE_PATH),
     capability: "open",
-    handle: (ctx) => serveAsset(ctx, true),
+    handle: (ctx) => withDocsHeaders(serveAsset(ctx, true)),
   },
   {
     method: "GET",
     pattern: exactPath(SWAGGER_UI_CSS_PATH),
     capability: "open",
-    handle: (ctx) => serveAsset(ctx, false),
+    handle: (ctx) => withDocsHeaders(serveAsset(ctx, false)),
   },
 ];
+
+/**
+ * Anti-framing + no-sniff headers for every `/docs`, Swagger UI asset, and
+ * `/openapi.json` response. Framed by another site, Swagger UI would run on this
+ * server's own origin and pass the Origin guard, so these pages refuse framing.
+ */
+function withDocsHeaders(res: ServeResponse): ServeResponse {
+  return {
+    ...res,
+    headers: {
+      ...res.headers,
+      "content-security-policy": "frame-ancestors 'none'",
+      "x-frame-options": "DENY",
+      "x-content-type-options": "nosniff",
+    },
+  };
+}
 
 /**
  * Self-hosted Swagger UI assets (embedded in the binary, same-origin), so `/docs`

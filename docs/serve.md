@@ -48,7 +48,7 @@ curl -sN -H 'accept: text/event-stream' http://127.0.0.1:5247/runs/$ID/events
 
 ## 4. Use the Swagger UI
 
-Open `http://127.0.0.1:5247/docs` for a live form for every def; the root `/` redirects there. The pinned `swagger-ui-dist` assets are embedded in the binary and served same-origin with Subresource Integrity hashes, so `/docs` renders on an air-gapped network with no third-party fetch. When a token is set, paste it into the Authorize box.
+Open `http://127.0.0.1:5247/docs` for a live form for every def; the root `/` redirects there. The pinned `swagger-ui-dist` assets are embedded in the binary and served same-origin with Subresource Integrity hashes, so `/docs` renders on an air-gapped network with no third-party fetch. The docs pages refuse to be shown inside a frame, so a page on another site cannot embed the Swagger UI and click through it. See [the framing headers](cli.md#cross-origin-and-host-validation) for details. When a token is set, paste it into the Authorize box.
 
 ## 5. Authenticate and authorize {#7-authenticate-and-authorize}
 
