@@ -42,6 +42,7 @@ import {
   MAX_EMBED,
   MAX_RECURSION_DEPTH,
   nowIso,
+  PROMPT_PREVIEW_LIMIT,
   sanitizeName,
 } from "./runtime-arg-parser";
 import { runScriptProcess, runTypedScript, type StdinSource, type StepIO } from "./script-process";
@@ -49,7 +50,6 @@ import {
   OutputHandles,
   forceValue,
   handleStdinSource,
-  readFilePreview,
   BARE_HANDLE_RE,
 } from "./output-handles";
 import { applyMetadataScope } from "./config-env-table";
@@ -2763,11 +2763,13 @@ export class NodeWorkflowRuntime {
       }
       const stepModel = modelForStepEvent(modelRes);
       const promptStep = this.emitter.emitPromptStepStart(stepName, stepModel, scope.vars, raw);
+      // Redact before the cut (see `emitPromptEvent`/`redactFilePreview`): a file body
+      // is read bounded + redacted here; an in-memory body is redacted by the emitter.
       this.emitter.emitPromptEvent("PROMPT_START", {
         backend,
         model: modelRes.model || undefined,
         model_reason: modelRes.reason,
-        preview: fileSource ? readFilePreview(fileSource.path, 120) : promptText.slice(0, 120),
+        preview: fileSource ? this.emitter.redactFilePreview(fileSource.path, PROMPT_PREVIEW_LIMIT) : promptText,
       });
       const out = new PassThrough();
       const chunks: string[] = [];
@@ -3233,12 +3235,12 @@ export class NodeWorkflowRuntime {
       writeFileSync(outFile, result.output ?? "");
       writeFileSync(errFile, result.error ?? "");
     }
-    // Bounded stdout preview for the run tree / telemetry. For a streamed leaf
-    // this reads at most MAX_EMBED bytes off disk rather than slurping the whole
-    // (possibly multi-megabyte) capture into memory.
+    // Bounded stdout excerpt for the run tree / telemetry. A streamed leaf is read + redacted
+    // off disk (at most MAX_EMBED bytes, never a slurp); an in-memory output is redacted whole
+    // by `emitStep`. Redaction precedes the cut either way.
     const outContent = result.streamed
-      ? readFilePreview(outFile, MAX_EMBED)
-      : (result.output ?? "").slice(0, MAX_EMBED);
+      ? this.emitter.redactFilePreview(outFile, MAX_EMBED)
+      : (result.output ?? "");
     // Hold this stage's STEP_END until its upstream stage has emitted its own, so
     // pipeline completions render in stage order. `elapsed_ms` above already
     // captured this stage's real duration, so the gate wait never inflates it. An
@@ -3267,7 +3269,8 @@ export class NodeWorkflowRuntime {
       run_id: this.runId,
       params: buildStepDisplayParamPairs(args, declaredParamNames, { positionalStyle: "argN" }),
       out_content: outContent,
-      err_content: result.status !== 0 ? (result.error ?? "").slice(0, MAX_EMBED) : "",
+      // In memory; `emitStep` redacts before bounding to MAX_EMBED.
+      err_content: result.status !== 0 ? (result.error ?? "") : "",
     });
     stack.pop();
     // Stamp the capture paths, and the output-handle byte source (`valueFile`):

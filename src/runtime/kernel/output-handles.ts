@@ -64,20 +64,30 @@ export function handleStdinSource(r: StepResult): StdinSource {
   return { kind: "bytes", bytes: (r.output ?? "").trim() };
 }
 
-/** First up-to-`limit` bytes of a file as a preview string (bounded read, never a slurp). */
-export function readFilePreview(path: string, limit: number): string {
+/**
+ * First up-to-`limit` bytes of a file as a preview string (bounded read, never a
+ * slurp), plus whether the read filled its byte limit (`cut` — the file has more
+ * bytes past the preview). A caller redacting the preview uses `cut` so a credential
+ * the cut may have split in half is handled before redaction (see `redactAndBound`).
+ */
+export function readFilePreviewCut(path: string, limit: number): { text: string; cut: boolean } {
   try {
     const fd = openSync(path, "r");
     try {
       const buf = Buffer.allocUnsafe(limit);
       const n = readSync(fd, buf, 0, limit, 0);
-      return buf.subarray(0, n).toString("utf8");
+      return { text: buf.subarray(0, n).toString("utf8"), cut: n >= limit };
     } finally {
       closeSync(fd);
     }
   } catch {
-    return "";
+    return { text: "", cut: false };
   }
+}
+
+/** First up-to-`limit` bytes of a file as a preview string (bounded read, never a slurp). */
+export function readFilePreview(path: string, limit: number): string {
+  return readFilePreviewCut(path, limit).text;
 }
 
 /** Append a source file's bytes into an open fd in bounded chunks (never a slurp). */
