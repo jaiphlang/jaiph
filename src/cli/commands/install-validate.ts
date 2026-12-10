@@ -1,6 +1,52 @@
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { detectWorkspaceRoot } from "../shared/paths";
 import { assertAllowedRemoteScheme, REGISTRY_NAME_REGEX } from "./registry";
+
+export type ParseInstallResult =
+  | {
+      ok: true;
+      /** Remaining tokens after `--force` / `--allow-unpinned` / `--workspace` are removed: lib names / URLs. */
+      args: string[];
+      /** Resolved workspace root: the validated `--workspace` value, else auto-detected from `cwd`. */
+      workspaceRoot: string;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Pull `--workspace <dir>` (or `--workspace=<dir>`) out of the install
+ * arguments and drop the boolean `--force` / `--allow-unpinned` flags; the rest
+ * are lib names / URLs. A `--workspace` value overrides auto-detection and must
+ * resolve to an existing directory, matching `jaiph run --workspace` — a
+ * missing value, missing path, or non-directory returns `{ ok: false, error }`
+ * with a specific message. Without `--workspace`, the root is auto-detected by
+ * walking up from `cwd`. (The booleans themselves are read by the caller so the
+ * command's accepted flags stay greppable in `install.ts`.)
+ */
+export function parseInstallArgs(rest: string[], cwd: string): ParseInstallResult {
+  let workspaceFlag: string | undefined;
+  const args: string[] = [];
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i]!;
+    if (a === "--force" || a === "--allow-unpinned") continue;
+    if (a === "--workspace" || a.startsWith("--workspace=")) {
+      const val = a.startsWith("--workspace=") ? a.slice("--workspace=".length) : rest[++i];
+      if (!val) return { ok: false, error: "--workspace requires a directory path" };
+      workspaceFlag = resolve(val);
+      continue;
+    }
+    args.push(a);
+  }
+  if (workspaceFlag !== undefined) {
+    if (!existsSync(workspaceFlag)) {
+      return { ok: false, error: `--workspace path does not exist: ${workspaceFlag}` };
+    }
+    if (!statSync(workspaceFlag).isDirectory()) {
+      return { ok: false, error: `--workspace path is not a directory: ${workspaceFlag}` };
+    }
+  }
+  return { ok: true, args, workspaceRoot: workspaceFlag ?? detectWorkspaceRoot(cwd) };
+}
 
 export interface LockEntry {
   name: string;
@@ -126,6 +172,28 @@ export function readLockFile(lockPath: string): LockFile {
     return { libs: [] };
   }
   return validateLockShape(JSON.parse(readFileSync(lockPath, "utf8")), lockPath);
+}
+
+/**
+ * Write the lockfile atomically: serialize to a temp file in the same directory,
+ * then rename it over `libs.lock`. `renameSync` replaces the target in place (and,
+ * unlike a direct `writeFileSync`, does not follow it when it is a symlink — though
+ * a symlinked `libs.lock` is already refused up front by `assertContainedLibsDir`).
+ */
+export function writeLockFile(lockPath: string, lock: LockFile): void {
+  const tmpPath = join(dirname(lockPath), `.libs.lock.tmp-${process.pid}`);
+  writeFileSync(tmpPath, JSON.stringify(lock, null, 2) + "\n", "utf8");
+  renameSync(tmpPath, lockPath);
+}
+
+/** Replace the lock entry with the same `name` if present, else append it. */
+export function upsertLockEntry(lock: LockFile, entry: LockEntry): void {
+  const idx = lock.libs.findIndex((e) => e.name === entry.name);
+  if (idx >= 0) {
+    lock.libs[idx] = entry;
+  } else {
+    lock.libs.push(entry);
+  }
 }
 
 /**

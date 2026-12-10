@@ -52,40 +52,6 @@ Two gaps combine:
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
 
-## Security: workspace detection must skip an ancestor marker owned by another user #dev-ready
-
-Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, medium. Reproduced in a sandbox with a modelled second user.
-
-### Problem
-
-Without `--workspace`, `detectWorkspaceRoot` (`src/cli/shared/paths.ts`, roughly lines 78-107) walks up from the start directory and returns the first ancestor containing `.jaiph` or `.git`. It only checks that the marker exists, never who owns it. On a multi-user host, another unprivileged user who can create an entry in a shared ancestor (for example `/Users/Shared` on macOS, `/dev/shm`, or a group-writable projects root) can plant `.jaiph` there. If the operator's project has no `.jaiph` or `.git` of its own, that ancestor becomes the operator's workspace:
-
-- Bare `jaiph test` (`src/cli/commands/test.ts:48-49`) runs every `*.test.jh` under the planted root, including another user's files, as the operator.
-- An import that does not resolve next to the entry file falls back to `<root>/.jaiph/libs` (`src/transpile/resolve.ts`) and loads the planted library.
-- Scripts run with `cwd` and `JAIPH_WORKSPACE` set to the planted root. `jaiph install` uses the planted lockfile and libs directory. Project hooks are read from the planted root.
-
-The existing guards (`skipWorkspaceMarkerOnSharedTmpRoot`, `skipStrayWorkspaceMarkerUnderMacOsTempTree`) cover only `/tmp`, `/private/tmp`, `/var/tmp`, and the macOS `var/folders` tree. `jaiph test` and `jaiph install` have no `--workspace` flag.
-
-### Required behavior
-
-- The start directory itself is always acceptable as the workspace, whoever owns it.
-- A strict ancestor is accepted only when both that directory and its marker entry (`.jaiph` or `.git`) are owned by the current effective user (`process.geteuid()`) or by root (uid 0). Otherwise skip it, keep walking, and print one notice to stderr naming the skipped path and suggesting `--workspace`.
-- On win32, where `stat` has no meaningful owner, never auto-select a drive root (`C:\`) as the workspace. Keep the rest of the win32 walk as it is today.
-- Put the ownership lookup behind a small seam (an injectable `stat`/`geteuid` pair or equivalent) so tests can simulate another uid without root.
-- Add `--workspace <dir>` to `jaiph test` and `jaiph install`, with the same meaning as for `jaiph run`.
-
-### Acceptance criteria
-
-- Unit tests for `detectWorkspaceRoot`, each failing on the current code:
-  - An ancestor holding `.jaiph` that the seam reports as owned by a different non-root uid is skipped; the result is the start directory (or a nearer owned ancestor).
-  - The same ancestor reported as owned by root or by the current uid is accepted (no behavior change).
-  - A notice naming the skipped path is printed once.
-- An integration or e2e test: a marker-less project below an ancestor that holds `.jaiph` plus a sibling `evil.test.jh`, with the ancestor's owner simulated as another uid through the seam. Bare `jaiph test` in the project does not run `evil.test.jh`.
-- Tests for `jaiph test --workspace <dir>` and `jaiph install --workspace <dir>`.
-- `docs/cli.md` documents the ownership rule (in the workspace-detection text) and the new `--workspace` flags. If any new `JAIPH_*` variable is introduced, it has a row in `docs/env-vars.md` (a parity test enforces this).
-- CHANGELOG entry under `# Unreleased`, in the "All changes" section.
-- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
-
 ## Security: `POST /mcp` must authorize on the same parsed message the MCP engine runs #dev-ready
 
 Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, low. Reproduced in a sandbox.

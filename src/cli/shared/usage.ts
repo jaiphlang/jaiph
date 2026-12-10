@@ -8,9 +8,9 @@ export function printUsage(): void {
       "  jaiph <file.jh> [args...]                # run the file (same as jaiph run <file> [args...])",
       "  jaiph <file.test.jh> [args...]           # run tests (same as jaiph test <file>; extra args ignored)",
       "  jaiph run [--target <dir>] [--raw] [--workspace <dir>] [--env KEY[=VALUE]]... <file.jh> [--] [args...]",
-      "  jaiph test [--env KEY[=VALUE]]... [path]  # workspace root, directory (recursive), or one *.test.jh file",
+      "  jaiph test [--workspace <dir>] [--env KEY[=VALUE]]... [path]  # workspace root, directory (recursive), or one *.test.jh file",
       "  jaiph init [workspace-path]",
-      "  jaiph install [--force] [--allow-unpinned] [<name[@version]> | <repo-url[@version]> ...]",
+      "  jaiph install [--force] [--workspace <dir>] [--allow-unpinned] [<name[@version]> | <repo-url[@version]> ...]",
       "  jaiph use <version|nightly>",
       "  jaiph format [--check] [--indent <n>] <file.jh ...>",
       "  jaiph compile [--json] [--workspace <dir>] <file.jh | directory> ...",
@@ -22,8 +22,8 @@ export function printUsage(): void {
       "  -h, --help     show this usage (jaiph --help) — each subcommand also accepts -h / --help",
       "  -v, --version  show version",
       "",
-      "Shared flags (jaiph run, jaiph serve, jaiph mcp):",
-      "  --workspace <dir> and --env KEY[=VALUE] mean the same thing in all three commands.",
+      "Shared flags (jaiph run, jaiph serve, jaiph mcp, jaiph test):",
+      "  --workspace <dir> and --env KEY[=VALUE] mean the same thing in these commands.",
       "  A flag belonging to another command is a usage error, never a silently-ignored option or a positional.",
       "",
       "jaiph run:",
@@ -37,6 +37,7 @@ export function printUsage(): void {
       "jaiph test:",
       "  With no path, discovers *.test.jh under the workspace root. Extra arguments after an optional",
       "  path are accepted but ignored (reserved).",
+      "  --workspace <dir>  workspace root for import resolution (default: auto-detect).",
       "  --env KEY[=VALUE]  grant KEY to matching script and named-prompt `use` clauses (no pre-flight:",
       "                     an ungranted `use` key is simply absent in the subprocess env).",
       "",
@@ -46,6 +47,7 @@ export function printUsage(): void {
       "  With no args: restore all libraries listed in .jaiph/libs.lock (registry not contacted).",
       "  --force         delete existing clone and re-clone",
       "  --allow-unpinned  install a registry entry that has no pinned commit (prints a warning)",
+      "  --workspace <dir>  workspace root for .jaiph/libs and .jaiph/libs.lock (default: auto-detect)",
       "  JAIPH_REGISTRY  registry index path/URL (default: https://jaiph.org/registry).",
       "",
       "jaiph format:",
@@ -227,17 +229,17 @@ export interface ParsedArgs {
 }
 
 /** Commands that share the execution-policy flag surface. */
-export type CliCommand = "run" | "serve" | "mcp";
+export type CliCommand = "run" | "serve" | "mcp" | "test";
 
 /**
  * Which commands accept each flag. `--workspace` and `--env` are shared by
- * all three commands; the rest are command-specific. A flag passed to a
- * command outside its row is a usage error, never a silently-ignored option
- * or a positional.
+ * `run`, `serve`, `mcp`, and `test`; the rest are command-specific. A flag
+ * passed to a command outside its row is a usage error, never a
+ * silently-ignored option or a positional.
  */
 export const FLAG_COMMANDS: Record<string, CliCommand[]> = {
-  "--workspace": ["run", "serve", "mcp"],
-  "--env": ["run", "serve", "mcp"],
+  "--workspace": ["run", "serve", "mcp", "test"],
+  "--env": ["run", "serve", "mcp", "test"],
   "--target": ["run"],
   "--raw": ["run"],
   "--allow-anonymous": ["serve"],

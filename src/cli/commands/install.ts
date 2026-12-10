@@ -1,8 +1,7 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { colorPalette } from "../shared/errors";
-import { detectWorkspaceRoot } from "../shared/paths";
 import { hasHelpFlag } from "../shared/usage";
 import {
   assertAllowedRemoteScheme,
@@ -20,13 +19,16 @@ import {
   assertSafeRemote,
   buildLibDir,
   deriveLibName,
+  parseInstallArgs,
   readLockFile,
+  upsertLockEntry,
+  writeLockFile,
   type LockEntry,
   type LockFile,
 } from "./install-validate";
 
 const INSTALL_USAGE =
-  "Usage: jaiph install [--force] [<name[@version]> | <repo-url[@version]> ...]\n\n" +
+  "Usage: jaiph install [--force] [--workspace <dir>] [<name[@version]> | <repo-url[@version]> ...]\n\n" +
   "Names are resolved via the registry (JAIPH_REGISTRY env var, else " +
   `${DEFAULT_REGISTRY_URL}).\n` +
   "Names match /^[A-Za-z0-9_-]+(@<version>)?$/; anything containing '/' or ':' is\n" +
@@ -35,6 +37,7 @@ const INSTALL_USAGE =
   "the lockfile (the registry is never read on restore).\n\n" +
   "  --force         delete existing clone and re-clone\n" +
   "  --allow-unpinned  install a registry entry that has no pinned commit (prints a warning)\n" +
+  "  --workspace <dir>  workspace root for .jaiph/libs and .jaiph/libs.lock (default: auto-detect)\n" +
   "  -h, --help      show this help\n\n" +
   "Environment:\n" +
   "  JAIPH_REGISTRY  path or URL of the registry index (default: " +
@@ -90,27 +93,6 @@ export function parseUrlAndVersion(arg: string): { url: string; version?: string
     return { url: arg.slice(0, atIdx), version: arg.slice(atIdx + 1) };
   }
   return { url: arg };
-}
-
-/**
- * Write the lockfile atomically: serialize to a temp file in the same directory,
- * then rename it over `libs.lock`. `renameSync` replaces the target in place (and,
- * unlike a direct `writeFileSync`, does not follow it when it is a symlink — though
- * a symlinked `libs.lock` is already refused up front by `assertContainedLibsDir`).
- */
-function writeLockFile(lockPath: string, lock: LockFile): void {
-  const tmpPath = join(dirname(lockPath), `.libs.lock.tmp-${process.pid}`);
-  writeFileSync(tmpPath, JSON.stringify(lock, null, 2) + "\n", "utf8");
-  renameSync(tmpPath, lockPath);
-}
-
-function upsertLockEntry(lock: LockFile, entry: LockEntry): void {
-  const idx = lock.libs.findIndex((e) => e.name === entry.name);
-  if (idx >= 0) {
-    lock.libs[idx] = entry;
-  } else {
-    lock.libs.push(entry);
-  }
 }
 
 function specToLockEntry(spec: InstallSpec, commit?: string): LockEntry {
@@ -343,9 +325,13 @@ export async function runInstall(rest: string[], opts: RunInstallOptions = {}): 
   const palette = colorPalette();
   const force = rest.includes("--force");
   const allowUnpinned = rest.includes("--allow-unpinned");
-  const args = rest.filter((a) => a !== "--force" && a !== "--allow-unpinned");
-  const cwd = opts.cwd ?? process.cwd();
-  const workspaceRoot = detectWorkspaceRoot(cwd);
+  // `--workspace <dir>` overrides auto-detection; otherwise walk up from cwd.
+  const parsed = parseInstallArgs(rest, opts.cwd ?? process.cwd());
+  if (!parsed.ok) {
+    process.stderr.write(`${parsed.error}\n`);
+    return 1;
+  }
+  const { args, workspaceRoot } = parsed;
   const libsDir = join(workspaceRoot, ".jaiph", "libs");
   const lockPath = join(workspaceRoot, ".jaiph", "libs.lock");
   const cloneRunner = opts.cloneRunner ?? gitCloneRunner;
