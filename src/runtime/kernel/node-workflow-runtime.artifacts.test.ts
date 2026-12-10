@@ -6,6 +6,45 @@ import { join } from "node:path";
 import { buildRuntimeGraph } from "./graph";
 import { moduleScriptFileName } from "../../inline-script-name";
 import { NodeWorkflowRuntime } from "./node-workflow-runtime";
+import { MAX_EMBED } from "./runtime-arg-parser";
+
+/**
+ * Run a workflow with both the durable journal (`run_summary.jsonl`) and the live
+ * `__JAIPH_EVENT__` stream captured, and return both as parsed event arrays. Used
+ * by the truncation-gap redaction tests, which must assert a split credential
+ * leaks into neither surface.
+ */
+async function runCapturingBoth(
+  runtime: NodeWorkflowRuntime,
+  args: string[],
+): Promise<{ status: number; durable: Record<string, unknown>[]; live: Record<string, unknown>[] }> {
+  const liveLines: string[] = [];
+  const originalWrite = process.stderr.write.bind(process.stderr);
+  (process.stderr.write as unknown as (c: string | Uint8Array) => boolean) = (chunk: string | Uint8Array) => {
+    const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+    for (const line of text.split(/\n/)) {
+      const i = line.indexOf("__JAIPH_EVENT__ ");
+      if (i !== -1) liveLines.push(line.slice(i + "__JAIPH_EVENT__ ".length));
+    }
+    return true;
+  };
+  const prevSummaryEnv = process.env.JAIPH_RUN_SUMMARY_FILE;
+  process.env.JAIPH_RUN_SUMMARY_FILE = runtime.getSummaryFile();
+  let status: number;
+  try {
+    status = await runtime.runMain(args);
+  } finally {
+    (process.stderr.write as unknown as typeof process.stderr.write) = originalWrite as typeof process.stderr.write;
+    if (prevSummaryEnv === undefined) delete process.env.JAIPH_RUN_SUMMARY_FILE;
+    else process.env.JAIPH_RUN_SUMMARY_FILE = prevSummaryEnv;
+  }
+  const durable = readFileSync(runtime.getSummaryFile(), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as Record<string, unknown>);
+  const live = liveLines.map((l) => JSON.parse(l) as Record<string, unknown>);
+  return { status, durable, live };
+}
 
 function mainErr(runtime: NodeWorkflowRuntime): string {
   const runDir = runtime.getRunDir();
@@ -1417,6 +1456,108 @@ test("NodeWorkflowRuntime: credential values in log/logwarn/logerr are redacted 
     assert.equal(byType("LOG")?.message, "log token [REDACTED]");
     assert.equal(byType("LOGWARN")?.message, "warn token [REDACTED]");
     assert.equal(byType("LOGERR")?.message, "err token [REDACTED]");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("NodeWorkflowRuntime: a credential straddling the 120-char prompt preview leaks no prefix", async () => {
+  const root = mkdtempSync(join(tmpdir(), "jaiph-preview-redact-cut-"));
+  // 30-char credential whose 4-char head cannot appear in the filler. The prompt
+  // text places it starting at offset 110, so 10 chars fall inside the 120-char
+  // preview and the rest spill past it — the exact shape the old shorten-then-redact
+  // order leaked (29 of 30 characters of a dummy `--env` token in the audit).
+  const secret = "SKLIVEcredpreview0987654321zzzz";
+  try {
+    const jh = join(root, "preview_cut.jh");
+    const filler = "x".repeat(110);
+    writeFileSync(
+      jh,
+      ["export def main() {", `  prompt "${filler}${secret}"`, "}", ""].join("\n"),
+    );
+    const graph = buildRuntimeGraph(jh);
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      JAIPH_TEST_MODE: "1",
+      JAIPH_MOCK_RESPONSES_JSON: JSON.stringify(["ok"]),
+      JAIPH_RUNS_DIR: join(root, ".jaiph", "runs"),
+      ANTHROPIC_API_KEY: secret,
+    };
+    const runtime = new NodeWorkflowRuntime(graph, { env, cwd: root, suppressLiveEvents: false });
+    const { status, durable, live } = await runCapturingBoth(runtime, []);
+    assert.equal(status, 0);
+    const promptStart = durable.find((e) => e.type === "PROMPT_START");
+    assert.ok(promptStart, "expected a PROMPT_START in the durable journal");
+    const preview = promptStart!.preview as string;
+    assert.ok(preview.length <= 120, "preview stays bounded to 120 chars");
+    assert.ok(!preview.includes(secret.slice(0, 4)), "no credential prefix survives in the preview");
+    const durableText = JSON.stringify(durable);
+    const liveText = JSON.stringify(live);
+    assert.ok(!durableText.includes(secret.slice(0, 4)), "no credential prefix anywhere in run_summary.jsonl");
+    assert.ok(!liveText.includes(secret.slice(0, 4)), "no credential prefix anywhere in the live event stream");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("NodeWorkflowRuntime: a credential straddling MAX_EMBED of a streamed script's stdout leaks no prefix", async () => {
+  const root = mkdtempSync(join(tmpdir(), "jaiph-stdout-redact-cut-"));
+  // The script writes MAX_EMBED-10 filler bytes then the credential, so the first
+  // 10 chars land inside the MAX_EMBED-bounded excerpt and the tail spills past it.
+  const secret = "SKLIVEcredstreamsecret1234";
+  const filler = MAX_EMBED - 10;
+  try {
+    const jh = join(root, "stdout_cut.jh");
+    writeFileSync(
+      jh,
+      [
+        "script emit_secret = '''",
+        `head -c ${filler} /dev/zero | tr '\\0' x`,
+        `printf '%s' '${secret}'`,
+        "printf 'tail'",
+        "'''",
+        "",
+        "export def main() {",
+        "  emit_secret()",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const scriptsDir = join(root, "scripts");
+    mkdirSync(scriptsDir, { recursive: true });
+    writeFileSync(
+      join(scriptsDir, moduleScriptFileName(jh, "emit_secret")),
+      [
+        "#!/usr/bin/env bash",
+        `head -c ${filler} /dev/zero | tr '\\0' x`,
+        `printf '%s' '${secret}'`,
+        "printf 'tail'",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const graph = buildRuntimeGraph(jh);
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      JAIPH_TEST_MODE: "1",
+      JAIPH_RUNS_DIR: join(root, ".jaiph", "runs"),
+      JAIPH_SCRIPTS: scriptsDir,
+      JAIPH_WORKSPACE: root,
+      // Credential-named key so the emitter's redaction view targets this value.
+      SOME_API_TOKEN: secret,
+    };
+    const runtime = new NodeWorkflowRuntime(graph, { env, cwd: root, suppressLiveEvents: false });
+    const { status, durable, live } = await runCapturingBoth(runtime, []);
+    assert.equal(status, 0);
+    const pick = (events: Record<string, unknown>[]) =>
+      events.find((e) => e.type === "STEP_END" && e.kind === "script" && typeof e.out_content === "string");
+    for (const [label, events] of [["durable", durable], ["live", live]] as const) {
+      const end = pick(events);
+      assert.ok(end, `expected a script STEP_END with out_content on the ${label} surface`);
+      const out = end!.out_content as string;
+      assert.ok(out.length <= MAX_EMBED, `${label} out_content stays bounded to MAX_EMBED`);
+      assert.ok(!out.includes(secret.slice(0, 4)), `${label} out_content carries no credential prefix`);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

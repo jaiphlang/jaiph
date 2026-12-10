@@ -12,8 +12,9 @@ import { chainHmac, CHAIN_GENESIS, CHAIN_KEY_ENV } from "./emit";
 // (which owns the audit chain) without a separate `./emit` import source — keeping
 // `node-workflow-runtime.ts` within its analyzability import cap.
 export { CHAIN_KEY_ENV } from "./emit";
-import { redactCredentials } from "./redact";
-import { MAX_EMBED, nowIso, sanitizeName, stripOuterQuotes } from "./runtime-arg-parser";
+import { readFilePreviewCut } from "./output-handles";
+import { redactAndBound, redactCredentials } from "./redact";
+import { MAX_EMBED, nowIso, PROMPT_PREVIEW_LIMIT, sanitizeName, stripOuterQuotes } from "./runtime-arg-parser";
 
 export type Frame = {
   id: string;
@@ -110,20 +111,42 @@ export class RuntimeEventEmitter {
     this.serializeAndAppend(payload);
   }
 
+  /**
+   * Read up to `limit` bytes of a (possibly multi-megabyte) file and redact
+   * credentials from the bounded slice — using the emitter's env view, which folds
+   * in granted `use` values — dropping any trailing credential prefix the read may
+   * have split before bounding. The runtime calls this at the cut sites that embed a
+   * bounded excerpt of a longer file (a streamed leaf capture, a file-sourced prompt
+   * body), so a credential straddling the read boundary is handled. See `redactAndBound`.
+   */
+  redactFilePreview(path: string, limit: number): string {
+    const { text, cut } = readFilePreviewCut(path, limit);
+    return redactAndBound(text, this.env, limit, cut);
+  }
+
   emitStep(payload: Record<string, unknown>): void {
     const indices = this.getAsyncIndices();
-    const full = indices.length > 0 ? { ...payload, async_indices: indices } : payload;
+    // Clone so redacting/bounding out/err below never mutates the caller's payload.
+    const live: Record<string, unknown> =
+      indices.length > 0 ? { ...payload, async_indices: indices } : { ...payload };
+    // `out_content` / `err_content` reach here as full in-memory text (in-memory
+    // callers no longer pre-cut) or an already-redacted bounded excerpt (a streamed
+    // leaf, via `redactFilePreview`). Redact with the emitter's credential view THEN
+    // bound to MAX_EMBED, so a credential a plain pre-cut would split is matched in
+    // full first. This runs on the live `__JAIPH_EVENT__` copy as well as the durable
+    // journal copy, so the live event neither grows with the full output nor carries
+    // a secret cut across the MAX_EMBED boundary. Re-running on an already-redacted
+    // bounded excerpt is a no-op.
+    if (typeof live.out_content === "string") {
+      live.out_content = redactAndBound(live.out_content, this.env, MAX_EMBED);
+    }
+    if (typeof live.err_content === "string") {
+      live.err_content = redactAndBound(live.err_content, this.env, MAX_EMBED);
+    }
     if (!this.suppressLiveEvents) {
-      process.stderr.write(`__JAIPH_EVENT__ ${JSON.stringify(full)}\n`);
+      process.stderr.write(`__JAIPH_EVENT__ ${JSON.stringify(live)}\n`);
     }
-    // Redact credential values from captured step output before persisting durably.
-    const durableFull: Record<string, unknown> = { ...full, event_version: 1 };
-    if (typeof durableFull.out_content === "string") {
-      durableFull.out_content = redactCredentials(durableFull.out_content, this.env);
-    }
-    if (typeof durableFull.err_content === "string") {
-      durableFull.err_content = redactCredentials(durableFull.err_content, this.env);
-    }
+    const durableFull: Record<string, unknown> = { ...live, event_version: 1 };
     // Redact credential values from the step `params` pairs so a secret passed as
     // a positional/named argument to a `run`/tool/script step does not land raw in
     // the journal (and thus in `GET /runs/{id}/events`). Prompt params are
@@ -156,7 +179,13 @@ export class RuntimeEventEmitter {
       model: payload.model ?? null,
       model_reason: payload.model_reason ?? null,
       status: payload.status ?? null,
-      preview: payload.preview != null ? redactCredentials(payload.preview, this.env) : null,
+      // Redact then bound the preview here: the caller passes the full authored
+      // prompt body (in-memory), so redacting before the cut keeps a credential
+      // that would straddle the limit from leaking its head. A file-sourced body is
+      // already redacted + bounded by the caller via `redactFilePreview`, so this is a
+      // no-op for that path.
+      preview:
+        payload.preview != null ? redactAndBound(payload.preview, this.env, PROMPT_PREVIEW_LIMIT) : null,
       event_version: 1,
     });
   }
@@ -242,8 +271,10 @@ export class RuntimeEventEmitter {
       depth: stack.length,
       run_id: this.runId,
       params: [],
-      out_content: outContent.slice(0, MAX_EMBED),
-      err_content: status !== 0 ? errContent.slice(0, MAX_EMBED) : "",
+      // Both are in memory; `emitStep` redacts each before bounding to MAX_EMBED, so a
+      // credential straddling the bound is matched in full rather than cut in half.
+      out_content: outContent,
+      err_content: status !== 0 ? errContent : "",
     });
   }
 

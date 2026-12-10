@@ -19,6 +19,10 @@
  * `DATABASE_URL`, whose key name does not itself look like a credential) — is
  * NOT guaranteed to be redacted. Treat the raw per-step capture files, and the
  * run directory as a whole, as sensitive regardless.
+ *
+ * `redactCredentials` matches only complete forms, so a caller that shortens a
+ * preview/excerpt must redact *before* it cuts, or a credential split by the cut
+ * escapes. `redactAndBound` enforces that order at every cut site.
  */
 
 // Case-insensitive substrings that mark a key as credential-bearing. Substring
@@ -92,4 +96,57 @@ export function redactCredentials(text: string, env: NodeJS.ProcessEnv): string 
     }
   }
   return result;
+}
+
+/**
+ * Longest trailing fragment of `text` that is a *proper* prefix of some credential
+ * form (raw, base64, base64url, hex, URL-encoded) — the number of trailing chars
+ * to drop, or 0 when none match. The full form (and anything shorter than the
+ * value floor) is left alone: a complete form is handled by `redactCredentials`,
+ * and a short fragment collides with ordinary text.
+ */
+function trailingCredentialPrefixLen(text: string, env: NodeJS.ProcessEnv): number {
+  let drop = 0;
+  for (const [key, value] of Object.entries(env)) {
+    if (!value || value.length < MIN_CREDENTIAL_VALUE_LEN || !isCredentialKey(key)) continue;
+    for (const form of credentialForms(value)) {
+      // Longest k (1..form.length-1) where the last k chars of text are the first
+      // k chars of the form; scan down from the cap so the first hit is the longest.
+      const cap = Math.min(form.length - 1, text.length);
+      for (let k = cap; k > drop; k -= 1) {
+        if (text.endsWith(form.slice(0, k))) {
+          drop = k;
+          break;
+        }
+      }
+    }
+  }
+  return drop;
+}
+
+/**
+ * Redact credential values from a preview/excerpt, then bound it to `limit` chars.
+ * `redactCredentials` matches only complete credential forms, so shortening *before*
+ * redacting (the old order) let a credential split by the cut escape; this helper
+ * fixes the order at the cut site.
+ *
+ * For in-memory text (`boundedReadFilledLimit` false — the default) the full value is
+ * present, so it is redacted in full and only then shortened; no ordinary trailing
+ * text is ever lost. Pass `boundedReadFilledLimit` true only when `text` is a bounded
+ * read of a longer file that filled its byte limit: the final bytes may be the head of
+ * a credential whose tail was never read, so any trailing fragment that is a proper
+ * prefix of a credential form is dropped before redacting. On a read that was not cut,
+ * never trim — otherwise ordinary trailing text that merely starts like a credential
+ * (e.g. `Send the report to d`) loses its final characters.
+ */
+export function redactAndBound(
+  text: string,
+  env: NodeJS.ProcessEnv,
+  limit: number,
+  boundedReadFilledLimit = false,
+): string {
+  const trimmed = boundedReadFilledLimit
+    ? text.slice(0, text.length - trailingCredentialPrefixLen(text, env))
+    : text;
+  return redactCredentials(trimmed, env).slice(0, limit);
 }

@@ -2614,3 +2614,35 @@ Separately, `launchHostRun` writes the chain-key file and the `--env` grant file
 - `docs/serve.md` or `docs/cli.md` documents the per-argument limit and the NUL rejection.
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, and `npm run arch:check` pass.
+
+## Security: redact credentials before truncating journal previews and excerpts
+
+Completed: 2026-12-10
+
+Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, low. Reproduced in a sandbox.
+
+### Problem
+
+The runtime shortens text before it redacts it. `node-workflow-runtime.ts` builds the prompt preview with `promptText.slice(0, 120)` (or `readFilePreview(path, 120)`, around line 2770) and step excerpts with `readFilePreview(outFile, MAX_EMBED)` / `slice(0, MAX_EMBED)` (around lines 3240-3241 and 3270). `RuntimeEventEmitter.emitPromptEvent` and `emitStep` (`src/runtime/kernel/runtime-event-emitter.ts`) then call `redactCredentials` on the shortened strings. `redactCredentials` (`src/runtime/kernel/redact.ts`) only replaces complete credential forms, so a credential cut by the truncation is not matched. The same order applies to prompt `STEP_END` excerpts (`runtime-event-emitter.ts`, around lines 245-246) and group `STEP_END` excerpts (`run-index-group.ts`, around lines 96-97).
+
+Observed: `GET /runs/{id}/events` returned 29 of 30 characters of a dummy `--env` token in a prompt preview, where the control run showed `[REDACTED]`. `docs/architecture.md` (Secret redaction) promises credential values are replaced in `preview` and in `out_content` / `err_content` of every `STEP_END`; its listed exceptions do not cover a literal value that the runtime itself cuts.
+
+### Required behavior
+
+Add one helper in `redact.ts` and use it at all four cut sites (prompt preview, step excerpts, prompt `STEP_END` excerpts, group excerpts):
+
+1. When the full text is in memory, redact it first, then shorten the redacted result.
+2. When the text is a bounded read of a longer file, drop any trailing fragment that is a proper prefix of a credential form (raw, base64, base64url, hex, URL-encoded) before redacting. Apply this rule only when the bounded read actually filled its limit (bytes read equal the limit). On a read that was not cut, do not trim: otherwise ordinary trailing text that happens to match the start of a credential is lost (for example `Send the report to d` losing its final `d`).
+
+`emitStep` writes its payload to the live `__JAIPH_EVENT__` stream (around `runtime-event-emitter.ts:117`) before it redacts. Once callers stop pre-cutting, `emitStep` must still cut the live copy of `out_content` / `err_content` to `MAX_EMBED` itself, and the live copy must also be redacted, so the live event does not grow with the full output or carry the secret.
+
+### Acceptance criteria
+
+- Tests, each failing on the current code:
+  - A credential placed across offset 120 of a prompt: no prefix of the value longer than three characters appears in `run_summary.jsonl` or in the live event stream.
+  - A credential placed across byte `MAX_EMBED` of a script's stdout: same assertion for `out_content`.
+  - The same for a prompt `STEP_END` excerpt and a group excerpt.
+- A test that an uncut read ending in text that matches a credential's first character keeps that text.
+- Existing redaction tests pass.
+- CHANGELOG entry under `# Unreleased`, in the "All changes" section.
+- `npm test`, `npm run lint`, and `npm run arch:check` pass.

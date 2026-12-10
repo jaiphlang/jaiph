@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import * as assert from "node:assert/strict";
-import { isCredentialKey, redactCredentials } from "./redact";
+import { isCredentialKey, redactAndBound, redactCredentials } from "./redact";
 
 describe("isCredentialKey", () => {
   // AC1: detection is broadened well beyond the original four suffixes.
@@ -89,5 +89,50 @@ describe("redactCredentials", () => {
     // STRIPE_SECRET_KEY ends in _KEY, missed by the original four-suffix rule.
     const env = { STRIPE_SECRET_KEY: "topsecretvalue" };
     assert.equal(redactCredentials("v=topsecretvalue", env), "v=[REDACTED]");
+  });
+});
+
+describe("redactAndBound", () => {
+  const env = { DB_PASSWORD: "supersecretvalue123" }; // 19 chars
+
+  // Rule 1: in-memory text is redacted in full first, THEN shortened, so a
+  // credential that would straddle the limit is matched before the cut rather
+  // than losing its tail to a plain `slice`.
+  it("redacts in-memory text before bounding (credential straddling the limit)", () => {
+    const text = "x".repeat(10) + "supersecretvalue123" + "y";
+    const out = redactAndBound(text, env, 15);
+    assert.equal(out, "xxxxxxxxxx[REDA");
+    assert.ok(!out.includes("supe"), "no credential prefix survives the cut");
+    assert.ok(out.length <= 15, "result is bounded to the limit");
+  });
+
+  // Rule 2: a bounded read that FILLED its limit may end in the head of a
+  // credential whose tail was never read; that trailing fragment is dropped
+  // before redaction.
+  it("drops a trailing credential prefix on a bounded read that filled its limit", () => {
+    const text = "x".repeat(10) + "superse"; // read cut mid-credential
+    const out = redactAndBound(text, env, text.length, true);
+    assert.equal(out, "xxxxxxxxxx");
+    assert.ok(!out.includes("supe"), "the split credential head is gone");
+  });
+
+  // A filled bounded read whose trailing text is NOT a credential prefix keeps
+  // everything (only full forms are redacted).
+  it("keeps a filled bounded read whose tail is not a credential prefix", () => {
+    const text = "hello world";
+    assert.equal(redactAndBound(text, env, text.length, true), "hello world");
+  });
+
+  // The task's exact counter-example: an UNCUT read ending in a character that
+  // merely starts a credential must keep that character.
+  it("keeps trailing text that only looks like a credential's first char on an uncut read", () => {
+    const text = "Send the report to d"; // 'd' is the first char of the credential below
+    const creds = { DB_PASSWORD: "dontleakme123" };
+    assert.equal(redactAndBound(text, creds, 100, false), "Send the report to d");
+  });
+
+  it("still redacts a complete credential form inside an uncut read", () => {
+    const text = "token supersecretvalue123 end";
+    assert.equal(redactAndBound(text, env, 100, false), "token [REDACTED] end");
   });
 });

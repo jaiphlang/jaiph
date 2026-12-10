@@ -9,7 +9,7 @@
 import type { RuntimeEventEmitter, Frame } from "./runtime-event-emitter";
 import type { StepResult } from "./runtime-mock";
 import type { FieldResult } from "./build-literal";
-import { MAX_EMBED, nowIso } from "./runtime-arg-parser";
+import { nowIso } from "./runtime-arg-parser";
 
 /** How an `[i]` round / element node closes: its child outcome's status and captured output. */
 export type IndexGroupOutcome = { status: number; out: string; err: string; outFile: string; errFile: string };
@@ -93,8 +93,11 @@ export async function runIndexGroup<T>(
     depth,
     run_id: runId,
     params: [],
-    out_content: o.out.slice(0, MAX_EMBED),
-    err_content: o.status !== 0 ? o.err.slice(0, MAX_EMBED) : "",
+    // The child outcome's captured output is in memory; `emitStep` redacts each
+    // field before bounding to MAX_EMBED, so a credential that would straddle the
+    // bound is matched in full rather than cut in half.
+    out_content: o.out,
+    err_content: o.status !== 0 ? o.err : "",
   });
   return result;
 }

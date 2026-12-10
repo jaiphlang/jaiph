@@ -18,6 +18,9 @@ export { interpolate };
 export const MAX_EMBED = 1024 * 1024;
 export const MAX_RECURSION_DEPTH = 256;
 
+/** Characters of the authored prompt body kept in a `PROMPT_START` `preview`. */
+export const PROMPT_PREVIEW_LIMIT = 120;
+
 export function sanitizeName(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_.-]/g, "_");
 }
