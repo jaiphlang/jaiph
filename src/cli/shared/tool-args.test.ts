@@ -168,3 +168,24 @@ test("a value exactly at the per-argument byte limit is accepted", () => {
   const r = validateToolArgs(s, { name: "a".repeat(MAX_TOOL_ARG_BYTES) });
   assert.ok(r.ok);
 });
+
+// Security: the reserved absent-argument marker is the host's own out-of-band
+// "argument omitted" signal. A caller must never supply it as data (it would
+// forge an omitted argument on the wire), so both REST and MCP reject it here
+// before any run starts — a `type` failure each transport surfaces as 400 / tool error.
+
+test("an untyped parameter equal to the absent-argument marker is a type error", () => {
+  const s = spec({ params: ["name"] });
+  const r = validateToolArgs(s, { name: ABSENT_ARG });
+  assert.ok(!r.ok);
+  assert.equal(r.kind, "type");
+  assert.match((r as { message: string }).message, /argument "name": must not be the reserved absent-argument marker/);
+});
+
+test("a typed string parameter equal to the absent-argument marker is a type error", () => {
+  const s = spec({ params: ["label"], paramTypes: { label: { kind: "scalar", type: "string" } } });
+  const r = validateToolArgs(s, { label: ABSENT_ARG });
+  assert.ok(!r.ok);
+  assert.equal(r.kind, "type");
+  assert.match((r as { message: string }).message, /argument "label": must not be the reserved absent-argument marker/);
+});

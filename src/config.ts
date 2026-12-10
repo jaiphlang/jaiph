@@ -39,8 +39,20 @@ export function interpolate(
    * (so the lookup falls through to `vars` / `env`). Absent at config time.
    */
   recordPath?: (base: string, hops: PathHop[]) => string | undefined,
+  /**
+   * Declared parameter names of the current scope. A name in this list is a
+   * parameter of the running def / rule, so when it is unbound it resolves to
+   * `""` and never falls through to a same-named environment variable — an
+   * absent parameter must not read the runner's env.
+   */
+  declaredParams?: readonly string[],
 ): string {
-  const lookup = (key: string): string => vars.get(key) ?? env?.[key] ?? "";
+  const lookup = (key: string): string => {
+    const bound = vars.get(key);
+    if (bound !== undefined) return bound;
+    if (declaredParams?.includes(key)) return "";
+    return env?.[key] ?? "";
+  };
   const q = quoteValue ?? ((s: string) => s);
   assertNoUnresolvedInterpolation(input);
   // One pass resolves `${name}` / `${name.field}` / `${xs[0]}` / `${xs.length}`

@@ -134,6 +134,10 @@ function checkAt(path: string, v: unknown, type: TypeExpr, style: CheckStyle): C
         };
       }
     } else if (type.type === "string") {
+      // The reserved absent-argument marker is the host's own out-of-band "omitted"
+      // signal; it must never arrive as data (a string value or record field) from
+      // a prompt, script, or entry argument, or it could forge an omitted argument.
+      if (v === ABSENT_ARG) return { ok: false, message: `${lead}${where} must not be the reserved absent-argument marker` };
       const strErr = stringContentError(v as string, lead, where);
       if (strErr) return { ok: false, message: strErr };
     }

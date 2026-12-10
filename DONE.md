@@ -2710,3 +2710,34 @@ Out of scope (a follow-up, not this task): moving events to a dedicated file des
 - `events.test.ts` asserts that a marker after other text on the line is not parsed as an event.
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Security: data equal to the absent-argument marker must not drop a nested def's argument
+
+Completed: 2026-12-10
+
+Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, low. Reproduced in a sandbox.
+
+### Problem
+
+An absent optional argument is signalled by a reserved in-band string (`ABSENT_ARG`, defined in `src/runtime/kernel/schema.ts`; `validateToolArgs` in `src/cli/shared/tool-args.ts` uses it to fill omitted optional slots on the wire). `executeDef` and `executeLocalDef` (`src/runtime/kernel/node-workflow-runtime.ts`, around line 909) compare every argument to that string on every call, although nested calls already carry absence out of band in the `absentArgs` set. Nothing at ingress rejects the reserved value (`validateToolArgs` in `src/cli/shared/tool-args.ts`, the string branch of `checkValue`, untyped prompt captures).
+
+Observed: a record field whose value equals the marker made a nested def return its default instead of the value passed. For a required parameter made absent this way, the name is removed from scope and `interpolate` then resolves it from the environment: a nested required parameter named `LANG` returned the runner's `LANG` value.
+
+Note on where entry arguments are bound: entry argument values are bound in `executeDef` plus `materializeTypedParams`, not in `bindEntryArgs`. String parameters travel as raw text on the host-to-runner hop, and the marker is how an omitted entry argument is signalled there.
+
+### Required behavior
+
+- Keep the marker comparison only on the entry path (the root `executeDef` call that binds host-supplied arguments). Drop it for nested calls (calls made with `inheritCallerMetadataScope` set) and for `executeLocalDef`, so nested calls rely on `absentArgs` only.
+- Reject the reserved value at ingress when a caller supplies it as a value, so it can never arrive as data from outside: in `validateToolArgs` (REST and MCP answer 400 / tool error), before it fills omitted slots with the marker itself, and in the string branch of `checkValue`.
+- `interpolate` returns an empty string, never an environment value, for a name that is a declared parameter of the current scope, even if it is unbound.
+
+### Acceptance criteria
+
+- Tests, each failing on the current code:
+  - A nested def called with a string argument equal to the marker receives exactly that string (not its default).
+  - A record field equal to the marker passed into a nested def is received unchanged.
+  - An unbound declared parameter named like an environment variable (for example `LANG`) interpolates to an empty string.
+  - `POST /{def}` and MCP `tools/call` with an argument equal to the marker are rejected before the run starts.
+- Existing tests for omitted entry arguments, `T?` parameters, and parameter defaults (including absence passed through two def calls) still pass.
+- CHANGELOG entry under `# Unreleased`, in the "All changes" section.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
