@@ -19,7 +19,7 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Security: `jaiph init` must not write through symlinks or take SKILL.md text from the checkout #dev-ready
+## Security: `jaiph init` must not write through symlinks or take SKILL.md text from the checkout #dev-ready #in-progress
 
 Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, medium. Reproduced in a sandbox.
 
@@ -49,33 +49,6 @@ Two gaps combine:
   - A `docs/jaiph-skill.md` in the current directory with marker text: the written `.jaiph/SKILL.md` does not contain the marker.
 - Existing init tests and `e2e/tests/00_install_and_init.sh` still pass.
 - `docs/cli.md` (the `jaiph init` section) and `docs/env-vars.md` (`JAIPH_SKILL_PATH` row) describe the new lookup order with no cwd candidate.
-- CHANGELOG entry under `# Unreleased`, in the "All changes" section.
-- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
-
-## Security: `jaiph install` must refuse a symlinked `.jaiph`, `.jaiph/libs`, or `libs.lock` #dev-ready
-
-Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, medium. Reproduced in a sandbox.
-
-### Problem
-
-A repository can commit `.jaiph/libs` as a symlink to a directory outside the checkout. When someone clones it and runs `jaiph install`, each commit-pinned lock entry is cloned into the link target. With `--force`, an existing directory of the same name at the target is deleted first. A `.jaiph/libs.lock` committed as a dangling symlink is written through on a named install (`jaiph install <url>`), creating a lock-shaped JSON file at the link target.
-
-Containment today is lexical only: `buildLibDir` in `src/cli/commands/install-validate.ts` checks a name regex and `dirname(join(libsDir, name)) === libsDir`. `runInstall` in `src/cli/commands/install.ts` builds `libsDir` and `lockPath` with `join()`. `mkdirSync`, `existsSync`, `rmSync`, `git clone` (`gitCloneRunner`), and `writeFileSync` all follow a symlink at `.jaiph`, `.jaiph/libs`, or `.jaiph/libs.lock`. The source comments already state the intended invariant: a crafted lock entry can never remove or clone into a path outside `.jaiph/libs/`.
-
-### Required behavior
-
-- Before reading the lockfile or touching any library directory, `runInstall` requires that `.jaiph` and `.jaiph/libs` (when they exist) are real directories (`lstat`, not symlinks), and that `realpath(libsDir)` equals `realpath(workspaceRoot)/.jaiph/libs`. Otherwise it fails with a clear error and does nothing.
-- A `libs.lock` that is a symlink is refused (fail before any write).
-- The lockfile is written to a temp file in the same directory and then renamed over `libs.lock`.
-
-### Acceptance criteria
-
-- Tests, each failing on the current code:
-  - `.jaiph/libs` is a symlink to an outside directory: restore (`jaiph install`) fails, nothing is cloned there, and an existing directory there survives `jaiph install --force`.
-  - `.jaiph` itself is a symlink to an outside directory: install fails with no clone.
-  - `.jaiph/libs.lock` is a dangling symlink: `jaiph install <local file:// repo>` fails and no file is created at the link target.
-- Existing install tests and `e2e/tests/124_install_command.sh` still pass.
-- `docs/cli.md` (the `jaiph install` section) states that a symlinked `.jaiph`, `.jaiph/libs`, or `libs.lock` is refused.
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
 

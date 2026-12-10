@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -1080,6 +1080,111 @@ test("install: skipping an existing lib leaves the lockfile byte-identical", asy
     assert.equal(readFileSync(lockPath, "utf8"), original, "skipped lib must leave the lockfile byte-identical");
   } finally {
     cleanup(dir);
+  }
+});
+
+test("install: a symlinked .jaiph/libs is refused — restore clones nothing there and --force deletes nothing there", async () => {
+  const dir = makeTempProject();
+  // Outside directory the committed symlink points at, beside the workspace.
+  const target = join(dirname(dir), `outside-libs-${Math.random().toString(36).slice(2)}`);
+  try {
+    // A pre-existing lib in the target whose files a naive --force would delete.
+    const existingLib = join(target, "alpha");
+    mkdirSync(existingLib, { recursive: true });
+    writeFileSync(join(existingLib, "sentinel"), "keep\n", "utf8");
+
+    mkdirSync(join(dir, ".jaiph"), { recursive: true });
+    symlinkSync(target, join(dir, ".jaiph", "libs"), "dir");
+
+    // alpha already exists in the target (the --force deletion case); beta is
+    // missing, so absent the guard restore would clone it into the target.
+    writeFileSync(
+      join(dir, ".jaiph", "libs.lock"),
+      JSON.stringify({
+        libs: [
+          { name: "alpha", url: "https://example.com/alpha.git", commit: "a".repeat(40) },
+          { name: "beta", url: "https://example.com/beta.git", commit: "b".repeat(40) },
+        ],
+      }) + "\n",
+      "utf8",
+    );
+
+    let called = false;
+    const cloneRunner: CloneRunner = async (spec) => {
+      called = true;
+      mkdirSync(spec.libDir, { recursive: true });
+      writeFileSync(join(spec.libDir, "lib.jh"), "", "utf8");
+      return { spec, ok: true };
+    };
+
+    const restore = await captureStderr(() => runInstall([], { cwd: dir, cloneRunner }));
+    assert.notEqual(restore.result, 0, "restore must refuse a symlinked .jaiph/libs");
+    assert.ok(restore.stderr.includes("symlink"), `expected symlink refusal; got: ${restore.stderr}`);
+    assert.equal(called, false, "no clone may run through a symlinked .jaiph/libs");
+    assert.ok(!existsSync(join(target, "beta")), "nothing may be cloned into the symlink target");
+
+    const forced = await captureStderr(() => runInstall(["--force"], { cwd: dir, cloneRunner }));
+    assert.notEqual(forced.result, 0, "--force must also refuse a symlinked .jaiph/libs");
+    assert.equal(called, false, "no clone may run under --force either");
+    assert.ok(existsSync(join(existingLib, "sentinel")), "an existing dir in the symlink target must survive --force");
+    assert.equal(readFileSync(join(existingLib, "sentinel"), "utf8"), "keep\n", "its contents must be untouched");
+  } finally {
+    cleanup(dir);
+    cleanup(target);
+  }
+});
+
+test("install: a symlinked .jaiph is refused with no clone", async () => {
+  const dir = makeTempProject();
+  const target = join(dirname(dir), `outside-jaiph-${Math.random().toString(36).slice(2)}`);
+  try {
+    mkdirSync(target, { recursive: true });
+    symlinkSync(target, join(dir, ".jaiph"), "dir");
+
+    let called = false;
+    const cloneRunner: CloneRunner = async (spec) => {
+      called = true;
+      mkdirSync(spec.libDir, { recursive: true });
+      writeFileSync(join(spec.libDir, "lib.jh"), "", "utf8");
+      return { spec, ok: true };
+    };
+
+    const { result: code, stderr } = await captureStderr(() =>
+      runInstall(["https://example.com/alpha.git"], { cwd: dir, cloneRunner }),
+    );
+
+    assert.notEqual(code, 0, "a symlinked .jaiph must be refused");
+    assert.ok(stderr.includes("symlink"), `expected symlink refusal; got: ${stderr}`);
+    assert.equal(called, false, "no clone may run through a symlinked .jaiph");
+    assert.ok(!existsSync(join(target, "libs")), "nothing may be created in the .jaiph symlink target");
+  } finally {
+    cleanup(dir);
+    cleanup(target);
+  }
+});
+
+test("install: a dangling symlinked libs.lock is refused and writes no file at the target", async () => {
+  const dir = makeTempProject();
+  const target = join(dirname(dir), `outside-lock-${Math.random().toString(36).slice(2)}.json`);
+  try {
+    const remote = makeFixtureRepo(dir, "remote-lock");
+    mkdirSync(join(dir, ".jaiph"), { recursive: true });
+    // Dangling: the target does not exist yet, so a write-through would create it.
+    symlinkSync(target, join(dir, ".jaiph", "libs.lock"));
+    assert.ok(!existsSync(target), "precondition: the link target must not exist yet");
+
+    const { result: code, stderr } = await captureStderr(() => runInstall([remote], { cwd: dir }));
+
+    assert.notEqual(code, 0, "a symlinked libs.lock must be refused");
+    assert.ok(stderr.includes("symlink"), `expected symlink refusal; got: ${stderr}`);
+    assert.ok(!existsSync(target), "no lockfile may be written through the symlink to its target");
+    assert.ok(
+      !existsSync(join(dir, ".jaiph", "libs", "remote-lock")),
+      "nothing may be cloned once the symlinked lockfile is refused",
+    );
+  } finally {
+    cleanup(dir);
+    cleanup(target);
   }
 });
 

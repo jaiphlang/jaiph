@@ -107,3 +107,43 @@ e2e::assert_equals "${scheme_exit}" "1" "http:// scheme exits 1"
 e2e::assert_contains "${scheme_out}" 'disallowed scheme "http://"' "http:// rejected with scheme message"
 [[ ! -e "${proj_d}/.jaiph/libs/x" ]] || e2e::fail "no lib dir should be created for a rejected scheme"
 e2e::pass "http:// scheme rejected"
+
+# ── Symlinked .jaiph/libs is refused (restore clones nothing at the target) ─────
+
+e2e::section "jaiph install refuses a symlinked .jaiph/libs"
+
+# Probe symlink support (unavailable on some Windows hosts); skip rather than fail.
+if ln -s "${TEST_DIR}" "${TEST_DIR}/.symlink_probe" 2>/dev/null; then
+  rm -f "${TEST_DIR}/.symlink_probe"
+
+  proj_e="${TEST_DIR}/e"
+  mkdir -p "${proj_e}/.jaiph"
+  (cd "${proj_e}" && e2e::git_init)
+
+  # A directory outside the checkout that the committed symlink points at.
+  outside="${TEST_DIR}/outside_libs"
+  mkdir -p "${outside}/alpha"
+  echo "keep" > "${outside}/alpha/sentinel"
+
+  ln -s "${outside}" "${proj_e}/.jaiph/libs"
+  # A pinned lock entry that, absent the guard, restore would clone into the target.
+  cat > "${proj_e}/.jaiph/libs.lock" <<'LOCKEOF'
+{ "libs": [ { "name": "beta", "url": "https://example.com/beta.git", "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } ] }
+LOCKEOF
+
+  sym_exit=0
+  sym_out="$(cd "${proj_e}" && jaiph install 2>&1)" || sym_exit=$?
+  e2e::assert_equals "${sym_exit}" "1" "symlinked .jaiph/libs exits 1"
+  # assert_contains: message is embedded in a longer diagnostic line
+  e2e::assert_contains "${sym_out}" "symlink" "refusal names the symlink"
+  [[ ! -e "${outside}/beta" ]] || e2e::fail "nothing may be cloned into the symlink target"
+
+  force_exit=0
+  (cd "${proj_e}" && jaiph install --force >/dev/null 2>&1) || force_exit=$?
+  e2e::assert_equals "${force_exit}" "1" "symlinked .jaiph/libs refused under --force too"
+  e2e::assert_file_exists "${outside}/alpha/sentinel" "existing dir in the symlink target survives --force"
+
+  e2e::pass "symlinked .jaiph/libs refused"
+else
+  e2e::skip "host cannot create symlinks — skipping symlinked .jaiph/libs refusal"
+fi
