@@ -24,18 +24,31 @@ const NOARG_TOOL: McpToolSpec = {
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 };
 
+const ARG_TOOL: McpToolSpec = {
+  name: "echo",
+  def: "echo",
+  description: "Echoes one string.",
+  params: ["text"],
+  inputSchema: {
+    type: "object",
+    properties: { text: { type: "string" } },
+    required: ["text"],
+    additionalProperties: false,
+  },
+};
+
 // The cross-origin / Host guard validates the request Host against the bound
 // port, but the handler is built before `listen` resolves the port — so each
 // handler carries a mutable port box that `listenAndBind` fills in afterward.
 const boundPorts = new WeakMap<ServeHandler, { port: number }>();
 
-function makeHandler(callTool: () => Promise<DefCallResult>): ServeHandler {
+function makeHandler(callTool: () => Promise<DefCallResult>, tools: McpToolSpec[] = [NOARG_TOOL]): ServeHandler {
   let n = 0;
   const portBox = { port: 0 };
   const handler = new ServeHandler({
     version: "0.0.0-test",
     serverTitle: "jaiph — test.jh",
-    getTools: () => [NOARG_TOOL],
+    getTools: () => tools,
     callTool,
     maxConcurrent: 4,
     now: () => "2026-07-24T00:00:00.000Z",
@@ -126,6 +139,53 @@ test("destroying a request mid-upload occupies no run slot and the server keeps 
     assert.equal(calls, 0, "the aborted request never started a workflow");
     const res = await fetch(`http://127.0.0.1:${port}/healthz`);
     assert.equal(res.status, 200, "the server still answers after the aborted upload");
+  } finally {
+    await closeServer(server);
+  }
+});
+
+// === argument values the OS cannot pass in argv are rejected before any spawn ===
+
+test("POST /{def}: an argument with a NUL byte is 400 E_BAD_ARGS and never spawns a run", async () => {
+  let calls = 0;
+  const handler = makeHandler(async () => {
+    calls += 1;
+    return { text: "ok", isError: false, exitStatus: 0 };
+  }, [ARG_TOOL]);
+  const server = createHttpServer(handler, () => {});
+  const port = await listenAndBind(server, handler);
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/echo?wait=true`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "a\u0000b" }),
+    });
+    assert.equal(res.status, 400, "a NUL argument is a 400, not a started run");
+    assert.equal(((await res.json()) as { error: { code: string } }).error.code, "E_BAD_ARGS");
+    // Rejected before `launchHostRun`, so no run was spawned and no temp file written.
+    assert.equal(calls, 0, "the rejected request never started a workflow");
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test("POST /{def}: an argument over the per-argument byte limit is 400 E_BAD_ARGS", async () => {
+  let calls = 0;
+  const handler = makeHandler(async () => {
+    calls += 1;
+    return { text: "ok", isError: false, exitStatus: 0 };
+  }, [ARG_TOOL]);
+  const server = createHttpServer(handler, () => {});
+  const port = await listenAndBind(server, handler);
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/echo?wait=true`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "a".repeat(64 * 1024 + 1) }),
+    });
+    assert.equal(res.status, 400);
+    assert.equal(((await res.json()) as { error: { code: string } }).error.code, "E_BAD_ARGS");
+    assert.equal(calls, 0, "the rejected request never started a workflow");
   } finally {
     await closeServer(server);
   }
