@@ -4,12 +4,14 @@ import {
   existsSync,
   fstatSync,
   openSync,
+  readFileSync,
   readSync,
   readdirSync,
   realpathSync,
   statSync,
   type Dirent,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { basename, join, resolve, sep } from "node:path";
 
 /** A run's durable journal file name, under its run directory. */
@@ -170,16 +172,54 @@ export interface StreamTarget {
   onAbort(cb: () => void): void;
 }
 
+/** The keyed-journal verdict a boundary reports; mirrors `verifyRunJournal`. */
+export interface JournalIntegrity {
+  verified: boolean;
+  ok: boolean;
+  error?: string;
+}
+
 /** Inputs to the SSE follower — injectable so it is unit-testable without a socket. */
 export interface SseEventsOptions {
   /** Re-resolves the run dir each poll (it may appear after the run starts). */
   resolveRunDir: () => string | null;
   /** True once the server's registry has marked the run terminal. */
   isTerminal: () => boolean;
+  /**
+   * Verify the run's keyed journal, called once the run is terminal (the key is
+   * persisted by then). Omitted by unit tests that only exercise framing; when
+   * present, a `verified && !ok` verdict — or a verified journal whose bytes no
+   * longer match what this follower delivered — ends the stream with
+   * `event: error` (`E_TAMPERED`) instead of `event: end`.
+   */
+  verify?: () => JournalIntegrity;
   /** File-follow poll interval (ms). */
   pollMs: number;
   /** Keep-alive comment cadence (ms). */
   keepAliveMs: number;
+}
+
+/**
+ * SHA-256 (lowercase hex) over a journal's complete-line bytes — every byte up
+ * to and including the last newline, which is exactly the content an honest
+ * follower delivers (it withholds a partial trailing line). Comparing this
+ * against the running digest of the bytes actually streamed closes the
+ * append-then-truncate window: a line appended during the run and truncated
+ * away before it ends leaves a journal that verifies, yet the follower already
+ * delivered the forged line, so the two digests diverge. `null` when the
+ * journal is unreadable.
+ */
+export function digestDeliveredJournal(dir: string): string | null {
+  if (dir.includes("\0")) return null;
+  let buf: Buffer;
+  try {
+    buf = readFileSync(join(resolve(dir), RUN_SUMMARY));
+  } catch {
+    return null;
+  }
+  const lastNl = buf.lastIndexOf(0x0a);
+  const complete = lastNl === -1 ? Buffer.alloc(0) : buf.subarray(0, lastNl + 1);
+  return createHash("sha256").update(complete).digest("hex");
 }
 
 /** Upper bound on one follower read, so neither a single `readSync` nor the
@@ -271,9 +311,15 @@ export function createJournalFollower(): JournalFollower {
  * `data: <raw json line>`, follows the file as it appends (polling every
  * `pollMs` through a {@link JournalFollower}, so each poll reads only the new
  * bytes), keeps proxies from idling the connection out with a `:ka` comment
- * every `keepAliveMs`, and closes with `event: end` once the run is terminal —
- * so it works identically for a still-running run and an already-terminal one
- * (full replay + immediate end).
+ * every `keepAliveMs`, and closes once the run is terminal — so it works
+ * identically for a still-running run and an already-terminal one (full replay +
+ * immediate end).
+ *
+ * At terminal the stream is verified (when `opts.verify` is supplied), matching
+ * the ndjson snapshot path: a keyed journal that fails its chain, or one whose
+ * verified bytes diverge from what this follower already delivered (an
+ * append-then-truncate during the run), closes with `event: error` carrying
+ * `E_TAMPERED` instead of `event: end`.
  *
  * The journal is streamed verbatim: the credential redaction already applied by
  * `RuntimeEventEmitter` is the redaction guarantee, and the raw `%06d-*.out`/
@@ -281,6 +327,10 @@ export function createJournalFollower(): JournalFollower {
  */
 export async function streamRunEventsSse(target: StreamTarget, opts: SseEventsOptions): Promise<void> {
   const follower = createJournalFollower();
+  // Running digest of exactly the journal bytes delivered to the client, each
+  // line reconstructed as `<line>\n` — compared at terminal against the verified
+  // journal to catch a forged line delivered live then truncated away.
+  const delivered = createHash("sha256");
   let lastKeepAlive = Date.now();
   // Drain the journal in bounded chunks, honoring backpressure: when `write`
   // reports a full socket buffer, stop reading more of the file until the client
@@ -295,6 +345,7 @@ export async function streamRunEventsSse(target: StreamTarget, opts: SseEventsOp
       if (lines.length === 0) return; // Caught up (or only a partial line buffered).
       let ready = true;
       for (const line of lines) {
+        delivered.update(`${line}\n`, "utf8");
         ready = target.write(`data: ${line}\n\n`);
         if (target.aborted) return;
       }
@@ -310,6 +361,12 @@ export async function streamRunEventsSse(target: StreamTarget, opts: SseEventsOp
         // and the registry marking the run terminal; flush once more so the
         // stream is complete before closing.
         await flush();
+        if (target.aborted) return;
+        const tamper = terminalTamper(opts, delivered.digest("hex"));
+        if (tamper) {
+          target.write(`event: error\ndata: ${JSON.stringify({ code: "E_TAMPERED", message: tamper })}\n\n`);
+          return;
+        }
         target.write("event: end\ndata: {}\n\n");
         return;
       }
@@ -322,6 +379,32 @@ export async function streamRunEventsSse(target: StreamTarget, opts: SseEventsOp
   } finally {
     follower.close();
   }
+}
+
+/**
+ * At terminal, decide whether the stream must close with `event: error` rather
+ * than `event: end`. Returns the tamper message, or `null` when the stream is
+ * clean (or unverifiable). With no `verify` injected (framing-only callers) the
+ * stream always ends cleanly. Two failures, mirroring the ndjson snapshot's
+ * hard-fail plus the live-follow addition:
+ *  1. A keyed journal whose chain does not verify (`verified && !ok`).
+ *  2. A verified journal whose bytes no longer match what this follower
+ *     delivered — a line appended live then truncated away before the run ended.
+ */
+function terminalTamper(opts: SseEventsOptions, deliveredDigest: string): string | null {
+  if (!opts.verify) return null;
+  const integrity = opts.verify();
+  if (integrity.verified && !integrity.ok) {
+    return `run journal failed integrity verification: ${integrity.error ?? "chain did not verify"}`;
+  }
+  if (integrity.verified && integrity.ok) {
+    const dir = opts.resolveRunDir();
+    const finalDigest = dir ? digestDeliveredJournal(dir) : null;
+    if (finalDigest === null || finalDigest !== deliveredDigest) {
+      return "streamed journal bytes diverged from the verified journal (forged line delivered then truncated)";
+    }
+  }
+  return null;
 }
 
 /** Sleep `ms`, resolving early if the client disconnects. */
