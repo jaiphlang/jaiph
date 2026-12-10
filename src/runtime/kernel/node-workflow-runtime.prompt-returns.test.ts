@@ -146,6 +146,23 @@ test("catch binding reports an invalid-JSON failure too", async () => {
   }
 });
 
+// Security follow-up: `extractJson` no longer writes the parse-failure diagnostic
+// (which echoes untrusted model text) to the runner's stderr, where a crafted
+// `__JAIPH_EVENT__` line could forge a host event. It returns the diagnostic and
+// the runtime attaches it to the failing step's error. The diagnostic — including
+// the answer's last line — must stay visible to the user in the step's `.err`.
+test("the parse-failure diagnostic, including the answer's last line, reaches the step error", async () => {
+  const r = await run(["ask()"], ["prose with no json\nstill not json"]);
+  try {
+    assert.notEqual(r.status, 0);
+    const err = askErr(r.runtime);
+    assert.match(err, /prompt returned invalid JSON \(parse error\)/);
+    assert.match(err, /Last line: still not json/);
+  } finally {
+    rmSync(r.root, { recursive: true, force: true });
+  }
+});
+
 test("recover repair body sees the message on the first failed attempt, then the retry succeeds", async () => {
   // First reply fails the shape check; the repair body streams the failure
   // handle (raw output + message) to a sentinel file, then the second reply is

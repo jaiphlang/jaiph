@@ -31,8 +31,18 @@ function balancedObjectEnd(text: string, from: number): number {
   return -1;
 }
 
+/**
+ * Result of `extractJson`: on success the parsed object and the source slice it
+ * came from; on failure a human diagnostic (never written to stderr here — the
+ * caller routes it into the step's error / an emitted log, so untrusted model
+ * text can never reach the runner's stderr and forge a `__JAIPH_EVENT__` line).
+ */
+export type ExtractResult =
+  | { obj: Record<string, unknown>; source: string }
+  | { obj: null; diagnostic: string };
+
 /** Try to extract a JSON object from the raw prompt response using multiple strategies. */
-export function extractJson(raw: string): { obj: Record<string, unknown>; source: string } | null {
+export function extractJson(raw: string): ExtractResult {
   const lines = raw.split(/\n/).filter((l) => l.trim().length > 0);
   const lastLine = lines.length > 0 ? lines[lines.length - 1].trim() : "";
   const fence = "```";
@@ -100,13 +110,16 @@ export function extractJson(raw: string): { obj: Record<string, unknown>; source
 
   if (parseError) {
     // Both the V8 parse-error message (it echoes the offending raw token) and
-    // the last line carry untrusted model text, so filter terminal control
-    // sequences before they reach the operator's stderr.
-    process.stderr.write(`jaiph: prompt returned invalid JSON (parse error): ${filterTerminalText(parseError.message)}\n`);
+    // the last line carry untrusted model text. We still filter terminal
+    // control sequences out of the diagnostic (defense in depth), but the key
+    // guarantee is that it is RETURNED, not written to stderr: the caller
+    // attaches it to the step's error (it travels JSON-encoded in `err_content`)
+    // so model text can never reach the runner's stderr raw and forge an event.
     const lastLinePreview = `${lastLine.slice(0, 200)}${lastLine.length > 200 ? "..." : ""}`;
-    process.stderr.write(`Last line: ${filterTerminalText(lastLinePreview)}\n`);
-  } else {
-    process.stderr.write("jaiph: prompt returned invalid JSON: root must be an object\n");
+    const diagnostic =
+      `prompt returned invalid JSON (parse error): ${filterTerminalText(parseError.message)}\n` +
+      `Last line: ${filterTerminalText(lastLinePreview)}`;
+    return { obj: null, diagnostic };
   }
-  return null;
+  return { obj: null, diagnostic: "prompt returned invalid JSON: root must be an object" };
 }
