@@ -2741,3 +2741,31 @@ Note on where entry arguments are bound: entry argument values are bound in `exe
 - Existing tests for omitted entry arguments, `T?` parameters, and parameter defaults (including absence passed through two def calls) still pass.
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Security: release installers must refuse a signed binary of a different version than requested
+
+Completed: 2026-12-10
+
+Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, low. Reproduced in a sandbox with a stand-in minisign verifier and a throwaway key.
+
+### Problem
+
+`docs/install` downloads the binary, `SHA256SUMS`, and `SHA256SUMS.minisig`, verifies the signature over `SHA256SUMS`, then matches the binary hash by asset file name. `SHA256SUMS` lists version-free asset names, so it is identical in shape across releases, and every release is signed with the same key. The requested ref is used only to build the download URL. A party that controls what the release URLs return (a mirror set through `JAIPH_RELEASE_BASE_URL`, a TLS-intercepting proxy, or the asset host) can answer a request for v0.17.0 with the complete signed asset set of v0.16.0. Observed: the installer printed `Release signature verified` and installed 0.16.0. The same happened through `actions/setup-jaiph/setup.sh` with a pinned version input. `docs/install.ps1` has the same shape.
+
+### Required behavior
+
+- In `docs/install`: when the requested ref is a version tag `vX.Y.Z`, run the staged, signature-checked binary with `--version` before it replaces the installed binary, and require the output to be exactly `jaiph X.Y.Z` (the rule `scripts/release-version-check.sh` applies at release time). Otherwise abort with a clear error and leave any installed binary untouched.
+- The same check in `docs/install.ps1`, before `Copy-Item`.
+- Regenerate `docs/install.sha256` after editing `docs/install` (format: `<sha256>  install`, as produced by `.jaiph/prepare_release.jh`).
+- In `docs/setup.md` (where release signature verification is described), state the remaining limit: nightly builds share the signing key and print the package version, so this check does not stop a nightly build of the same version standing in for a stable one, and cannot bind the rolling nightly ref.
+
+Out of scope (a follow-up, not this task): signing a statement that names the tag and commit (for example a tag line in `SHA256SUMS` or a minisign trusted comment) and checking it in both installers.
+
+### Acceptance criteria
+
+- A test (extend `e2e/tests/07_installer_binary.sh` or add one) with two local fixture asset sets signed by a throwaway key passed through `JAIPH_MINISIGN_PUBLIC_KEY`: requesting `v0.17.0` while served the set whose binary prints `jaiph 0.16.0` fails and does not install. Fails on the current code.
+- The matching set still installs.
+- `docs/install.sha256` matches `docs/install` (any existing checksum test passes).
+- The PowerShell check is covered by `e2e/tests/installer_powershell.ps1` if that test can run it; otherwise say in the CHANGELOG entry that it is checked by source review only.
+- CHANGELOG entry under `# Unreleased`, in the "All changes" section.
+- `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.

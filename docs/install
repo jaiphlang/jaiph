@@ -92,8 +92,11 @@ assert_safe_install_target() {
 # cp onto an existing path reuses the inode; on macOS a running jaiph can leave
 # the new bytes at that path unexecutable (SIGKILL on --version). Verify in a
 # staging file, remove the old install path, then mv into place (fresh inode).
+# Optional second arg: the exact `--version` output the staged binary must print
+# (set for version-tag downloads); on mismatch nothing is installed.
 install_jaiph_binary() {
   local source_path="$1"
+  local expected_version="${2:-}"
   assert_safe_install_target "${source_path}"
 
   local stage
@@ -104,8 +107,15 @@ install_jaiph_binary() {
   local version_out=""
   if ! version_out="$("${stage}" --version 2>&1)"; then
     rm -f "${stage}"
-    print_error "Binary verification failed (${stage} --version)"
+    print_error "Binary verification failed (${stage} --version)" >&2
     echo "${version_out}" >&2
+    exit 1
+  fi
+  if [ -n "${expected_version}" ] && [ "${version_out}" != "${expected_version}" ]; then
+    rm -f "${stage}"
+    print_error "Release version mismatch: expected '${expected_version}', got '${version_out}'" >&2
+    echo "The signed release assets are for a different version than requested." >&2
+    echo "This may indicate a replayed or tampered release. Nothing was installed." >&2
     exit 1
   fi
 
@@ -310,8 +320,18 @@ else
     exit 1
   fi
 
+  # SHA256SUMS lists version-free asset names and every release shares the
+  # signing key, so a valid signature does not bind the assets to REPO_REF: a
+  # mirror or proxy could serve an older signed release. For a version tag,
+  # require the staged binary to report exactly that version (the same rule
+  # scripts/release-version-check.sh applies at release time).
+  expected_version=""
+  if [[ "${REPO_REF}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    expected_version="jaiph ${REPO_REF#v}"
+  fi
+
   print_step "Installing binary to ${TARGET}..."
-  JAIPH_VERSION="$(install_jaiph_binary "${tmp_dir}/${BIN_NAME}")"
+  JAIPH_VERSION="$(install_jaiph_binary "${tmp_dir}/${BIN_NAME}" "${expected_version}")"
   echo ""
   print_success "Installed ${JAIPH_VERSION} to ${TARGET}"
 fi

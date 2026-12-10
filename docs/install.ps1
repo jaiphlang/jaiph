@@ -159,6 +159,23 @@ try {
     exit 1
   }
 
+  # SHA256SUMS lists version-free asset names and every release shares the
+  # signing key, so a valid signature does not bind the assets to $RepoRef: a
+  # mirror or proxy could serve an older signed release. For a version tag,
+  # require the staged binary to report exactly that version (the same rule
+  # scripts/release-version-check.sh applies at release time), mirroring
+  # docs/install.
+  if ($RepoRef -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+    $expectedVersion = "jaiph " + $RepoRef.Substring(1)
+    $stagedVersion = try { (& (Join-Path $tmpDir $BinName) --version 2>&1 | Out-String).Trim() } catch { "" }
+    if ($stagedVersion -cne $expectedVersion) {
+      Print-Error "Release version mismatch: expected '$expectedVersion', got '$stagedVersion'"
+      Write-Host "The signed release assets are for a different version than requested."
+      Write-Host "This may indicate a replayed or tampered release. Nothing was installed."
+      exit 1
+    }
+  }
+
   Print-Step "Installing binary to $Target..."
   New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
   Copy-Item -LiteralPath (Join-Path $tmpDir $BinName) -Destination $Target -Force

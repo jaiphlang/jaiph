@@ -8,6 +8,8 @@
 # check that fails when the contract is violated:
 #   - checksum mismatch -> non-zero exit, nothing installed
 #   - unsupported arch  -> non-zero exit with the documented message
+#   - version mismatch  -> a vX.Y.Z ref served a binary printing another
+#                          version exits non-zero, nothing installed
 #   - happy path        -> installs and `jaiph --version` works with no
 #                          Node/npm/Bun on PATH (self-contained binary)
 #
@@ -97,6 +99,54 @@ try {
   }
   $env:PROCESSOR_ARCHITECTURE = "AMD64"
 
+  # ── Version mismatch: signed assets of another release ──────────────────────
+  # A mirror/proxy can replay an older, validly signed release (SHA256SUMS names
+  # carry no version). For a vX.Y.Z ref the installer must run the staged binary
+  # and refuse unless it prints exactly `jaiph X.Y.Z`. Uses the real Windows exe
+  # when given (requesting a version it does not print); off Windows a shell
+  # stand-in printing `jaiph 0.16.0` plays the replayed binary.
+  Write-Host "`n== Version mismatch fails and installs nothing =="
+  $mmSource = $null
+  if ($env:JAIPH_TEST_WINDOWS_EXE -and (Test-Path $env:JAIPH_TEST_WINDOWS_EXE)) {
+    $mmSource = $env:JAIPH_TEST_WINDOWS_EXE
+  } elseif (-not $IsWindows) {
+    $mmSource = Join-Path $Work "fake-jaiph-0.16.0"
+    Set-Content -Path $mmSource -Value "#!/bin/sh`necho 'jaiph 0.16.0'"
+    & chmod +x $mmSource
+  }
+  if (-not $mmSource) {
+    Write-Host "SKIP: JAIPH_TEST_WINDOWS_EXE not set — skipping version-mismatch check"
+  } else {
+    $relMm = Join-Path $Work "release-mismatch-version"
+    $binMm = Join-Path $Work "bin-mismatch-version"
+    New-Item -ItemType Directory -Path $relMm, $binMm -Force | Out-Null
+    Copy-Item -LiteralPath $mmSource -Destination (Join-Path $relMm $BinName) -Force
+    $mmHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $relMm $BinName)).Hash.ToLower()
+    Set-Content -Path (Join-Path $relMm "SHA256SUMS") -Value "$mmHash  $BinName"
+    # With minisign on the host the signature is always verified, so sign with
+    # a throwaway key; without it JAIPH_ALLOW_UNSIGNED=1 (set above) applies.
+    if (Get-Command "minisign" -ErrorAction SilentlyContinue) {
+      & minisign -G -W -p (Join-Path $relMm "test.pub") -s (Join-Path $relMm "test.key") | Out-Null
+      & minisign -S -s (Join-Path $relMm "test.key") -m (Join-Path $relMm "SHA256SUMS") | Out-Null
+      $env:JAIPH_MINISIGN_PUBLIC_KEY = (Get-Content (Join-Path $relMm "test.pub"))[-1]
+    } else {
+      Set-Content -Path (Join-Path $relMm "SHA256SUMS.minisig") -Value "placeholder-sig"
+    }
+    $env:JAIPH_RELEASE_BASE_URL = $relMm
+    $env:JAIPH_BIN_DIR = $binMm
+    $env:JAIPH_REPO_REF = "v0.0.1"
+    $mm = Invoke-Installer
+    Remove-Item Env:\JAIPH_REPO_REF -ErrorAction SilentlyContinue
+    Remove-Item Env:\JAIPH_MINISIGN_PUBLIC_KEY -ErrorAction SilentlyContinue
+    Assert-Equal $mm.Code 1 "version mismatch exits non-zero"
+    Assert-Contains $mm.Out "Release version mismatch: expected 'jaiph 0.0.1'" "version mismatch is reported"
+    if (Test-Path (Join-Path $binMm "jaiph.exe")) {
+      Report-Fail "installer left a binary on version mismatch"
+    } else {
+      Report-Pass "version mismatch leaves no binary"
+    }
+  }
+
   # ── Happy path (needs a real windows binary) ────────────────────────────────
   Write-Host "`n== Happy path installs and --version works with no Node/npm/Bun =="
   $exe = $env:JAIPH_TEST_WINDOWS_EXE
@@ -116,7 +166,12 @@ try {
 
     $env:JAIPH_RELEASE_BASE_URL = $relOk
     $env:JAIPH_BIN_DIR = $binOk
+    # Request the tag matching the binary's version: the installer refuses a
+    # vX.Y.Z ref whose staged binary prints a different version.
+    $pkgVersion = (Get-Content (Join-Path $RepoRoot "package.json") -Raw | ConvertFrom-Json).version
+    $env:JAIPH_REPO_REF = "v$pkgVersion"
     $ok = Invoke-Installer
+    Remove-Item Env:\JAIPH_REPO_REF -ErrorAction SilentlyContinue
     Assert-Equal $ok.Code 0 "happy path exits zero"
 
     $Target = Join-Path $binOk "jaiph.exe"
@@ -135,7 +190,6 @@ try {
       }
     }
     $verOut = (& pwsh -NoProfile -Command "`$env:Path = '$cleanPath'; & '$Target' --version" | Out-String).Trim()
-    $pkgVersion = (Get-Content (Join-Path $RepoRoot "package.json") -Raw | ConvertFrom-Json).version
     Assert-Equal $verOut "jaiph $pkgVersion" "jaiph --version works without Node/npm/Bun on PATH"
   }
 } finally {
@@ -143,6 +197,8 @@ try {
   Remove-Item Env:\JAIPH_RELEASE_BASE_URL -ErrorAction SilentlyContinue
   Remove-Item Env:\JAIPH_BIN_DIR -ErrorAction SilentlyContinue
   Remove-Item Env:\JAIPH_ALLOW_UNSIGNED -ErrorAction SilentlyContinue
+  Remove-Item Env:\JAIPH_REPO_REF -ErrorAction SilentlyContinue
+  Remove-Item Env:\JAIPH_MINISIGN_PUBLIC_KEY -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
 }
 

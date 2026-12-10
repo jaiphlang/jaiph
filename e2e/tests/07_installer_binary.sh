@@ -292,6 +292,95 @@ if [ -e "${BIN_DIR_UNSUPPORTED}/jaiph" ]; then
 fi
 e2e::pass "unsupported platform is non-recoverable and leaves no binary"
 
+# ── Replayed release of another version (version binding) ─────────────────────
+#
+# SHA256SUMS lists version-free asset names and every release is signed with the
+# same key, so a mirror/proxy could answer a request for v0.17.0 with the whole
+# validly signed asset set of v0.16.0. For a vX.Y.Z ref the installer must run
+# the staged binary and require `--version` to print exactly `jaiph X.Y.Z`,
+# otherwise abort and leave any installed binary untouched. Both fixture sets
+# are signed by a throwaway key passed through JAIPH_MINISIGN_PUBLIC_KEY; when
+# the host has no minisign, JAIPH_ALLOW_UNSIGNED=1 still lets the run reach the
+# version check (the check under test).
+
+# make_versioned_release <dir> <version>: fake binary printing `jaiph <version>`,
+# its SHA256SUMS, and a signature (throwaway key, or a placeholder w/o minisign).
+make_versioned_release() {
+  local dir="$1" version="$2" sum
+  mkdir -p "${dir}"
+  printf '#!/bin/sh\necho "jaiph %s"\n' "${version}" > "${dir}/${HOST_BIN_NAME}"
+  sum="$(host_sha256 "${dir}/${HOST_BIN_NAME}")"
+  printf '%s  %s\n' "${sum}" "${HOST_BIN_NAME}" > "${dir}/SHA256SUMS"
+  if [ -n "${VB_KEY}" ]; then
+    minisign -S -s "${VB_KEY}" -m "${dir}/SHA256SUMS" >/dev/null 2>&1
+  else
+    printf 'placeholder-sig\n' > "${dir}/SHA256SUMS.minisig"
+  fi
+}
+
+# run_versioned_install <release_dir> <bin_dir> <ref>: echoes combined output.
+run_versioned_install() {
+  (
+    unset JAIPH_REPO_URL
+    if [ -n "${VB_PUBKEY}" ]; then
+      export JAIPH_MINISIGN_PUBLIC_KEY="${VB_PUBKEY}"
+    else
+      unset JAIPH_MINISIGN_PUBLIC_KEY
+      export JAIPH_ALLOW_UNSIGNED=1
+    fi
+    JAIPH_REPO_REF="$3" \
+    JAIPH_RELEASE_BASE_URL="file://$1" \
+    JAIPH_BIN_DIR="$2" \
+    bash "${INSTALL_SCRIPT}" 2>&1
+  )
+}
+
+VB_KEY=""
+VB_PUBKEY=""
+VB_DIR="${TEST_DIR}/version-binding"
+mkdir -p "${VB_DIR}"
+if command -v minisign >/dev/null 2>&1; then
+  minisign -G -W -p "${VB_DIR}/test.pub" -s "${VB_DIR}/test.key" >/dev/null 2>&1
+  VB_KEY="${VB_DIR}/test.key"
+  VB_PUBKEY="$(tail -n 1 "${VB_DIR}/test.pub")"
+fi
+make_versioned_release "${VB_DIR}/release-0.16.0" "0.16.0"
+make_versioned_release "${VB_DIR}/release-0.17.0" "0.17.0"
+
+e2e::section "v0.17.0 served the signed v0.16.0 asset set fails and installs nothing"
+
+VB_BIN_OLD="${VB_DIR}/bin-replayed"
+mkdir -p "${VB_BIN_OLD}"
+# A previously installed binary must survive the refused install byte-for-byte.
+printf '#!/bin/sh\necho "jaiph 0.15.0"\n' > "${VB_BIN_OLD}/jaiph"
+chmod 755 "${VB_BIN_OLD}/jaiph"
+vb_old_status=0
+vb_old_output="$(run_versioned_install "${VB_DIR}/release-0.16.0" "${VB_BIN_OLD}" "v0.17.0")" || vb_old_status=$?
+e2e::assert_equals "${vb_old_status}" "1" "version mismatch exits non-zero"
+# assert_contains: output carries per-run temp paths and signature-mode lines
+e2e::assert_contains "${vb_old_output}" "Release version mismatch: expected 'jaiph 0.17.0', got 'jaiph 0.16.0'" \
+  "reports the requested and served versions"
+e2e::assert_equals "$(cat "${VB_BIN_OLD}/jaiph")" "$(printf '#!/bin/sh\necho "jaiph 0.15.0"')" \
+  "previously installed binary is untouched"
+leftover="$(find "${VB_BIN_OLD}" -mindepth 1 -maxdepth 1 -name '.jaiph.install.*')"
+e2e::assert_equals "${leftover}" "" "no staging file is left behind"
+e2e::pass "replayed signed release of another version is refused"
+
+e2e::section "v0.17.0 served the matching signed asset set installs"
+
+VB_BIN_OK="${VB_DIR}/bin-matching"
+mkdir -p "${VB_BIN_OK}"
+vb_ok_status=0
+vb_ok_output="$(run_versioned_install "${VB_DIR}/release-0.17.0" "${VB_BIN_OK}" "v0.17.0")" || vb_ok_status=$?
+if [ "${vb_ok_status}" -ne 0 ]; then
+  printf '%s\n' "${vb_ok_output}" >&2
+fi
+e2e::assert_equals "${vb_ok_status}" "0" "matching release installs"
+# assert_contains: output carries per-run temp paths and PATH hints
+e2e::assert_contains "${vb_ok_output}" "Installed jaiph 0.17.0 to ${VB_BIN_OK}/jaiph" "reports the installed version"
+e2e::assert_equals "$("${VB_BIN_OK}/jaiph" --version)" "jaiph 0.17.0" "installed binary is the requested version"
+e2e::pass "matching signed release installs"
+
 # ── Parity check (local install) ──────────────────────────────────────────────
 
 if ! command -v bun >/dev/null 2>&1; then

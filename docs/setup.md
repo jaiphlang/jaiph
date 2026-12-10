@@ -86,6 +86,10 @@ The command prints `jaiph <version>`, taken from the installed release at build 
 
 Every release includes `SHA256SUMS` and a detached [minisign](https://jedisct1.github.io/minisign/) signature `SHA256SUMS.minisig`. The installer downloads both files and **requires** a valid signature. A missing `minisign`, or a missing `SHA256SUMS.minisig`, aborts the install on every host, including CI, rather than degrading to checksum-only. The checksum ships over the same channel as the binary, so it is not an independent defense. Setting `CI` does not allow a checksum-only install, because most installs in CI would then skip the signature check. A CI job that needs a signed install must make `minisign` available on the runner, and the [`setup-jaiph`](#install-in-github-actions-ci) action installs `minisign` for you. For a deliberate checksum-only install on a host that has no `minisign`, set `JAIPH_ALLOW_UNSIGNED=1`, which prints a prominent warning and proceeds without signature verification. When `minisign` is present the installer always verifies the signature and ignores this flag. An explicitly empty `JAIPH_MINISIGN_PUBLIC_KEY` is a misconfiguration and also fails closed.
 
+The signature proves that a Jaiph release published the files, but it does not prove which release. `SHA256SUMS` lists asset names without a version, and every release is signed with the same key. A mirror or proxy could therefore answer a request for one release with the complete signed file set of an older release. To catch a replayed older release, when the requested ref is a version tag `vX.Y.Z`, both installers run the downloaded binary with `--version` before installing it. If the output is not exactly `jaiph X.Y.Z`, the installer stops and leaves any installed binary untouched.
+
+The version check has limits. Nightly builds are signed with the same key and print the package version, so the check cannot stop a nightly build of the same version from standing in for a stable release. The check also does not run for the rolling `nightly` ref, because that ref has no fixed version to compare against.
+
 From a checkout of this repo:
 
 ```bash
@@ -110,7 +114,7 @@ steps:
 
 Pin both the action ref (`@v0.17.0`) and the `version` input to an exact release for reproducible CI. Use `nightly` to track the rolling prerelease. The action supports GitHub-hosted Linux and macOS runners on arm64 and x64, which are the platforms that have release artifacts.
 
-The action follows the installer's [fail-closed policy](#verify-the-release-signature), and it installs [`minisign`](https://jedisct1.github.io/minisign/) on the runner before running the installer so the release signature is always verified. GitHub-hosted runners set `CI`, and `CI` does not allow a checksum-only install, so the action installs `minisign` to keep the install signed. The step fails and installs nothing when the signature is missing or invalid, when there is a checksum mismatch, or when a release artifact is missing. For the full list of inputs and outputs, see the [action README](https://github.com/jaiphlang/jaiph/tree/main/actions/setup-jaiph).
+The action follows the installer's [fail-closed policy](#verify-the-release-signature), and it installs [`minisign`](https://jedisct1.github.io/minisign/) on the runner before running the installer so the release signature is always verified. GitHub-hosted runners set `CI`, and `CI` does not allow a checksum-only install, so the action installs `minisign` to keep the install signed. The step fails and installs nothing when the signature is missing or invalid, when there is a checksum mismatch, when a release artifact is missing, or when the downloaded binary reports a different version than the one you pinned. For the full list of inputs and outputs, see the [action README](https://github.com/jaiphlang/jaiph/tree/main/actions/setup-jaiph).
 
 ## Related
 

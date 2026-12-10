@@ -56,7 +56,9 @@ case "$(uname -m)" in
 esac
 HOST_BIN_NAME="jaiph-${HOST_OS}-${HOST_ARCH}"
 
-FAKE_VERSION="jaiph 9.9.9-e2e"
+# Must match the requested ref (v0.11.0): docs/install refuses a vX.Y.Z ref whose
+# staged binary prints any other version (replayed-release defense).
+FAKE_VERSION="jaiph 0.11.0"
 
 # Pick a verifier strategy once: use the host's real minisign when present, else
 # a deterministic fake that setup.sh "installs" via the JAIPH_MINISIGN_INSTALL
