@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { colorPalette } from "../shared/errors";
 import { detectWorkspaceRoot } from "../shared/paths";
@@ -16,6 +16,7 @@ import {
   type RegistryIndex,
 } from "./registry";
 import {
+  assertContainedLibsDir,
   assertSafeRemote,
   buildLibDir,
   deriveLibName,
@@ -91,8 +92,16 @@ export function parseUrlAndVersion(arg: string): { url: string; version?: string
   return { url: arg };
 }
 
+/**
+ * Write the lockfile atomically: serialize to a temp file in the same directory,
+ * then rename it over `libs.lock`. `renameSync` replaces the target in place (and,
+ * unlike a direct `writeFileSync`, does not follow it when it is a symlink — though
+ * a symlinked `libs.lock` is already refused up front by `assertContainedLibsDir`).
+ */
 function writeLockFile(lockPath: string, lock: LockFile): void {
-  writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n", "utf8");
+  const tmpPath = join(dirname(lockPath), `.libs.lock.tmp-${process.pid}`);
+  writeFileSync(tmpPath, JSON.stringify(lock, null, 2) + "\n", "utf8");
+  renameSync(tmpPath, lockPath);
 }
 
 function upsertLockEntry(lock: LockFile, entry: LockEntry): void {
@@ -342,6 +351,16 @@ export async function runInstall(rest: string[], opts: RunInstallOptions = {}): 
   const cloneRunner = opts.cloneRunner ?? gitCloneRunner;
   const concurrency = Math.max(1, opts.concurrency ?? DEFAULT_CONCURRENCY);
   const registryPublicKey = opts.registryPublicKey ?? EMBEDDED_REGISTRY_PUBKEY;
+
+  // Refuse a symlinked .jaiph / .jaiph/libs / libs.lock before touching the
+  // filesystem, so a crafted link can never clone, delete, or write outside the
+  // checkout. Runs before the mkdir below, so a rejected workspace touches nothing.
+  try {
+    assertContainedLibsDir(workspaceRoot, libsDir, lockPath);
+  } catch (err) {
+    process.stderr.write(`${(err as Error).message}\n`);
+    return 1;
+  }
 
   mkdirSync(libsDir, { recursive: true });
 

@@ -4,6 +4,8 @@
 
 ## All changes
 
+- **Security — `jaiph install` refuses a symlinked `.jaiph`, `.jaiph/libs`, or `.jaiph/libs.lock`.** A repository could commit `.jaiph/libs` (or `.jaiph`, or a dangling `.jaiph/libs.lock`) as a symlink to a directory outside the checkout; cloning it and running `jaiph install` would then clone commit-pinned lock entries into the link target, delete an existing directory there with `--force`, or write a lock-shaped file through a dangling `libs.lock` — all outside the workspace. Containment was lexical only (the `buildLibDir` name regex), which cannot see a symlinked directory. Now, before reading the lockfile or touching any library directory, `runInstall` requires (`assertContainedLibsDir` in `src/cli/commands/install-validate.ts`, via `lstat`/`realpath`) that `.jaiph` and `.jaiph/libs` are real directories when present, that `.jaiph/libs` resolves to exactly `<workspace-root>/.jaiph/libs`, and that `.jaiph/libs.lock` is not a symlink; any violation fails the command before any clone, delete, or write. The lockfile is now written atomically (temp file in `.jaiph/`, then `rename` over `libs.lock`). See [`jaiph install`](docs/cli.md#jaiph-install). Tests: `src/cli/commands/install.test.ts` (symlinked `.jaiph/libs`, symlinked `.jaiph`, dangling `libs.lock`) and `e2e/tests/124_install_command.sh`.
+
 # 0.17.0
 
 ## Summary
