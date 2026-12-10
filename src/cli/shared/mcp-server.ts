@@ -34,6 +34,8 @@ const JSONRPC_INVALID_REQUEST = -32600;
 const JSONRPC_METHOD_NOT_FOUND = -32601;
 const JSONRPC_INVALID_PARAMS = -32602;
 const JSONRPC_INTERNAL_ERROR = -32603;
+/** Jaiph-specific: the principal lacks the capability a method needs (HTTP scope). */
+const JSONRPC_NOT_AUTHORIZED = -32003;
 
 export interface McpCallResult {
   /** Text returned to the client as the tool result. */
@@ -86,6 +88,13 @@ export interface McpHttpScope {
   owner: string;
   /** Whether this request's principal may cancel (the `cancel` capability). */
   canCancel: boolean;
+  /**
+   * Whether this request's principal may list tools (the `inspect` capability).
+   * Defense in depth: `tools/list` is refused with `-32003` when false, mirroring
+   * the `invoke` re-check in `callTool`. Always set by the HTTP transport; stdio
+   * passes no scope, so this never gates a trusted local client.
+   */
+  canInspect: boolean;
   /**
    * Called synchronously, as a `tools/call` is registered, with that call's
    * exact cancel handle — so an SSE disconnect cancels precisely this call.
@@ -241,6 +250,13 @@ export class McpServer {
         this.writeResult(id!, {});
         return;
       case "tools/list":
+        // Defense in depth: when the HTTP transport says this principal lacks
+        // `inspect`, refuse here too — so a body that slips past the route's
+        // capability gate can never reach the tool list. Stdio passes no scope.
+        if (scope && !scope.canInspect) {
+          this.writeError(id!, JSONRPC_NOT_AUTHORIZED, `not authorized: the principal lacks the "inspect" capability`);
+          return;
+        }
         this.handleToolsList(id!);
         return;
       case "tools/call":

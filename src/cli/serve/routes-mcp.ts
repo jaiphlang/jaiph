@@ -44,9 +44,24 @@ async function handleMcp(ctx: ServeContext, req: ServeRequest): Promise<ServeRes
     return errorResponse(413, "E_BODY_TOO_LARGE", `request body exceeds ${MAX_BODY_BYTES} bytes`);
   }
 
-  const parsed = safeJsonObject(req.body);
-  const requestId = parsed && "id" in parsed && "method" in parsed ? parsed.id : undefined;
-  const method = parsed && typeof parsed.method === "string" ? parsed.method : undefined;
+  // Trim and parse ONCE, then feed the engine the exact same trimmed text. The
+  // engine's own parse runs `JSON.parse(line.trim())`, and `String.trim()`
+  // strips bytes `JSON.parse` rejects as whitespace (U+FEFF BOM, U+00A0, U+000B,
+  // U+2028, …). Deciding the required capability from an untrimmed parse while
+  // the engine ran the trimmed text let a BOM/NBSP-padded body skip the auth
+  // gate yet still execute; sharing one trimmed string closes that split.
+  const trimmed = req.body.trim();
+  const parsed = safeJsonObject(trimmed);
+  if (parsed === null) {
+    // Not a JSON object: answer a JSON-RPC parse error and never touch the engine.
+    return {
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error: invalid JSON" } }),
+    };
+  }
+  const requestId = "id" in parsed && "method" in parsed ? parsed.id : undefined;
+  const method = typeof parsed.method === "string" ? parsed.method : undefined;
   const wantsSse = (req.headers["accept"] ?? "").includes("text/event-stream");
 
   // Authorize the two capability-bearing MCP methods before doing any work:
@@ -75,6 +90,7 @@ async function handleMcp(ctx: ServeContext, req: ServeRequest): Promise<ServeRes
   const scope: McpHttpScope = {
     owner: principal.subject,
     canCancel: principal.capabilities.has("cancel"),
+    canInspect: principal.capabilities.has("inspect"),
   };
 
   // A tools/call may emit progress; stream it as SSE when the client offers that
@@ -99,7 +115,7 @@ async function handleMcp(ctx: ServeContext, req: ServeRequest): Promise<ServeRes
         const streamScope: McpHttpScope = { ...scope, registerCanceller: (fn) => void (control.cancel = fn) };
         return ctx.reqCtx.run(captured, () =>
           ctx.mcp.handleLine(
-            req.body,
+            trimmed,
             (m) => {
               if (!target.aborted) target.write(`data: ${JSON.stringify(m)}\n\n`);
             },
@@ -112,7 +128,7 @@ async function handleMcp(ctx: ServeContext, req: ServeRequest): Promise<ServeRes
 
   // JSON mode: buffer this message's outbound traffic and return the reply.
   const collected: Record<string, unknown>[] = [];
-  await ctx.mcp.handleLine(req.body, (m) => collected.push(m), scope);
+  await ctx.mcp.handleLine(trimmed, (m) => collected.push(m), scope);
   // A pure notification produces nothing to return.
   if (collected.length === 0) return { status: 202, headers: {}, body: "" };
   const reply = collected.find((m) => "id" in m) ?? collected[collected.length - 1];

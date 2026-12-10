@@ -463,3 +463,94 @@ test("DELETE /runs/{id} enforces OIDC ownership: a non-owner is 404 and removes 
     rmSync(runsRoot, { recursive: true, force: true });
   }
 });
+
+// === POST /mcp: tools/list authorizes on the same parsed message the engine runs ===
+
+/** An OIDC-style authenticator granting exactly `caps` to the bearer token `"tok"`. */
+function oidcWithCaps(caps: Capability[]): Authenticator {
+  const set = new Set<Capability>(caps);
+  return {
+    enabled: true,
+    mode: "oidc",
+    authenticate: async (header: string | undefined): Promise<AuthResult> => {
+      const token = (header ?? "").replace(/^Bearer\s+/i, "").trim();
+      if (token !== "tok") return { ok: false, status: 401, code: "E_UNAUTHORIZED", message: "bad token" };
+      const principal: Principal = { subject: "alice", capabilities: set, ownsAllRuns: false };
+      return { ok: true, principal };
+    },
+  };
+}
+
+/** A serve handler exposing one tool (`ping`), authenticating via `oidcWithCaps`. */
+async function startMcpServer(caps: Capability[]): Promise<{ server: Server; port: number }> {
+  let n = 0;
+  const portBox = { port: 0 };
+  const handler = new ServeHandler({
+    version: "0.0.0-test",
+    serverTitle: "jaiph — test.jh",
+    getTools: () => [NOARG_TOOL],
+    callTool: async (): Promise<DefCallResult> => ({ text: "ok", isError: false, exitStatus: 0, runDir: "" }),
+    maxConcurrent: 4,
+    now: () => "2026-07-24T00:00:00.000Z",
+    newRunId: () => `run-${n++}`,
+    getBoundPort: () => portBox.port,
+    authenticator: oidcWithCaps(caps),
+  });
+  const server = createHttpServer(handler, () => {});
+  const port = await listen(server, "127.0.0.1", 0);
+  portBox.port = port;
+  return { server, port };
+}
+
+type McpReply = { result?: { tools?: Array<{ name: string }> }; error?: { code: number; message: string } };
+
+const MCP_LIST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+
+async function postMcp(port: number, body: string): Promise<{ status: number; json: McpReply }> {
+  const res = await fetch(`http://127.0.0.1:${port}/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer tok" },
+    body,
+  });
+  return { status: res.status, json: (await res.json()) as McpReply };
+}
+
+// A body padded with a byte that `JSON.parse` rejects but `String.trim()` strips
+// (U+FEFF BOM, U+00A0 NBSP) must authorize on the SAME trimmed message the engine
+// runs — never slip the untrimmed parse past the gate and still list the tools.
+for (const [label, body] of [
+  ["a U+FEFF prefix", "﻿" + MCP_LIST],
+  ["a U+00A0 suffix", MCP_LIST + " "],
+] as const) {
+  test(`POST /mcp: tools/list with ${label} never leaks the tool list to a principal without inspect`, async () => {
+    const { server, port } = await startMcpServer(["invoke", "cancel"]);
+    try {
+      const { status, json } = await postMcp(port, body);
+      assert.equal(status, 200, "the response is a JSON-RPC envelope");
+      assert.equal(json.result?.tools, undefined, "no tool list leaks to an unauthorized principal");
+      assert.ok(json.error, "an error is returned");
+      assert.ok(
+        json.error?.code === -32003 || json.error?.code === -32700,
+        `expected -32003 or a parse error, got ${json.error?.code}`,
+      );
+    } finally {
+      await closeServer(server);
+    }
+  });
+}
+
+test("POST /mcp: tools/list with a BOM-prefixed body still returns the list to a principal with inspect", async () => {
+  const { server, port } = await startMcpServer(["inspect"]);
+  try {
+    const { status, json } = await postMcp(port, "﻿" + MCP_LIST);
+    assert.equal(status, 200, "the response is a JSON-RPC envelope");
+    assert.equal(json.error, undefined, "an authorized caller gets no error");
+    assert.deepEqual(
+      (json.result?.tools ?? []).map((t) => t.name),
+      ["ping"],
+      "trim still admits the allowed caller's BOM-prefixed body",
+    );
+  } finally {
+    await closeServer(server);
+  }
+});
