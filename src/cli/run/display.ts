@@ -1,3 +1,4 @@
+import { filterTerminalText } from "../../runtime";
 import { formatNamedParamsForDisplay } from "../shared/format-params.js";
 import { colorize } from "../shared/log-format";
 
@@ -18,13 +19,14 @@ export function formatJaiphRunningBannerLines(
 
 /**
  * Normalize log/logerr/logwarn message text before printing to a real terminal.
- * Agent and CLI output often contains `\r` and embedded SGR sequences; raw `\r`
- * moves the cursor and can erase the progress tree prefix, leaving fragments like `ℹ "`.
+ * Agent and CLI output carries CR and embedded control sequences; a raw CR moves
+ * the cursor and can erase the progress tree prefix (leaving fragments like `ℹ "`),
+ * and other sequences can rewrite earlier lines or overwrite the clipboard. The
+ * shared {@link filterTerminalText} strips every such sequence while keeping
+ * newline, tab, and ordinary text; `jaiph`'s own colors are applied afterwards.
  */
 export function sanitizeMultilineLogForTerminal(message: string): string {
-  let s = message.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  s = s.replace(/\u001b\[[0-9;:]*m/g, "");
-  return s;
+  return filterTerminalText(message);
 }
 
 export function formatStartLine(
@@ -44,7 +46,9 @@ export function formatStartLine(
   let paramSuffix = "";
   if (kind === "prompt" && params != null && params.length > 0) {
     const previewValue = params[0]?.[1] ?? "";
-    const oneLine = previewValue.replace(/\s+/g, " ").trim();
+    // The prompt preview is model / caller text; strip terminal control sequences
+    // before it is collapsed to one line and rendered on the operator's terminal.
+    const oneLine = filterTerminalText(previewValue).replace(/\s+/g, " ").trim();
     const previewDisplay =
       oneLine.length > PROMPT_PREVIEW_MAX
         ? `${oneLine.slice(0, PROMPT_PREVIEW_MAX)}...`

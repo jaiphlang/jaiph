@@ -5,6 +5,7 @@ import {
   latestRunFiles,
   failedStepArtifactPaths,
 } from "../shared/errors";
+import { filterTerminalText } from "../../runtime";
 import { readReturnValue } from "../shared/run-meta";
 import { formatElapsedDuration } from "./progress";
 import type { RunEmitter } from "./emitter";
@@ -68,7 +69,11 @@ export async function reportRunResult(outcome: RunOutcome): Promise<number> {
     const returnValue = readReturnValue(runDir);
     if (returnValue !== undefined && returnValue.length > 0) {
       const trimmed = returnValue.endsWith("\n") ? returnValue.slice(0, -1) : returnValue;
-      process.stdout.write(`\n${trimmed}\n`);
+      // On a real terminal the return value (model / caller text) is filtered so
+      // it cannot rewrite the PASS line or overwrite the clipboard. To a non-TTY
+      // stdout (a pipe or file) it stays byte-exact, because scripts consume it.
+      const toWrite = process.stdout.isTTY ? filterTerminalText(trimmed) : trimmed;
+      process.stdout.write(`\n${toWrite}\n`);
     }
     return 0;
   }
@@ -99,7 +104,9 @@ export async function reportRunResult(outcome: RunOutcome): Promise<number> {
     if (files.err) process.stderr.write(`    err: ${files.err}\n`);
     if (failureDetails.failedStepOutput) {
       process.stderr.write("\n  Output of failed step:\n");
-      for (const line of failureDetails.failedStepOutput.split("\n")) {
+      // The failed step's captured output is untrusted model / script text;
+      // strip terminal control sequences before it reaches the operator.
+      for (const line of filterTerminalText(failureDetails.failedStepOutput).split("\n")) {
         process.stderr.write(`    ${line}\n`);
       }
     }

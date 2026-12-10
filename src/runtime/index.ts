@@ -23,6 +23,7 @@ export {
   isLeaderTerminationPending,
   resolveShell,
   buildStepDisplayParamPairs,
+  filterTerminalText,
   type RuntimeGraph,
 } from "./kernel";
 // Typed entry-argument check + canonical JSON, shared with the CLI so `jaiph mcp`

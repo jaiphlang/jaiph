@@ -22,8 +22,15 @@ export {
 } from "./emit";
 export { redactCredentials } from "./redact";
 
-// Terminal portability helpers.
-export { canUseAnsi, killProcessTree, resolveShell, isLeaderTerminationPending } from "./portability";
+// Terminal portability helpers (plus the terminal-safe filter re-exported through
+// this grouped import to keep the public entry's dependency fan-out under the cap).
+export {
+  canUseAnsi,
+  killProcessTree,
+  resolveShell,
+  isLeaderTerminationPending,
+  filterTerminalText,
+} from "./portability";
 
 // Run-tree param display (the kernel emits these pairs; the CLI formats them).
 export { buildStepDisplayParamPairs } from "./format-params";

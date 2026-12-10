@@ -117,3 +117,67 @@ test("registerTTYSubscriber: LOG is blue, LOGWARN yellow, LOGERR red when color 
   assert.match(output, /\u001b\[33m⚠ warn\u001b\[0m/);
   assert.match(output, /\u001b\[31m! err\u001b\[0m/);
 });
+
+test("registerTTYSubscriber: log subscriber strips terminal control sequences", () => {
+  const emitter = createRunEmitter();
+  const ctx: TTYContext = {
+    isTTY: true,
+    colorEnabled: false, // colors off so any ESC left would be from the message
+    startedAt: Date.now(),
+    runningInterval: undefined,
+    nonTTYHeartbeatInterval: undefined,
+    nonTTYHeartbeatStep: null,
+  };
+  const writes: string[] = [];
+  const originalWrite = process.stdout.write.bind(process.stdout);
+  (process.stdout.write as unknown as (chunk: string) => boolean) = ((chunk: string | Uint8Array) => {
+    writes.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+    return true;
+  }) as unknown as typeof process.stdout.write;
+
+  try {
+    registerTTYSubscriber(emitter, ctx);
+    // A LOG carrying OSC 52 (clipboard) and a cursor-up CSI.
+    emitter.emit("log", {
+      type: "LOG",
+      message: "model said \x1b]52;c;QUJDRA==\x07\x1b[3Ahi",
+      depth: 1,
+      async_indices: [],
+    });
+  } finally {
+    (process.stdout.write as unknown as typeof process.stdout.write) = originalWrite as typeof process.stdout.write;
+  }
+
+  const output = writes.join("");
+  assert.ok(!/[\x1b\x80-\x9f]/.test(output), "no ESC or C1 byte reaches the operator's terminal");
+  assert.ok(output.includes("model said hi"), "the visible text survives");
+});
+
+test("registerTTYSubscriber: stderr_line strips terminal control sequences (non-TTY)", () => {
+  const emitter = createRunEmitter();
+  const ctx: TTYContext = {
+    isTTY: false,
+    colorEnabled: false,
+    startedAt: Date.now(),
+    runningInterval: undefined,
+    nonTTYHeartbeatInterval: undefined,
+    nonTTYHeartbeatStep: null,
+  };
+  const writes: string[] = [];
+  const originalWrite = process.stderr.write.bind(process.stderr);
+  (process.stderr.write as unknown as (chunk: string) => boolean) = ((chunk: string | Uint8Array) => {
+    writes.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+    return true;
+  }) as unknown as typeof process.stderr.write;
+
+  try {
+    registerTTYSubscriber(emitter, ctx);
+    emitter.emit("stderr_line", { line: "raw \x1b]52;c;QUJDRA==\x07\x1b[2Kstderr" });
+  } finally {
+    (process.stderr.write as unknown as typeof process.stderr.write) = originalWrite as typeof process.stderr.write;
+  }
+
+  const output = writes.join("");
+  assert.ok(!/[\x1b\x80-\x9f]/.test(output), "no ESC or C1 byte reaches the operator's stderr");
+  assert.equal(output, "raw stderr\n");
+});

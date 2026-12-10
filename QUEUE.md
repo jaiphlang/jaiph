@@ -52,37 +52,6 @@ Two gaps combine:
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
 
-## Security: strip terminal control sequences from model and caller text on the operator's terminal #dev-ready
-
-Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, low. Reproduced in a sandbox (bytes on the stream; no terminal emulator was run).
-
-### Problem
-
-Text from model output, and from serve/MCP caller arguments, reaches the operator's terminal with control sequences intact. The only sanitizer, `sanitizeMultilineLogForTerminal` (`src/cli/run/display.ts`, around lines 24-27), removes CR and SGR color codes (`ESC [ ... m`), and is applied only to log lines of the `jaiph run` progress tree (`src/cli/run/stderr-handler.ts`, around line 212). Other sinks apply no filtering:
-
-- the typed-prompt parse error `Last line:` (`src/runtime/kernel/schema-extract.ts`, around line 101)
-- raw runner stderr lines (`stderr-handler.ts`, around lines 259-264)
-- the failed-step output block and the entry return value (`src/cli/run/report.ts`, around lines 71 and 101-104)
-- step parameter previews (`src/cli/shared/format-params.ts`)
-- the serve/MCP operator log mirror under `JAIPH_SERVER_LOG_RUNS` (`src/cli/shared/server-log.ts`, around lines 118-122, reached from `workflow-call.ts`)
-
-Observed: OSC 52 (clipboard write), OSC 8 (hyperlink), OSC 0 (title), CSI 21t (title report), and cursor-up and line-erase sequences from a typed prompt's answer and from an MCP caller's argument reached the operator's stderr byte for byte. Depending on the terminal, this can rewrite or hide earlier lines (such as a FAIL line), show disguised links, or overwrite the clipboard.
-
-### Required behavior
-
-- Add one terminal-safe filter that removes: ESC-introduced sequences (CSI with any final byte; OSC, DCS, APC, PM, SOS terminated by BEL or ST), C1 controls U+0080-U+009F, and C0 controls other than newline and tab. A bare CR is normalized as today.
-- Apply it at every operator-terminal sink that carries model or caller text: the progress-tree log subscriber, `stderr_line`, failed-step output, the typed-prompt `Last line`, the return value when stdout is a TTY, step-parameter previews, and `ServerLog.mirror`.
-- jaiph's own colors still work: apply `colorize` after filtering.
-- The return value written to a non-TTY stdout (a pipe or file) stays byte-exact, because scripts consume it.
-
-### Acceptance criteria
-
-- A unit test for the filter covering OSC 52 (BEL and ST terminated), OSC 8, CSI 3A, CSI 2K, CSI 21t, a C1 CSI (U+009B), and a bare CR: none survives, and newline, tab, and ordinary Unicode text survive.
-- A test per sink listed above that feeds the payload and asserts no ESC (0x1B) or C1 byte reaches the captured operator stream. Each fails on the current code.
-- A test that the return value written to a pipe is unchanged.
-- CHANGELOG entry under `# Unreleased`, in the "All changes" section.
-- `npm test`, `npm run lint`, and `npm run arch:check` pass.
-
 ## Security: prompt answer text must not be able to forge runtime events #dev-ready
 
 Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, low. Reproduced in a sandbox.
