@@ -1,4 +1,5 @@
 import type { ChildProcess } from "node:child_process";
+import { filterTerminalText } from "../../runtime";
 import { parseStepEvent, parseLogEvent } from "../shared/events";
 import { createLineSplitter, type LineSplitter } from "../shared/line-splitter";
 import {
@@ -257,10 +258,13 @@ export function registerTTYSubscriber(emitter: RunEmitter, ctx: TTYContext): voi
   });
 
   emitter.on("stderr_line", (data) => {
+    // Raw runner stderr is untrusted model / script output; strip terminal
+    // control sequences before it reaches the operator's terminal.
+    const safeLine = filterTerminalText(data.line);
     if (ctx.isTTY) {
-      writeTTYLine(data.line, ctx, "single");
+      writeTTYLine(safeLine, ctx, "single");
     } else {
-      process.stderr.write(`${data.line}\n`);
+      process.stderr.write(`${safeLine}\n`);
     }
   });
 }

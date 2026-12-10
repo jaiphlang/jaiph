@@ -98,3 +98,13 @@ test("buildStepDisplayParamPairs falls back to numeric or argN positional keys",
   assert.deepEqual(buildStepDisplayParamPairs(["x"], [], { positionalStyle: "numeric" }), [["1", "x"]]);
   assert.deepEqual(buildStepDisplayParamPairs(["x"], undefined, { positionalStyle: "argN" }), [["arg1", "x"]]);
 });
+
+test("formatNamedParamsForDisplay strips terminal control sequences from values", () => {
+  // A caller/model param value carrying OSC 52 (clipboard) and a cursor-up CSI.
+  const params: Array<[string, string]> = [
+    ["task", "task=do \x1b]52;c;QUJDRA==\x07\x1b[3Athis"],
+  ];
+  const result = formatNamedParamsForDisplay(params);
+  assert.ok(!/[\x1b\x80-\x9f]/.test(result), "no ESC or C1 byte reaches the operator's terminal");
+  assert.equal(result, ' (task="do this")');
+});

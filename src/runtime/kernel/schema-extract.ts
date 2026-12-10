@@ -4,6 +4,8 @@
 // block. The strict script / entry paths never call it — they require exactly
 // one JSON value. Re-exported from `schema.ts` so callers keep one import site.
 
+import { filterTerminalText } from "./terminal-filter.js";
+
 /** How many `{` start positions `extractJson` tries per line (the tail). Bounds
  *  the per-line work so a pathological line cannot make extraction quadratic. */
 const MAX_OBJECT_STARTS = 64;
@@ -97,8 +99,12 @@ export function extractJson(raw: string): { obj: Record<string, unknown>; source
   }
 
   if (parseError) {
-    process.stderr.write(`jaiph: prompt returned invalid JSON (parse error): ${parseError.message}\n`);
-    process.stderr.write(`Last line: ${lastLine.slice(0, 200)}${lastLine.length > 200 ? "..." : ""}\n`);
+    // Both the V8 parse-error message (it echoes the offending raw token) and
+    // the last line carry untrusted model text, so filter terminal control
+    // sequences before they reach the operator's stderr.
+    process.stderr.write(`jaiph: prompt returned invalid JSON (parse error): ${filterTerminalText(parseError.message)}\n`);
+    const lastLinePreview = `${lastLine.slice(0, 200)}${lastLine.length > 200 ? "..." : ""}`;
+    process.stderr.write(`Last line: ${filterTerminalText(lastLinePreview)}\n`);
   } else {
     process.stderr.write("jaiph: prompt returned invalid JSON: root must be an object\n");
   }

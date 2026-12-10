@@ -1,4 +1,4 @@
-import { canUseAnsi } from "../../runtime";
+import { canUseAnsi, filterTerminalText } from "../../runtime";
 import { buildAsyncIndent, colorize, type ColorCode } from "./log-format";
 
 // Operator log for the long-lived servers `jaiph mcp` and `jaiph serve`.
@@ -117,7 +117,10 @@ export function createServerLog(opts: {
     },
     mirror: (level, message, ctx) => {
       const code: ColorCode = level === "LOGERR" ? "red" : level === "LOGWARN" ? "yellow" : "blue";
-      const body = `${buildAsyncIndent(ctx.depth, ctx.asyncIndices)}${message}`;
+      // The mirrored message is untrusted model / caller text; strip terminal
+      // control sequences before indenting and colorizing it for the operator.
+      const safe = filterTerminalText(message);
+      const body = `${buildAsyncIndent(ctx.depth, ctx.asyncIndices)}${safe}`;
       const colored = colorEnabled ? colorize(body, code, true) : body;
       write(`${label}: ${colored} run_id=${ctx.runId}`);
     },

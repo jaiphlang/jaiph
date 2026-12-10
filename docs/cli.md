@@ -96,7 +96,7 @@ Step lines include the kind (`def`, `prompt`, `script`) and name. Parameterised 
 
 ### Return values
 
-When `export def main` returns a value (success only), the runtime writes `return_value.txt` under the run directory. Interactive `jaiph run` prints that value on stdout after the PASS line, separated by a blank line. `jaiph run --raw` never prints it to stdout; the file alone is the contract.
+When `export def main` returns a value (success only), the runtime writes `return_value.txt` under the run directory. Interactive `jaiph run` prints that value on stdout after the PASS line, separated by a blank line. `jaiph run --raw` never prints it to stdout; the file alone is the contract. On a terminal the printed value has terminal control sequences stripped so untrusted output cannot rewrite the screen. Piped or redirected to a file it stays byte-exact (see [Architecture — Terminal-safe operator output](architecture.md#terminal-filter)).
 
 ### Run artifacts
 

@@ -15,6 +15,11 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
+// The terminal-safe filter is a sibling concern (stripping untrusted control
+// sequences before text hits the operator's terminal); re-exported here so the
+// runtime public entry surfaces it alongside `canUseAnsi` without a 9th import.
+export { filterTerminalText } from "./terminal-filter";
+
 /**
  * Test seams. Swapped out in unit tests so the win32 branches can be exercised
  * on any host without a real `taskkill` binary or a real `sh.exe` on disk.

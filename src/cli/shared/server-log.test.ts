@@ -124,3 +124,13 @@ test("createOperatorLog writes only to the injected sink", () => {
   op.log.info("x");
   assert.equal(cap.lines[0], "jaiph serve: x", "the operator log writes only to the injected sink");
 });
+
+test("mirror() strips terminal control sequences from untrusted run-log text", () => {
+  const cap = capture();
+  const log = createServerLog({ label: "jaiph serve", write: cap.write, colorEnabled: false, mirrorRunLog: true });
+  // A mirrored LOG carrying OSC 52 (clipboard) and a cursor-up CSI.
+  log.mirror("LOG", "agent said \x1b]52;c;QUJDRA==\x07\x1b[3Ahi", { runId: "r1", depth: 0, asyncIndices: [] });
+  assert.ok(!/[\x1b\x80-\x9f]/.test(cap.lines[0]), "no ESC or C1 byte reaches the operator's stderr");
+  assert.ok(cap.lines[0].includes("agent said hi"), "the visible text survives");
+  assert.ok(cap.lines[0].endsWith("run_id=r1"));
+});

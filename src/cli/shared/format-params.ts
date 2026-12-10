@@ -1,3 +1,5 @@
+import { filterTerminalText } from "../../runtime";
+
 // `buildStepDisplayParamPairs` moved into the runtime (the kernel emits these
 // pairs on every managed step); re-exported through the runtime public entry so
 // CLI callers keep a single import site without the runtime reaching up into CLI.
@@ -33,7 +35,9 @@ export function formatNamedParamsForDisplay(params: Array<[string, string]>, opt
   const allPositional = entries.every(([k]) => /^arg\d+$/.test(k) || /^[1-9]\d*$/.test(k));
   let positionalSeq = 1;
   const parts = entries.map(([k, v]) => {
-    const normalized = normalizeParamValue(v);
+    // Param values are model / caller text rendered on the operator's terminal;
+    // strip terminal control sequences before collapsing and truncating them.
+    const normalized = normalizeParamValue(filterTerminalText(v));
     const visible =
       normalized.length > MAX_PARAM_VALUE_DISPLAY ? `${normalized.slice(0, MAX_PARAM_VALUE_DISPLAY)}...` : normalized;
     const escaped = visible.replace(/\\/g, "\\\\");
