@@ -276,6 +276,84 @@ test("streamRunEventsSse replays a terminal run's journal as data: frames then e
   }
 });
 
+// === SSE integrity at terminal (verify injected, mirroring the ndjson snapshot) ===
+
+test("streamRunEventsSse closes with event: error (E_TAMPERED) when the terminal journal fails verification", async () => {
+  const runDir = makeRunDir();
+  try {
+    // A journal whose keyed chain does not verify (bad prev_hash).
+    writeFileSync(join(runDir, "run_summary.jsonl"), '{"type":"RUN_START","prev_hash":"deadbeef"}\n');
+    const target = fakeTarget();
+    await streamRunEventsSse(target, {
+      resolveRunDir: () => runDir,
+      isTerminal: () => true,
+      verify: () => ({ verified: true, ok: false, error: "line 1: prev_hash mismatch" }),
+      pollMs: 5,
+      keepAliveMs: 15000,
+    });
+    assert.ok(!target.chunks.some((c) => c.startsWith("event: end")), "a tampered run must not end cleanly");
+    const err = target.chunks.find((c) => c.startsWith("event: error"));
+    assert.ok(err, "the stream closes with event: error");
+    assert.match(err ?? "", /"code":"E_TAMPERED"/, "the error frame carries E_TAMPERED");
+  } finally {
+    rmSync(runDir, { recursive: true, force: true });
+  }
+});
+
+test("streamRunEventsSse closes with event: error when a delivered line is truncated away before terminal", async () => {
+  const runDir = makeRunDir();
+  const journal = join(runDir, "run_summary.jsonl");
+  try {
+    // Live: a forged line is appended after RUN_START and delivered to the client.
+    const forged = '{"type":"LOG","msg":"forged live line that is later removed to re-verify the chain"}';
+    writeFileSync(journal, `{"type":"RUN_START"}\n${forged}\n`);
+    const target = fakeTarget();
+    let terminal = false;
+    const done = streamRunEventsSse(target, {
+      resolveRunDir: () => runDir,
+      isTerminal: () => terminal,
+      // The finished journal verifies — the forged line is gone from disk — yet
+      // the follower already streamed it, so the delivered-bytes digest diverges.
+      verify: () => ({ verified: true, ok: true }),
+      pollMs: 5,
+      keepAliveMs: 15000,
+    });
+    await waitForFrames(target, 2); // both RUN_START and the forged line delivered
+    // The step truncates the forged line away before the run ends; the shorter
+    // file is a clean chain that verifies.
+    writeFileSync(journal, `{"type":"RUN_START"}\n`);
+    terminal = true;
+    await done;
+    assert.ok(!target.chunks.some((c) => c.startsWith("event: end")), "a truncated-after-delivery run must not end cleanly");
+    const err = target.chunks.find((c) => c.startsWith("event: error"));
+    assert.ok(err, "the stream closes with event: error");
+    assert.match(err ?? "", /"code":"E_TAMPERED"/, "the error frame carries E_TAMPERED");
+  } finally {
+    rmSync(runDir, { recursive: true, force: true });
+  }
+});
+
+test("streamRunEventsSse ends with event: end when a verified journal matches the delivered bytes", async () => {
+  const runDir = makeRunDir();
+  try {
+    const lines = ['{"type":"RUN_START","run_id":"r1"}', '{"type":"RUN_END","run_id":"r1"}'];
+    writeFileSync(join(runDir, "run_summary.jsonl"), lines.map((l) => `${l}\n`).join(""));
+    const target = fakeTarget();
+    await streamRunEventsSse(target, {
+      resolveRunDir: () => runDir,
+      isTerminal: () => true,
+      // Verified and ok; the delivered bytes equal the on-disk journal.
+      verify: () => ({ verified: true, ok: true }),
+      pollMs: 5,
+      keepAliveMs: 15000,
+    });
+    assert.ok(!target.chunks.some((c) => c.startsWith("event: error")), "a verified untampered run must not error");
+    assert.equal(target.chunks[target.chunks.length - 1], "event: end\ndata: {}\n\n", "end frame is last");
+  } finally {
+    rmSync(runDir, { recursive: true, force: true });
+  }
+});
+
 // === journal follower: fd + offset, no rereads ===
 
 test("createJournalFollower emits only complete lines and finishes a split line without rereading", () => {

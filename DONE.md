@@ -2555,3 +2555,32 @@ Observed: an OIDC token with no `jaiph:inspect` scope got the full `tools/list` 
 - An engine-level test: `tools/list` with an HTTP scope lacking `inspect` is refused; with no scope (stdio) it succeeds.
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, and `npm run arch:check` pass.
+
+## Security: SSE mode of `GET /runs/{id}/events` must verify the run journal
+
+Completed: 2026-12-10
+
+Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, low. Reproduced in a sandbox.
+
+### Problem
+
+`handleRunEvents` (`src/cli/serve/routes-runfiles.ts`, roughly lines 43-79) calls `verifyRunJournal` only when the client did not ask for SSE. With `Accept: text/event-stream`, `streamRunEventsSse` (`src/cli/serve/runfiles.ts`, roughly lines 282-325) replays the journal with no verification, and ends with a clean `event: end`. Observed: for one tampered finished run, the snapshot returned `409 E_TAMPERED`, while the same request in SSE mode returned 200 with the forged line and a clean end event.
+
+`docs/architecture.md` (Run journal integrity), `docs/artifacts.md`, and the doc comment on `verifyRunJournal` (`src/runtime/kernel/emit.ts`) say every read boundary hard-fails on a keyed journal that does not verify, and name this route without a mode exception.
+
+### Required behavior
+
+- If the run is already terminal when the SSE request arrives, call `verifyRunJournal` first and return `409 E_TAMPERED` exactly as the snapshot path does.
+- For a run followed live, call `verifyRunJournal` when the registry reports it terminal (the key is persisted by then). On failure, write `event: error` with code `E_TAMPERED` instead of `event: end`.
+- Live-follow limit: a step can append a forged line during the run and truncate it away before the run ends, so the finished file verifies although the stream delivered the forged line. Close this too: keep a running SHA-256 over the bytes the follower delivered and, at terminal, compare it with the digest of the verified journal; write `event: error` (`E_TAMPERED`) on mismatch.
+- Update `docs/cli.md` (events route) so both modes are described as verified, consistent with `docs/architecture.md`.
+
+### Acceptance criteria
+
+- Server tests, each failing on the current code:
+  - A finished keyed run whose journal is tampered: the SSE request returns 409 `E_TAMPERED` and no journal lines.
+  - A run followed live whose journal is tampered before it finishes: the stream ends with `event: error` carrying `E_TAMPERED`, not `event: end`.
+  - A run followed live where a line is appended and then truncated away before the run ends: the stream ends with `event: error`, not `event: end`.
+- An untampered run still streams and ends with `event: end` in both cases (existing tests keep passing).
+- CHANGELOG entry under `# Unreleased`, in the "All changes" section.
+- `npm test`, `npm run lint`, and `npm run arch:check` pass.

@@ -189,6 +189,37 @@ test("GET /runs/{id}/events hard-fails (409) on a tampered journal, streams a cl
   }
 });
 
+// The SSE mode must verify the same keyed chain the snapshot does: an
+// already-terminal run whose journal is tampered is rejected with 409 before a
+// byte is streamed, never served as a 200 event stream with the forged line.
+test("GET /runs/{id}/events (SSE) hard-fails (409) on a tampered terminal journal", async () => {
+  const runDir = mkdtempSync(join(tmpdir(), "jaiph-srv-events-sse-"));
+  try {
+    writeFileSync(join(runDir, "run_summary.jsonl"), '{"type":"RUN_START","prev_hash":"deadbeef"}\n');
+    writeChainKey(runDir, "k".repeat(64));
+    const handler = makeHandler(async () => ({ text: "ok", isError: false, exitStatus: 0, runDir }));
+    const server = createHttpServer(handler, () => {});
+    const port = await listenAndBind(server, handler);
+    try {
+      const create = await fetch(`http://127.0.0.1:${port}/ping?wait=true`, { method: "POST", headers: { "content-type": "application/json" } });
+      const runId = ((await create.json()) as { run_id: string }).run_id;
+
+      const res = await fetch(`http://127.0.0.1:${port}/runs/${runId}/events`, { headers: { accept: "text/event-stream" } });
+      assert.equal(res.status, 409, "a tampered journal is rejected in SSE mode too, not streamed");
+      assert.doesNotMatch(res.headers.get("content-type") ?? "", /text\/event-stream/, "no SSE stream is opened");
+      const body = await res.text();
+      assert.equal((JSON.parse(body) as { error: { code: string } }).error.code, "E_TAMPERED");
+      // The body is the error envelope, not a stream: no replayed journal line.
+      assert.ok(!body.includes('"type":"RUN_START"'), "no journal event frame leaks");
+      assert.ok(!body.includes("data: "), "no SSE data frame leaks");
+    } finally {
+      await closeServer(server);
+    }
+  } finally {
+    rmSync(runDir, { recursive: true, force: true });
+  }
+});
+
 // AC4 (Broaden credential redaction): a newly-detected credential — a key the
 // original four-suffix rule missed — is served as [REDACTED] on the /events
 // path. The journal is written through the real RuntimeEventEmitter so this

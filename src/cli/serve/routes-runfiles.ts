@@ -30,10 +30,28 @@ function lookup(ctx: ServeContext, raw: string): { record: RunRecord } | { error
 }
 
 /**
+ * Hard-fail a tampered keyed journal (finding H-3): a `409 E_TAMPERED` response
+ * when the run's keyed chain does not verify, else `null`. Shared by the ndjson
+ * snapshot and the already-terminal SSE path so both reject identically before a
+ * byte is served.
+ */
+function tamperedResponse(dir: string | null): ServeResponse | null {
+  if (!dir) return null;
+  const integrity = verifyRunJournal(dir);
+  if (integrity.verified && !integrity.ok) {
+    return errorResponse(409, "E_TAMPERED", `run journal failed integrity verification: ${integrity.error}`);
+  }
+  return null;
+}
+
+/**
  * `GET /runs/{id}/events`. Default: the run's `run_summary.jsonl` as
  * `application/x-ndjson`, streamed verbatim (never buffered whole), then close.
  * `Accept: text/event-stream`: SSE replay + live follow until the run is terminal.
- * The journal's own redaction is the redaction guarantee; raw capture files are
+ * Both modes verify the keyed journal: the snapshot and an already-terminal SSE
+ * request hard-fail with `409 E_TAMPERED`; an SSE follow that turns terminal
+ * later closes with `event: error` (`E_TAMPERED`) instead of `event: end`. The
+ * journal's own redaction is the redaction guarantee; raw capture files are
  * never served.
  */
 function handleRunEvents(ctx: ServeContext, req: ServeRequest, params: string[]): ServeResponse {
@@ -44,14 +62,10 @@ function handleRunEvents(ctx: ServeContext, req: ServeRequest, params: string[])
   const resolveRunDir = (): string | null => ctx.registry.runDir(record);
   if (!wantsSse) {
     const dir = resolveRunDir();
-    // Hard-fail on a tampered journal (finding H-3): never serve the raw ndjson
-    // snapshot of a run whose keyed chain does not verify.
-    if (dir) {
-      const integrity = verifyRunJournal(dir);
-      if (integrity.verified && !integrity.ok) {
-        return errorResponse(409, "E_TAMPERED", `run journal failed integrity verification: ${integrity.error}`);
-      }
-    }
+    // Never serve the raw ndjson snapshot of a run whose keyed chain does not
+    // verify.
+    const tampered = tamperedResponse(dir);
+    if (tampered) return tampered;
     const file = dir ? join(dir, RUN_SUMMARY) : null;
     let size = 0;
     if (file) {
@@ -68,6 +82,13 @@ function handleRunEvents(ctx: ServeContext, req: ServeRequest, params: string[])
       bodyFile: file && size > 0 ? { path: file, size } : undefined,
     };
   }
+  // An already-terminal run can be verified now (the key is persisted once
+  // terminal): reject a tampered journal with the same 409 the snapshot returns,
+  // before switching the response to a stream.
+  if (isTerminal(record.status)) {
+    const tampered = tamperedResponse(resolveRunDir());
+    if (tampered) return tampered;
+  }
   return {
     status: 200,
     headers: {
@@ -80,6 +101,13 @@ function handleRunEvents(ctx: ServeContext, req: ServeRequest, params: string[])
       streamRunEventsSse(target, {
         resolveRunDir,
         isTerminal: () => isTerminal(record.status),
+        // Verified once the run is terminal; a live follow that only turns
+        // terminal later closes with `event: error` on a tamper verdict rather
+        // than the 409 above (the status line is long gone by then).
+        verify: () => {
+          const dir = resolveRunDir();
+          return dir ? verifyRunJournal(dir) : { verified: false, ok: true };
+        },
         pollMs: ctx.opts.ssePollMs ?? 250,
         keepAliveMs: ctx.opts.sseKeepAliveMs ?? 15000,
       }),
