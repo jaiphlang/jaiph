@@ -117,7 +117,7 @@ Hooks load from `~/.jaiph/hooks.json` (global) and `<project>/.jaiph/hooks.json`
 Execute `*.test.jh` blocks using the same `NodeWorkflowRuntime` as `jaiph run`, in-process, with mock support.
 
 ```text
-jaiph test [--env KEY[=VALUE]]...     # grant use keys to script/named-prompt spawns (see below)
+jaiph test [--workspace <dir>] [--env KEY[=VALUE]]...     # grant use keys to script/named-prompt spawns (see below)
 jaiph test                            # discover all *.test.jh under the workspace root
 jaiph test <dir>                      # discover all *.test.jh recursively under <dir>
 jaiph test <file.test.jh>             # run a single test file
@@ -128,6 +128,8 @@ jaiph test <file.test.jh>             # run a single test file
 | `jaiph test` | Walk up from `process.cwd()` until `.jaiph` or `.git`; falls back to `process.cwd()`. |
 | `jaiph test <dir>` | Walk up from the resolved `<dir>`. |
 | `jaiph test <file>` | Walk up from the test file's directory. |
+
+Auto-detection also checks ownership. The start directory is always eligible, whoever owns it. A strict ancestor (any directory above the start directory) is selected only when that directory and the `.jaiph` or `.git` marker it holds are both owned by the current effective user or by root. A marker another user planted in a shared ancestor (for example `/Users/Shared`, `/dev/shm`, or a group-writable projects root) is skipped with a one-line stderr notice that names the path, and the walk continues. Pass `--workspace <dir>` to select such a directory explicitly. On Windows, where files have no comparable owner, a drive root (`C:\`) is never auto-selected. `--workspace <dir>` overrides detection entirely and is not ownership-checked. A missing value, missing path, or non-directory aborts with a specific message, the same as [`jaiph run --workspace`](#jaiph-run).
 
 Zero matches with no arguments (or with a directory containing no `*.test.jh` files) writes `jaiph test: no *.test.jh files found (nothing to do)` to stderr and exits `0`. An explicit file path that does not exist or is not `*.test.jh` exits `1`. Plain def files(`*.jh` without `.test`) are not supported as test entries. Extra positional tokens after the path are accepted but ignored.
 
@@ -222,10 +224,10 @@ SKILL.md resolution order: `JAIPH_SKILL_PATH` (if set and the path exists) → i
 
 ## `jaiph install`
 
-Install project-scoped libraries into `.jaiph/libs/<name>/` under the workspace root. The workspace root is detected from `process.cwd()` (`detectWorkspaceRoot` — walks up until `.jaiph` or `.git`, with temp-directory guards).
+Install project-scoped libraries into `.jaiph/libs/<name>/` under the workspace root. Without `--workspace`, the workspace root is detected from `process.cwd()` (`detectWorkspaceRoot` — walks up until `.jaiph` or `.git`, with temp-directory guards and the [ownership rule](#jaiph-test) that skips an ancestor marker owned by another user).
 
 ```text
-jaiph install [--force] [--allow-unpinned] [<name[@version]> | <repo-url[@version]> ...]
+jaiph install [--force] [--workspace <dir>] [--allow-unpinned] [<name[@version]> | <repo-url[@version]> ...]
 jaiph install [--force]                  # restore from lockfile
 ```
 
@@ -233,6 +235,7 @@ jaiph install [--force]                  # restore from lockfile
 |---|---|
 | `--force` | Delete and re-clone existing libraries. Accepted anywhere in the argument list. |
 | `--allow-unpinned` | Install a registry entry that has no pinned `commit`. Without it, an unpinned registry entry is refused before any clone; with it, the install proceeds after a stderr warning. Does not affect git-URL installs. Accepted anywhere in the argument list. |
+| `--workspace <dir>` | Workspace root holding `.jaiph/libs/` and `.jaiph/libs.lock` (default: auto-detect). A missing value, missing path, or non-directory aborts with a specific message. |
 
 ### Argument classification
 

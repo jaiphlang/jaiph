@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { parsejaiph } from "../../parser";
 import { resolveImportPath } from "../../transpiler";
@@ -75,27 +75,105 @@ export function pathExists(pathArg: string): boolean {
   return existsSync(resolve(pathArg));
 }
 
-export function detectWorkspaceRoot(startDir: string): string {
+/**
+ * Ownership lookup seam for workspace detection. Kept behind an interface so
+ * tests can simulate another user's uid without needing root. The default
+ * implementation reads the real effective uid and `stat().uid`.
+ */
+export interface WorkspaceOwnershipSeam {
+  /** Effective uid of the running process, or `undefined` where ownership is not meaningful (win32). */
+  euid(): number | undefined;
+  /** Owner uid of the filesystem entry at `path`, or `undefined` when it cannot be read. */
+  ownerUid(path: string): number | undefined;
+}
+
+export const defaultOwnershipSeam: WorkspaceOwnershipSeam = {
+  euid: () => (typeof process.geteuid === "function" ? process.geteuid() : undefined),
+  ownerUid: (path) => {
+    try {
+      return statSync(path).uid;
+    } catch {
+      return undefined;
+    }
+  },
+};
+
+/** A Windows drive root such as `C:\` or `C:/` (never auto-selected as the workspace on win32). */
+export function isWindowsDriveRoot(path: string): boolean {
+  return /^[A-Za-z]:[\\/]?$/.test(path);
+}
+
+/**
+ * A strict ancestor is trusted only when the directory and each workspace
+ * marker it holds (`.jaiph`, `.git`) are owned by the current effective user
+ * or by root (uid 0). On a multi-user host this stops another unprivileged
+ * user — who can create an entry in a shared ancestor such as `/Users/Shared`,
+ * `/dev/shm`, or a group-writable projects root — from planting a marker that
+ * would silently become the operator's workspace. Where ownership is not
+ * meaningful (win32: no euid) every owner check is skipped.
+ */
+function ancestorOwnedByUserOrRoot(current: string, seam: WorkspaceOwnershipSeam): boolean {
+  const euid = seam.euid();
+  if (euid === undefined) {
+    return true;
+  }
+  const trusted = (uid: number | undefined): boolean => uid !== undefined && (uid === euid || uid === 0);
+  if (!trusted(seam.ownerUid(current))) {
+    return false;
+  }
+  for (const marker of [".jaiph", ".git"]) {
+    const markerPath = join(current, marker);
+    if (existsSync(markerPath) && !trusted(seam.ownerUid(markerPath))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function detectWorkspaceRoot(
+  startDir: string,
+  seam: WorkspaceOwnershipSeam = defaultOwnershipSeam,
+): string {
   const fallback = resolve(startDir);
   if (basename(fallback) === ".jaiph") {
     const parent = dirname(fallback);
     if (parent !== fallback) {
-      return detectWorkspaceRoot(parent);
+      return detectWorkspaceRoot(parent, seam);
     }
   }
+  const isWin32 = process.platform === "win32";
   let current = fallback;
   let insideAncestorJaiphTmp = false;
+  let noticePrinted = false;
   while (true) {
     if (existsSync(join(current, ".jaiph")) || existsSync(join(current, ".git"))) {
       if (startDirIsUnderAncestorJaiphTmp(fallback, current)) {
         insideAncestorJaiphTmp = true;
       }
+      const isStrictAncestor = current !== fallback;
+      // win32 has no meaningful owner, so the ownership gate below never fires;
+      // instead refuse to auto-select a drive root as the workspace there.
+      const win32DriveRootSkip = isWin32 && isStrictAncestor && isWindowsDriveRoot(current);
       if (
         !insideAncestorJaiphTmp &&
         !skipWorkspaceMarkerOnSharedTmpRoot(current, fallback) &&
-        !skipStrayWorkspaceMarkerUnderMacOsTempTree(current, fallback)
+        !skipStrayWorkspaceMarkerUnderMacOsTempTree(current, fallback) &&
+        !win32DriveRootSkip
       ) {
-        return current;
+        // The start directory itself is always acceptable, whoever owns it.
+        // A strict ancestor must be owned by the current user or root, so a
+        // marker another user planted in a shared ancestor is skipped.
+        if (isStrictAncestor && !ancestorOwnedByUserOrRoot(current, seam)) {
+          if (!noticePrinted) {
+            process.stderr.write(
+              `jaiph: ignoring workspace marker in ${current} — it is not owned by you or root; ` +
+                `pass --workspace ${current} to select it explicitly\n`,
+            );
+            noticePrinted = true;
+          }
+        } else {
+          return current;
+        }
       }
     }
     const parent = dirname(current);

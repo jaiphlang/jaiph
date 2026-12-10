@@ -1214,3 +1214,53 @@ test("install: mixed success and failure locks only the successful libs", async 
     cleanup(dir);
   }
 });
+
+/** Capture process.stdout writes during `body`. Restores the prior writer on exit. */
+async function captureStdout<T>(body: () => Promise<T>): Promise<{ result: T; stdout: string }> {
+  const chunks: string[] = [];
+  const orig = process.stdout.write;
+  process.stdout.write = ((chunk: string | Uint8Array) => {
+    chunks.push(String(chunk));
+    return true;
+  }) as typeof process.stdout.write;
+  try {
+    const result = await body();
+    return { result, stdout: chunks.join("") };
+  } finally {
+    process.stdout.write = orig;
+  }
+}
+
+test("install --workspace <dir> uses that root for .jaiph/libs, not cwd", async () => {
+  const cwdDir = makeTempProject();
+  const wsDir = makeTempProject();
+  try {
+    const { result } = await captureStdout(() => runInstall(["--workspace", wsDir], { cwd: cwdDir }));
+    assert.equal(result, 0);
+    assert.ok(existsSync(join(wsDir, ".jaiph", "libs")), "libs dir created under --workspace root");
+    assert.ok(!existsSync(join(cwdDir, ".jaiph", "libs")), "cwd root is not used when --workspace is given");
+  } finally {
+    cleanup(cwdDir);
+    cleanup(wsDir);
+  }
+});
+
+test("install --workspace: missing path aborts with a specific message", async () => {
+  const missing = join(tmpdir(), `jaiph-install-no-ws-${Date.now()}`);
+  const { result, stderr } = await captureStderr(() => runInstall(["--workspace", missing]));
+  assert.equal(result, 1);
+  assert.match(stderr, /--workspace path does not exist:/);
+});
+
+test("install --workspace: non-directory path aborts with a specific message", async () => {
+  const dir = makeTempProject();
+  const file = join(dir, "not-a-dir.txt");
+  writeFileSync(file, "x", "utf8");
+  try {
+    const { result, stderr } = await captureStderr(() => runInstall(["--workspace", file]));
+    assert.equal(result, 1);
+    assert.match(stderr, /--workspace path is not a directory:/);
+  } finally {
+    cleanup(dir);
+  }
+});

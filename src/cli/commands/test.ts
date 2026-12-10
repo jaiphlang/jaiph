@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdtempSync,
   rmSync,
   statSync,
@@ -8,15 +9,16 @@ import { dirname, join, resolve, extname } from "node:path";
 import { basename } from "node:path";
 import { buildScriptsFromGraph, walkTestFiles, loadModuleGraph } from "../../transpiler";
 import { errText, jaiphError } from "../../errors";
-import { detectWorkspaceRoot } from "../shared/paths";
+import { detectWorkspaceRoot, type WorkspaceOwnershipSeam } from "../shared/paths";
 import { hasHelpFlag, parseArgs, resolveEnvPairs } from "../shared/usage";
 import { runTestFile } from "../../runtime";
 
 const TEST_USAGE =
-  "Usage: jaiph test [--env KEY[=VALUE]]... [path]\n\n" +
+  "Usage: jaiph test [--workspace <dir>] [--env KEY[=VALUE]]... [path]\n\n" +
   "Run *.test.jh modules. With no path, discovers every *.test.jh under the workspace\n" +
   "root. With a directory, runs every *.test.jh underneath (recursive). With a single\n" +
   "*.test.jh file, runs only that file.\n\n" +
+  "  --workspace <dir> workspace root for import resolution (default: auto-detect).\n" +
   "  --env KEY=VALUE grant KEY to matching script and named-prompt `use` clauses\n" +
   "                  (repeatable); --env KEY forwards the host value. Unlike jaiph run,\n" +
   "                  a `use` key that is not granted does not fail the test — the key\n" +
@@ -25,14 +27,49 @@ const TEST_USAGE =
   "Example:\n" +
   "  jaiph test ./e2e/say_hello.test.jh\n";
 
-export async function runTest(rest: string[]): Promise<number> {
+/** Internal seam so tests can simulate another user's uid during workspace detection. */
+export interface RunTestOptions {
+  ownershipSeam?: WorkspaceOwnershipSeam;
+}
+
+/**
+ * Validate a `--workspace` value the same way `jaiph run` does: the path must
+ * exist and be a directory. Returns the resolved root, or writes a specific
+ * message to stderr and returns `null` so the caller can exit non-zero.
+ */
+function resolveWorkspaceFlag(workspace: string): string | null {
+  const workspaceRoot = resolve(workspace);
+  if (!existsSync(workspaceRoot)) {
+    process.stderr.write(`--workspace path does not exist: ${workspaceRoot}\n`);
+    return null;
+  }
+  if (!statSync(workspaceRoot).isDirectory()) {
+    process.stderr.write(`--workspace path is not a directory: ${workspaceRoot}\n`);
+    return null;
+  }
+  return workspaceRoot;
+}
+
+export async function runTest(rest: string[], opts: RunTestOptions = {}): Promise<number> {
   if (hasHelpFlag(rest)) {
     process.stdout.write(TEST_USAGE);
     return 0;
   }
-  const { positional, env } = parseArgs(rest);
+  let parsed: ReturnType<typeof parseArgs>;
+  try {
+    parsed = parseArgs(rest, "test");
+  } catch (err) {
+    process.stderr.write(`${errText(err)}\n`);
+    return 1;
+  }
+  const { positional, env, workspace } = parsed;
   const input = positional[0];
   const runArgs = positional.slice(1);
+  const seam = opts.ownershipSeam;
+  const workspaceFlag = workspace ? resolveWorkspaceFlag(workspace) : undefined;
+  if (workspace && workspaceFlag === null) {
+    return 1;
+  }
   // `--env` grants `use` keys to script spawns (bare KEY still resolves the
   // host value and fails E_ENV_MISSING when unset). There is no `use`
   // pre-flight in the test lane: an ungranted key is absent in the spawn.
@@ -45,7 +82,7 @@ export async function runTest(rest: string[]): Promise<number> {
   }
 
   if (!input) {
-    const workspaceRoot = detectWorkspaceRoot(process.cwd());
+    const workspaceRoot = workspaceFlag ?? detectWorkspaceRoot(process.cwd(), seam);
     const testFiles = walkTestFiles(workspaceRoot);
     if (testFiles.length === 0) {
       process.stderr.write("jaiph test: no *.test.jh files found (nothing to do)\n");
@@ -69,7 +106,7 @@ export async function runTest(rest: string[]): Promise<number> {
       process.stderr.write("jaiph test: no *.test.jh files found (nothing to do)\n");
       return 0;
     }
-    const workspaceRoot = detectWorkspaceRoot(inputAbs);
+    const workspaceRoot = workspaceFlag ?? detectWorkspaceRoot(inputAbs, seam);
     let exitCode = 0;
     for (const testFile of testFiles) {
       const code = await runSingleTestFile(testFile, workspaceRoot, runArgs, extraEnv);
@@ -85,7 +122,7 @@ export async function runTest(rest: string[]): Promise<number> {
 
   const isTestFile = basename(inputAbs).endsWith(".test.jh");
   if (isTestFile) {
-    const workspaceRoot = detectWorkspaceRoot(dirname(inputAbs));
+    const workspaceRoot = workspaceFlag ?? detectWorkspaceRoot(dirname(inputAbs), seam);
     return await runSingleTestFile(inputAbs, workspaceRoot, runArgs, extraEnv);
   }
 
