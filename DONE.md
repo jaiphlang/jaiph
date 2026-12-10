@@ -2769,3 +2769,27 @@ Out of scope (a follow-up, not this task): signing a statement that names the ta
 - The PowerShell check is covered by `e2e/tests/installer_powershell.ps1` if that test can run it; otherwise say in the CHANGELOG entry that it is checked by source review only.
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, and `bash e2e/test_all.sh` pass.
+
+## Security: send anti-framing headers on `/docs` and `/openapi.json` in `jaiph serve`
+
+Completed: 2026-12-10
+
+Context: security audit of 0.17.0 (commit c3f97b6b), hardening from an open lead. Browser behavior could not be tested, but the headers are cheap and the docs promise this protection.
+
+### Problem
+
+`jaiph serve` returns `/docs`, its two embedded Swagger UI assets, and `/openapi.json` (`src/cli/serve/routes-open.ts`) with no `X-Frame-Options` and no `Content-Security-Policy: frame-ancestors`. A page on another site may be able to frame `/docs`. Inside the frame, Swagger UI runs on the server's own origin, so its requests pass the Origin guard. In the default open loopback mode, three clicks (operation row, "Try it out", "Execute") would start a run of an exposed def with its schema-example arguments. `docs/cli.md` and `docs/serve.md` say a page on another origin cannot start a run.
+
+### Required behavior
+
+- Every response from `/docs`, the Swagger UI asset routes, and `/openapi.json` carries `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+- Add `X-Content-Type-Options: nosniff` to the same responses.
+- No change to other routes, and Swagger UI still loads and works when opened directly.
+
+### Acceptance criteria
+
+- A serve test asserting the three headers on `GET /docs`, each Swagger UI asset route, and `GET /openapi.json`. Fails on the current code.
+- Existing serve docs tests pass.
+- `docs/serve.md` mentions that the docs pages refuse to be framed.
+- CHANGELOG entry under `# Unreleased`, in the "All changes" section.
+- `npm test`, `npm run lint`, and `npm run arch:check` pass.

@@ -181,6 +181,21 @@ test("GET /docs serves self-hosted Swagger UI assets from same-origin paths (no 
   assert.match(css.body, /\.swagger-ui/);
 });
 
+test("/docs, the Swagger UI assets, and /openapi.json refuse framing and sniffing", async () => {
+  const h = makeHandler();
+  for (const path of ["/docs", "/docs/swagger-ui-bundle.js", "/docs/swagger-ui.css", "/openapi.json"]) {
+    const res = await h.handleRequest(req("GET", path));
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers["content-security-policy"], "frame-ancestors 'none'", path);
+    assert.equal(res.headers["x-frame-options"], "DENY", path);
+    assert.equal(res.headers["x-content-type-options"], "nosniff", path);
+  }
+  // Other routes are unchanged.
+  const health = await h.handleRequest(req("GET", "/healthz"));
+  assert.equal(health.headers["x-frame-options"], undefined);
+  assert.equal(health.headers["content-security-policy"], undefined);
+});
+
 test("JAIPH_SERVE_EXPOSE_DOCS=false 404s /docs, /openapi.json, and the embedded assets", async () => {
   const h = makeHandler({ exposeDocs: false });
   for (const path of ["/docs", "/openapi.json", "/docs/swagger-ui-bundle.js", "/docs/swagger-ui.css"]) {
