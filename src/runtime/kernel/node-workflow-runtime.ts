@@ -901,12 +901,15 @@ export class NodeWorkflowRuntime {
       // trailing argument left off), when a nested call resolved an optional source to
       // absent (`absentArgs`), or when the MCP / serve argv builder marked a
       // non-trailing optional hole with {@link ABSENT_ARG}. An explicit `""` is a
-      // present empty string, never absent (rule 5).
+      // present empty string, never absent (rule 5). The {@link ABSENT_ARG} marker is
+      // honoured only on the entry path (`!inheritCallerMetadataScope`); a nested call
+      // carries absence out of band via `absentArgs`, so a nested argument whose text
+      // equals the marker is data, not an omission (it cannot forge an absent argument).
       const absentParams = new Set<string>();
       const defaults = resolved.def.paramDefaults;
       for (let i = 0; i < resolved.def.params.length; i += 1) {
         const name = resolved.def.params[i]!;
-        const absent = i >= args.length || absentArgs?.has(i) || args[i] === ABSENT_ARG;
+        const absent = i >= args.length || absentArgs?.has(i) || (!inheritCallerMetadataScope && args[i] === ABSENT_ARG);
         if (!absent) {
           metadataVars.set(name, args[i]!);
           continue;
@@ -1012,12 +1015,14 @@ export class NodeWorkflowRuntime {
       const childVars = new Map(callerScope.vars);
       // Bind parameters by position; an absent arg or a trailing omitted optional
       // binds the parameter as absent, overriding any inherited same-named binding
-      // (optional values, rule 7).
+      // (optional values, rule 7). A nested def carries absence out of band via
+      // `absentArgs`, so an argument whose text equals {@link ABSENT_ARG} is data,
+      // not an omission (the marker is honoured only on the host entry path).
       const absentParams = new Set<string>();
       const defaults = def.paramDefaults;
       for (let i = 0; i < def.params.length; i += 1) {
         const name = def.params[i]!;
-        if (!(i >= args.length || absentArgs?.has(i) || args[i] === ABSENT_ARG)) {
+        if (!(i >= args.length || absentArgs?.has(i))) {
           childVars.set(name, args[i]!);
           continue;
         }
@@ -1094,7 +1099,7 @@ export class NodeWorkflowRuntime {
     // data: it is appended as-is and never scanned for `${…}`, so output that
     // happens to contain `${secret}` cannot read Jaiph variables or the env.
     const fill = (text: string): string =>
-      interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records));
+      interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records), scope.declaredParamNames);
     // Spans resolved as data (not re-scanned): inline `${ref(args)}` captures and
     // `${path ?? default}` coalesces (optional values). They never overlap — a
     // capture has `()`, a coalesce has `??`. Resolved left to right.
@@ -2196,7 +2201,7 @@ export class NodeWorkflowRuntime {
         const ref = `\${${arg.name}}`;
         const handleErr = await this.resolveHandlesInInput(scope, ref);
         if (handleErr) return handleErr;
-        resolved.push(interpolate(ref, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records)));
+        resolved.push(interpolate(ref, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records), scope.declaredParamNames));
         continue;
       }
       if (arg.kind === "record_lit") {
@@ -2237,7 +2242,7 @@ export class NodeWorkflowRuntime {
       const text = decodeCallArgLiteral(arg.raw);
       const handleErr = await this.resolveHandlesInInput(scope, text);
       if (handleErr) return handleErr;
-      resolved.push(interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records)));
+      resolved.push(interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records), scope.declaredParamNames));
     }
     return resolved;
   }

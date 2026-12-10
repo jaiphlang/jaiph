@@ -90,6 +90,11 @@ export function validateToolArgs(spec: McpToolSpec, raw: Record<string, unknown>
   for (const p of spec.params) {
     const declared = spec.paramTypes?.[p];
     const v = raw[p];
+    // Reject the reserved absent-argument marker supplied as a value, before any
+    // omitted slot is later filled with that same marker — the host uses it out of
+    // band to signal an omitted entry argument, so a caller must never send it as
+    // data (it would forge an omitted argument on the wire).
+    if (v === ABSENT_ARG) return { ok: false, kind: "type", message: `argument "${p}": must not be the reserved absent-argument marker` };
     if (declared === undefined) {
       const value = v as string;
       const unpassable = rejectUnpassableArg(p, value);

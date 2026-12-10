@@ -6,7 +6,7 @@
  */
 import { describe, it } from "node:test";
 import * as assert from "node:assert/strict";
-import { extractJson, checkValue, canonicalJson } from "./schema";
+import { extractJson, checkValue, canonicalJson, ABSENT_ARG } from "./schema";
 import { parseReturnsSchema, type TypeExpr } from "../../prompt-schema";
 
 function recordType(raw: string): TypeExpr {
@@ -51,6 +51,25 @@ describe("inherited prototype members never read as present fields", () => {
     const r = checkValue({ a: "x" }, type, "script");
     assert.ok(r.ok);
     assert.deepEqual(r.value, {});
+  });
+});
+
+// --- Item 1b: the reserved absent-argument marker never arrives as data ----
+
+describe("a string equal to the absent-argument marker is rejected at ingress", () => {
+  it("a top-level string field equal to the marker is a check error", () => {
+    const msg = checkErr({ a: ABSENT_ARG }, "{ a: string }", "script");
+    assert.match(msg, /must not be the reserved absent-argument marker/);
+  });
+
+  it("a nested string field equal to the marker is a check error naming its path", () => {
+    const msg = checkErr({ r: { v: ABSENT_ARG } }, "{ r: { v: string } }", "script");
+    assert.match(msg, /r\.v must not be the reserved absent-argument marker/);
+  });
+
+  it("a string one character different from the marker is accepted", () => {
+    const value = checkOk({ a: `${ABSENT_ARG}x` }, "{ a: string }");
+    assert.deepEqual(value, { a: `${ABSENT_ARG}x` });
   });
 });
 
