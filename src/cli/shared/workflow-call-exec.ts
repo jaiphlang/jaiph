@@ -149,7 +149,7 @@ export function attachOutputCollector(
 export function composeResult(
   defSymbol: string,
   data: CollectedOutput,
-  exit: { status: number; signal: NodeJS.Signals | null },
+  exit: { status: number; signal: NodeJS.Signals | null; errorText?: string },
   runDir: string | undefined,
   env: NodeJS.ProcessEnv,
   caps: OutputCaps = DEFAULT_OUTPUT_CAPS,
@@ -179,6 +179,10 @@ export function composeResult(
       ? `run ${defSymbol} terminated by signal ${exit.signal}`
       : `run ${defSymbol} failed (exit ${exit.status})`,
   );
+  // A leader `error` (e.g. `spawn EMFILE`) produces no stream output, so carry
+  // its message as the failure reason — otherwise the run would settle failed
+  // with only the bare `exit 1` line and no cause.
+  if (exit.errorText) parts.push(exit.errorText);
   if (data.failedStep) {
     parts.push(`failed step: ${data.failedStep.name}`);
     if (data.failedStep.detail) parts.push(data.failedStep.detail);

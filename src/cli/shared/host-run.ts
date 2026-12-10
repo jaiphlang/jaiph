@@ -55,6 +55,12 @@ export interface HostRunOptions {
    * process signal handler and cancels through {@link HostRun.cancel} instead.
    */
   manageSignals?: boolean;
+  /**
+   * Spawn seam for tests: inject a fake child (to drive the leader `error` path)
+   * or a throwing spawn (to drive the synchronous-throw cleanup). Defaults to the
+   * real {@link spawnRunProcess}.
+   */
+  spawnProcess?: typeof spawnRunProcess;
 }
 
 /** Terminal result of one host run, with the durable run-dir pointers. */
@@ -65,6 +71,13 @@ export interface HostRunResult {
   runDir?: string;
   /** Absolute `run_summary.jsonl` path, when discoverable. */
   summaryFile?: string;
+  /**
+   * Message from a leader `error` event (e.g. `spawn EMFILE`) when the leader
+   * failed before producing any output. `composeResult` folds it into the
+   * failure narrative so the run settles as failed with a reason, instead of
+   * the `error` crashing the host process.
+   */
+  errorText?: string;
 }
 
 /** A spawned host run: the child, its settled result, and a cancel handle. */
@@ -114,12 +127,31 @@ export function launchHostRun(opts: HostRunOptions): HostRun {
   // detached leader reads. Set unconditionally so a stale grant never leaks.
   const { grantFile } = applyEnvGrant(runtimeEnv, opts.extraEnv);
 
+  // Remove the two off-process handoff dirs (grant + chain key), each its own
+  // tmpdir dir. The leader also removes its file on read; this is the host-side
+  // backstop for the spawn-never-ran and run-settled paths.
+  const removeHandoffDirs = (): void => {
+    if (grantFile) rmSync(dirname(grantFile), { recursive: true, force: true });
+    const chainKeyFile = runtimeEnv[CHAIN_KEY_FILE_ENV];
+    if (chainKeyFile) rmSync(dirname(chainKeyFile), { recursive: true, force: true });
+  };
+
   const metaFile = join(opts.outDir, `.jaiph-run-meta-${opts.runId}.txt`);
-  const child = spawnRunProcess([metaFile, opts.def, ...opts.args], {
-    cwd: opts.workspaceRoot,
-    env: runtimeEnv,
-    stdio: opts.stdio,
-  });
+  const spawnProcess = opts.spawnProcess ?? spawnRunProcess;
+  let child: ChildProcess;
+  try {
+    child = spawnProcess([metaFile, opts.def, ...opts.args], {
+      cwd: opts.workspaceRoot,
+      env: runtimeEnv,
+      stdio: opts.stdio,
+    });
+  } catch (err) {
+    // A synchronous `spawn` throw (e.g. an argv value the OS rejects with E2BIG)
+    // skips the settle continuation that removes the handoff dirs; remove them
+    // here before rethrowing so no grant / chain-key file is left behind.
+    removeHandoffDirs();
+    throw err;
+  }
 
   // Parent-enforced wall-clock timeout shared by every host caller
   // (`JAIPH_RUN_TIMEOUT`, `0`/unset disables): an over-budget run is terminated
@@ -134,20 +166,46 @@ export function launchHostRun(opts: HostRunOptions): HostRun {
     ? setupRunSignalHandlers(child, { forceKillAfterMs: 1500 })
     : undefined;
 
-  const done = waitForRunExit(child).then((exit) => {
-    signalHandlers?.remove();
-    runTimeout.cancel();
-    // The leader removes the grant / chain-key files on read; clean up here too
-    // in case the spawn never reached it (each lives in a tmpdir dir of its own).
-    if (grantFile) rmSync(dirname(grantFile), { recursive: true, force: true });
-    const chainKeyFile = runtimeEnv[CHAIN_KEY_FILE_ENV];
-    if (chainKeyFile) rmSync(dirname(chainKeyFile), { recursive: true, force: true });
-    const meta = readMetaFields(metaFile, ["run_dir", "summary_file"]);
-    const runDir = meta.run_dir;
-    const summaryFile = meta.summary_file;
-    // Persist the per-run key beside the journal so read/export boundaries verify.
-    if (runDir) writeChainKey(runDir, chainKey);
-    return { status: exit.status, signal: exit.signal, runDir, summaryFile };
+  const done = new Promise<HostRunResult>((resolveDone, rejectDone) => {
+    let settled = false;
+    const settle = (result: HostRunResult): void => {
+      if (settled) return;
+      settled = true;
+      signalHandlers?.remove();
+      runTimeout.cancel();
+      removeHandoffDirs();
+      resolveDone(result);
+    };
+    // A leader `error` (spawn succeeded synchronously, then failed async — the
+    // observed `spawn EMFILE` near the descriptor limit) is a terminal run
+    // result: settle as failed, carrying the message into the result text so
+    // `RunRegistry` finalizes it with an error and a long-lived `jaiph serve`
+    // keeps serving. The listener stays attached after the run settles, so a
+    // late `error` is absorbed and logged here, never thrown as an uncaught
+    // exception that would take the whole server down. (Other spawn sites —
+    // hooks, script-process, prompt-backends, install — handle `error` too.)
+    child.on("error", (err: Error) => {
+      if (settled) {
+        process.stderr.write(`jaiph run ${opts.runId}: leader error after settle: ${err.message}\n`);
+        return;
+      }
+      settle({ status: 1, signal: null, errorText: `leader spawn failed: ${err.message}` });
+    });
+    waitForRunExit(child)
+      .then((exit) => {
+        // A late `error` may already have settled the run as failed; don't re-read.
+        if (settled) return;
+        const meta = readMetaFields(metaFile, ["run_dir", "summary_file"]);
+        const runDir = meta.run_dir;
+        const summaryFile = meta.summary_file;
+        // Persist the per-run key beside the journal so read/export boundaries verify.
+        if (runDir) writeChainKey(runDir, chainKey);
+        settle({ status: exit.status, signal: exit.signal, runDir, summaryFile });
+      })
+      // A failure reading the meta file / persisting the key rejects `done` (as
+      // the prior `.then`-chained implementation did), so `RunRegistry` finalizes
+      // the run with an error instead of the promise hanging.
+      .catch(rejectDone);
   });
 
   return { child, done, cancel: () => cancelRunProcess(child), runtimeEnv };

@@ -22,6 +22,32 @@ export type ToolArgsResult =
 const EMPTY_WORLD = buildTypeWorld(new Map());
 
 /**
+ * Per-argument size cap (UTF-8 bytes) for a value passed to a run as argv. Set
+ * safely under Linux's 128 KiB `MAX_ARG_STRLEN`, which rejects a longer single
+ * argv entry with `E2BIG` as a *synchronous* `spawn` throw — the host launcher
+ * would then clean up and rethrow, but the request never needed to spawn at all.
+ * Rejecting the value here (and any value holding a NUL byte, which argv cannot
+ * carry) keeps the failure a clean protocol error before any temp file is
+ * written. Documented in docs/serve.md §2.
+ */
+export const MAX_TOOL_ARG_BYTES = 64 * 1024;
+
+/**
+ * Reject an argv value the OS cannot carry: one holding a NUL byte, or one over
+ * {@link MAX_TOOL_ARG_BYTES}. Returns the `argument "<name>": …` message (so each
+ * transport formats it as its own protocol error) or `null` when the value is
+ * passable. Checked on the canonical argv string every parameter resolves to.
+ */
+function rejectUnpassableArg(name: string, value: string): string | null {
+  if (value.includes("\u0000")) return `argument "${name}": must not contain a NUL byte`;
+  const bytes = Buffer.byteLength(value, "utf8");
+  if (bytes > MAX_TOOL_ARG_BYTES) {
+    return `argument "${name}": must be at most ${MAX_TOOL_ARG_BYTES} bytes (got ${bytes})`;
+  }
+  return null;
+}
+
+/**
  * The JSON text fed to {@link checkEntryArg} for a typed parameter's raw value. A
  * JSON value of the declared shape (object / array / number / boolean) is
  * serialised; a string that is itself the value (a `string` / enum parameter) is
@@ -65,7 +91,10 @@ export function validateToolArgs(spec: McpToolSpec, raw: Record<string, unknown>
     const declared = spec.paramTypes?.[p];
     const v = raw[p];
     if (declared === undefined) {
-      args[p] = v as string;
+      const value = v as string;
+      const unpassable = rejectUnpassableArg(p, value);
+      if (unpassable) return { ok: false, kind: "type", message: unpassable };
+      args[p] = value;
       continue;
     }
     // An omitted optional typed parameter (absent or null) is left out; the run
@@ -75,7 +104,13 @@ export function validateToolArgs(spec: McpToolSpec, raw: Record<string, unknown>
     if (!res.ok) return { ok: false, kind: "type", message: res.error };
     // The positional wire form the run binds: a string / enum value is raw text,
     // any other value is canonical JSON (matching `jaiph run` and `bindEntryArgs`).
-    args[p] = entryWireArg(res.type, res.value);
+    const wire = entryWireArg(res.type, res.value);
+    // Reject a canonical argv value the OS cannot carry (a NUL byte, or over the
+    // per-argument byte cap) before any temp file is written — both transports
+    // surface this as their own protocol error (REST 400, MCP tool error).
+    const unpassable = rejectUnpassableArg(p, wire);
+    if (unpassable) return { ok: false, kind: "type", message: unpassable };
+    args[p] = wire;
   }
   return { ok: true, args };
 }

@@ -52,34 +52,6 @@ Two gaps combine:
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
 
-## Security: a failed workflow leader spawn must not crash `jaiph serve` or leave temp files #dev-ready
-
-Context: security audit of 0.17.0 (commit c3f97b6b). Two confirmed findings in the same function: low (crash) and informational (leftover files). Both reproduced in a sandbox.
-
-### Problem
-
-`launchHostRun` (`src/cli/shared/host-run.ts`, roughly lines 111-142) spawns the workflow leader and hands the child to `waitForRunExit` (`src/cli/shared/lifecycle.ts`, around line 176), which listens for `exit` and `close` but not `error`. `armRunTimeout` adds only an `exit` listener, and the output collector (`src/cli/shared/workflow-call-exec.ts`) listens only on stdout and stderr. Nothing in `src/cli` installs an `uncaughtException` handler. When spawn fails asynchronously (observed: `spawn EMFILE` with the descriptor limit nearly used up), the `error` event is unhandled and the whole `jaiph serve` process exits with code 1, taking every other caller's runs with it. Other spawn sites already handle `error`: `hooks.ts`, `script-process.ts`, `prompt-backends.ts`, `install.ts`.
-
-Separately, `launchHostRun` writes the chain-key file and the `--env` grant file (0600, in `jaiph-chain-*` / `jaiph-grant-*` temp directories) before spawning, and removes them only in the continuation of `waitForRunExit`. A synchronous throw from `spawn` skips that cleanup. Observed: each request whose argument contained a NUL byte, or was over the OS argument size, left one chain-key file and one grant file behind, still present after the server exited. `validateToolArgs` (`src/cli/shared/tool-args.ts`) accepts any string for an untyped parameter, so such values reach the spawn.
-
-### Required behavior
-
-- An `error` event on the leader is a terminal run result. The run settles as failed, carrying the spawn error message (for example `spawn EMFILE`) into the result text, so `RunRegistry` finalizes it with an error and the server keeps serving.
-- An `error` listener stays attached after the run settles, so a late `error` is absorbed and logged, not thrown.
-- The spawn in `launchHostRun` is wrapped so that a synchronous throw removes the grant and chain-key directories and then rethrows.
-- `validateToolArgs` rejects argument values that cannot be passed in argv: any value containing a NUL byte, and any value longer than a documented per-argument limit (choose a limit safely under Linux's 128 KiB `MAX_ARG_STRLEN`, and document it). REST answers 400, MCP answers a tool error, both before any temp file is written.
-
-### Acceptance criteria
-
-- Tests, each failing on the current code:
-  - A leader spawn that emits `error` (inject a fake spawn): the run is reported failed with the error message in its result, and the server process is still alive and serves a following request.
-  - A spawn that throws synchronously: afterwards no `jaiph-grant-*` or `jaiph-chain-*` entry created by that run remains in the temp directory.
-  - `POST /{def}` with an argument containing `\u0000` returns 400 and creates no temp file; the same through MCP `tools/call` returns a tool error.
-  - An argument over the documented limit is rejected the same way.
-- `docs/serve.md` or `docs/cli.md` documents the per-argument limit and the NUL rejection.
-- CHANGELOG entry under `# Unreleased`, in the "All changes" section.
-- `npm test`, `npm run lint`, and `npm run arch:check` pass.
-
 ## Security: redact credentials before truncating journal previews and excerpts #dev-ready
 
 Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, low. Reproduced in a sandbox.

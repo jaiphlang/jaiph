@@ -265,6 +265,54 @@ test("tools/call: a type error is an isError result with the argument message, n
   assert.match(res.result!.content[0].text, /^argument "p": /);
 });
 
+test("tools/call: an argument with a NUL byte is an isError result and never spawns a run", async () => {
+  let calls = 0;
+  const { server, written } = makeServer({
+    callTool: async () => {
+      calls += 1;
+      return { text: "built", isError: false };
+    },
+  });
+  await initialize(server);
+  await server.handleLine(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "build", arguments: { target: "a\u0000b" } },
+    }),
+  );
+  const res = written[1] as { result?: { isError: boolean; content: Array<{ text: string }> }; error?: unknown };
+  assert.equal(res.error, undefined, "a NUL argument is a tool error result, not a protocol error");
+  assert.equal(res.result?.isError, true);
+  assert.match(res.result!.content[0].text, /argument "target": must not contain a NUL byte/);
+  assert.equal(calls, 0, "rejected before callTool, so no run (and no temp file) was created");
+});
+
+test("tools/call: an argument over the per-argument byte limit is an isError result", async () => {
+  let calls = 0;
+  const { server, written } = makeServer({
+    callTool: async () => {
+      calls += 1;
+      return { text: "built", isError: false };
+    },
+  });
+  await initialize(server);
+  await server.handleLine(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "build", arguments: { target: "a".repeat(64 * 1024 + 1) } },
+    }),
+  );
+  const res = written[1] as { result?: { isError: boolean; content: Array<{ text: string }> }; error?: unknown };
+  assert.equal(res.error, undefined);
+  assert.equal(res.result?.isError, true);
+  assert.match(res.result!.content[0].text, /argument "target": must be at most \d+ bytes/);
+  assert.equal(calls, 0, "rejected before callTool, so no run (and no temp file) was created");
+});
+
 test("tools/call: a record-returning tool carries structuredContent plus the canonical text block", async () => {
   const { server, written } = makeServer({
     tools: [POINT_TOOL],

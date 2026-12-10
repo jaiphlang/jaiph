@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateToolArgs, positionalToolArgs } from "./tool-args";
+import { validateToolArgs, positionalToolArgs, MAX_TOOL_ARG_BYTES } from "./tool-args";
 import { ABSENT_ARG } from "../../runtime";
 import type { McpToolSpec } from "./mcp-tools";
 import type { TypeExpr } from "../../prompt-schema";
@@ -131,4 +131,40 @@ test("an optional record parameter given \"\" is a type error (strict JSON, rule
   const r = validateToolArgs(s, { p: "" });
   assert.ok(!r.ok);
   assert.equal(r.kind, "type");
+});
+
+// Security: argv cannot carry a NUL byte, and an entry over Linux's MAX_ARG_STRLEN
+// (128 KiB) makes `spawn` throw. Reject both here — before any temp file — so the
+// failure is a clean protocol error (REST 400 / MCP tool error), not a crash.
+
+test("an untyped parameter with a NUL byte is a type error (argv cannot carry NUL)", () => {
+  const s = spec({ params: ["name"] });
+  const r = validateToolArgs(s, { name: "a\u0000b" });
+  assert.ok(!r.ok);
+  assert.equal(r.kind, "type");
+  assert.match((r as { message: string }).message, /argument "name": must not contain a NUL byte/);
+});
+
+test("a typed string parameter with a NUL byte is a type error", () => {
+  const s = spec({ params: ["label"], paramTypes: { label: { kind: "scalar", type: "string" } } });
+  const r = validateToolArgs(s, { label: "x\u0000y" });
+  assert.ok(!r.ok);
+  assert.equal(r.kind, "type");
+  // The strict entry check rejects a NUL in a typed string first; either way it
+  // is a `type` failure naming NUL, never a value that reaches `spawn`.
+  assert.match((r as { message: string }).message, /argument "label": .*NUL/);
+});
+
+test("an untyped parameter over the per-argument byte limit is a type error", () => {
+  const s = spec({ params: ["name"] });
+  const r = validateToolArgs(s, { name: "a".repeat(MAX_TOOL_ARG_BYTES + 1) });
+  assert.ok(!r.ok);
+  assert.equal(r.kind, "type");
+  assert.match((r as { message: string }).message, /must be at most \d+ bytes/);
+});
+
+test("a value exactly at the per-argument byte limit is accepted", () => {
+  const s = spec({ params: ["name"] });
+  const r = validateToolArgs(s, { name: "a".repeat(MAX_TOOL_ARG_BYTES) });
+  assert.ok(r.ok);
 });
