@@ -141,7 +141,10 @@ export default [
       // the private `Scope`, so they stay here like `buildComprehension` / `buildFold`.
       // 2403 -> 2402: usage-limit prompts — the limit branch folds into the existing
       // retries-exhausted termination and the prompt `lastResult` literal compacts.
-      "max-lines": ["error", { max: 2402, skipBlankLines: true, skipComments: true }],
+      // 2402 -> 2407: PROMPT_END usage / cost — the retry loop keeps the running
+      // sum of attempts' usage (`sumPromptUsage`, parsing lives in prompt-usage.ts)
+      // because only it knows which attempt is the last.
+      "max-lines": ["error", { max: 2407, skipBlankLines: true, skipComments: true }],
     },
   },
   {

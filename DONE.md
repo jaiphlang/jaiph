@@ -2851,3 +2851,27 @@ Jaiph reads no usage or quota for any backend. A program that wants to know whet
 - `docs/cli.md` and `docs/serve.md` document the command and the route.
 - CHANGELOG entry under `# Unreleased`.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Journal: record tokens and cost on `PROMPT_END`
+
+Completed: 2026-12-12
+
+Context: Jaiph Factory wants spend per agent credential in tokens and money, not only minutes (design: `docs/credentials.md` in the jaiph-factory repository).
+
+### Problem
+
+Claude's terminal `result` event carries `usage` and `total_cost_usd`, and Chat Completions responses carry `usage`, but Jaiph ignores both (`src/runtime/kernel/stream-parser.ts` around 203-220, `prompt-codex.ts`). `PROMPT_END` has only `backend`, `model`, `model_reason`, `status` and `preview` (`runtime-event-emitter.ts` around 165-190).
+
+### Required behavior
+
+- `PROMPT_END` gains `usage: {input_tokens, output_tokens, cache_read_tokens, cache_write_tokens}` and `cost_usd`, each present only when the backend reported it.
+- claude: taken from the `result` event. codex: from the response's `usage`, no cost. cursor: whatever its stream reports, or nothing.
+- A prompt that is retried records the usage of each attempt, and the final event carries the sum.
+- Nothing about a prompt's answer or status changes.
+
+### Acceptance criteria
+
+- Tests with recorded claude stream output and a fake Chat Completions response check the fields on `PROMPT_END`, and that they are absent when the backend reports nothing.
+- The journal event reference documents the fields.
+- CHANGELOG entry under `# Unreleased`.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

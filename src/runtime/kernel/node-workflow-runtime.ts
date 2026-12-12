@@ -24,8 +24,10 @@ import {
   resolveModel,
   resolvePromptConfig,
   resolvePromptStepName,
+  sumPromptUsage,
   usageLimitMessage,
   type PromptSource,
+  type PromptUsage,
 } from "./prompt";
 import { buildStepDisplayParamPairs } from "./format-params";
 import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
@@ -2754,6 +2756,9 @@ export class NodeWorkflowRuntime {
     // its `mock prompt` step; used to prefix a returns-check failure so a mock
     // that drifts from the real shape points back at where it was written.
     let lastMockLine: number | undefined;
+    // Token usage / cost summed over every attempt so far; the last attempt's
+    // PROMPT_END carries this total, earlier attempts carry their own.
+    let totalSpend: PromptUsage | undefined;
 
     for (let attempt = 1; attempt <= totalAttempts; attempt += 1) {
       if (this.abortController.signal.aborted) {
@@ -2809,12 +2814,14 @@ export class NodeWorkflowRuntime {
         const promptErr = errChunks.join("");
         // A usage limit (only ever set on failure) is not retried: see prompt-limit.ts.
         const limit = result.limit;
+        totalSpend = sumPromptUsage(totalSpend, result.spend);
         this.emitter.emitPromptStepEnd(promptStep, result.status, chunks.join(""), promptErr);
         this.emitter.emitPromptEvent("PROMPT_END", {
           backend,
           model: modelRes.model || undefined,
           model_reason: modelRes.reason,
           ...(limit ? { status: "limit", resets_at: limit.resetsAt } : { status: result.status }),
+          spend: result.status === 0 || limit || attempt >= totalAttempts ? totalSpend : result.spend,
         });
         lastOutput = chunks.join("");
         lastFinal = result.final;

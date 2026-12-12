@@ -6,9 +6,11 @@ import {
   promptMaxDurationReason,
   type BackendResult,
   type PromptConfig,
+  type PromptUsage,
   type UsageLimit,
 } from "./prompt-config";
 import { detectCodexUsageLimit } from "./prompt-limit";
+import { chatCompletionsUsage } from "./prompt-usage";
 
 // The Codex (OpenAI Chat Completions) HTTP backend. Split out of `prompt.ts` so
 // its `node:https` / `node:http` requires do not count against the sibling
@@ -54,6 +56,8 @@ export function runCodexBackend(
     model,
     messages: [{ role: "user", content: promptText }],
     stream: true,
+    // Ask for the final `usage` chunk so PROMPT_END can record token counts.
+    stream_options: { include_usage: true },
   });
 
   const url = new URL(config.codexApiUrl);
@@ -68,6 +72,7 @@ export function runCodexBackend(
   return new Promise((resolve) => {
     let settled = false;
     let final = "";
+    let spend: PromptUsage | undefined;
     let idleTimer: NodeJS.Timeout | undefined;
     let maxTimer: NodeJS.Timeout | undefined;
     // Assigned below; referenced only from deferred callbacks, so the request is
@@ -85,7 +90,7 @@ export function runCodexBackend(
       settled = true;
       clearTimers();
       if (signal) signal.removeEventListener("abort", onAbort);
-      resolve(limit ? { final, status, limit } : { final, status });
+      resolve({ final, status, ...(limit ? { limit } : {}), ...(spend ? { spend } : {}) });
     };
 
     // A watchdog layer fired: mirror the subprocess backends — write the same
@@ -169,6 +174,7 @@ export function runCodexBackend(
             }
             try {
               const obj = JSON.parse(data) as Record<string, unknown>;
+              spend = chatCompletionsUsage(obj.usage) ?? spend;
               const choices = obj.choices as Array<Record<string, unknown>> | undefined;
               const choice = choices?.[0];
               if (choice && choice.finish_reason != null) sawTerminator = true;

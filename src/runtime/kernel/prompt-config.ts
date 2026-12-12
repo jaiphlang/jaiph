@@ -8,8 +8,24 @@ import type { Readable } from "node:stream";
 /** A detected usage limit; `resetsAt` (ISO 8601) when the backend reported one. See prompt-limit.ts. */
 export type UsageLimit = { resetsAt?: string };
 
-/** Backend result shared by every backend: final text, exit status, optional usage limit. */
-export type BackendResult = { final: string; status: number; limit?: UsageLimit };
+/**
+ * Token counts and cost one backend call reported (see prompt-usage.ts). Each
+ * field is set only when the backend reported it; `input_tokens` excludes cache
+ * reads and writes.
+ */
+export type TokenUsage = {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+};
+export type PromptUsage = { usage?: TokenUsage; cost_usd?: number };
+
+/**
+ * Backend result shared by every backend: final text, exit status, optional
+ * usage limit, and the token usage / cost the backend reported (if any).
+ */
+export type BackendResult = { final: string; status: number; limit?: UsageLimit; spend?: PromptUsage };
 
 export type PromptConfig = {
   backend: string;

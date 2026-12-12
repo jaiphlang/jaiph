@@ -245,7 +245,7 @@ Total worst-case wall-clock: ~2h41m.
 
 Only transport failures are retried (non-zero exit from cursor/claude, codex HTTP error, spawn failure). Deterministic post-processing failures — invalid JSON, schema validation — fail on the first attempt and return `{ ok: false }`.
 
-Each attempt emits its own `PROMPT_START` / `PROMPT_END` and `STEP_START` / `STEP_END`. Each failure logs a `LOGERR` line; the final termination logs another. The captured value reflects the successful attempt.
+Each attempt emits its own `PROMPT_START` / `PROMPT_END` and `STEP_START` / `STEP_END`. Each failure logs a `LOGERR` line; the final termination logs another. The captured value reflects the successful attempt. The last attempt's `PROMPT_END` carries the token usage and cost summed over all attempts; see [CLI — Live and durable contracts](cli.md#live-and-durable-contracts).
 
 A **usage limit** is not retried. A usage limit means the account behind the backend has used up its plan quota or hit a rate limit, so every retry would fail the same way until the limit resets. A prompt that fails on a usage limit makes one attempt and fails at once. Its `PROMPT_END` record carries `status: "limit"` instead of the numeric exit status. When the backend reported a reset time, the record also carries `resets_at` with that time in ISO 8601 UTC, e.g. `"2027-01-01T00:00:00Z"`. Without a reported time, the record has no `resets_at` field.
 
