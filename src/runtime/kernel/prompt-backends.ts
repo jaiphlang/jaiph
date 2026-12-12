@@ -21,6 +21,7 @@ import {
   type BackendResult,
   type PromptConfig,
   type PromptSource,
+  type PromptUsage,
 } from "./prompt-config";
 import { commandExists, prepareClaudeEnv, removeClaudeConfigDir, watchClaudeUsageLimit } from "./prompt-claude";
 import { runCodexBackend } from "./prompt-codex";
@@ -273,6 +274,9 @@ export function runBackend(
     // A usage limit seen in the claude stream; reported only when the backend
     // fails, so a run that recovers (or merely mentions a limit) stays a success.
     const limitWatch = watchClaudeUsageLimit();
+    // Token usage / cost from the stream's `result` event; kept on every
+    // settle path (a graced completion settles before the stream closes).
+    let spend: PromptUsage | undefined;
     const settle = (final: string, status: number): void => {
       if (settled) return;
       settled = true;
@@ -292,7 +296,7 @@ export function runBackend(
       }
       removeClaudeCleanupDir();
       const limit = status !== 0 ? limitWatch.limit() : undefined;
-      resolve(limit ? { final, status, limit } : { final, status });
+      resolve({ final, status, ...(limit ? { limit } : {}), ...(spend ? { spend } : {}) });
     };
 
     // Settle from a process-end event (`exit` / `close`). A `code === null`
@@ -398,6 +402,9 @@ export function runBackend(
     parseStream(parseInput, writer, {
       onComplete: (finalSoFar) => watchdog.markComplete(finalSoFar),
       onLine: isClaude ? limitWatch.onLine : undefined,
+      onSpend: (s) => {
+        spend = s;
+      },
     }).then((final) => {
       // Stream ended — process closed, or the watchdog already killed it and
       // settled (in which case `settleFromExit` here is a no-op).

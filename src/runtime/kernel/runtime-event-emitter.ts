@@ -14,6 +14,7 @@ import { chainHmac, CHAIN_GENESIS, CHAIN_KEY_ENV } from "./emit";
 export { CHAIN_KEY_ENV } from "./emit";
 import { readFilePreviewCut } from "./output-handles";
 import { redactAndBound, redactCredentials } from "./redact";
+import type { PromptUsage } from "./prompt-config";
 import { MAX_EMBED, nowIso, PROMPT_PREVIEW_LIMIT, sanitizeName, stripOuterQuotes } from "./runtime-arg-parser";
 
 export type Frame = {
@@ -173,6 +174,8 @@ export class RuntimeEventEmitter {
       /** ISO 8601 reset time of a usage limit; written only when known. */
       resets_at?: string;
       preview?: string;
+      /** Token usage / cost the backend reported; each field written only when present. */
+      spend?: PromptUsage;
     },
   ): void {
     const stack = this.getFrameStack();
@@ -189,6 +192,8 @@ export class RuntimeEventEmitter {
       model_reason: payload.model_reason ?? null,
       status: payload.status ?? null,
       ...(payload.resets_at !== undefined ? { resets_at: payload.resets_at } : {}),
+      ...(payload.spend?.usage !== undefined ? { usage: payload.spend.usage } : {}),
+      ...(payload.spend?.cost_usd !== undefined ? { cost_usd: payload.spend.cost_usd } : {}),
       // Redact then bound the preview here: the caller passes the full authored
       // prompt body (in-memory), so redacting before the cut keeps a credential
       // that would straddle the limit from leaking its head. A file-sourced body is
