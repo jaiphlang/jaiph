@@ -4,8 +4,11 @@ import {
   DEFAULT_PROMPT_MAX_DURATION_MS,
   promptIdleTimeoutReason,
   promptMaxDurationReason,
+  type BackendResult,
   type PromptConfig,
+  type UsageLimit,
 } from "./prompt-config";
+import { detectCodexUsageLimit } from "./prompt-limit";
 
 // The Codex (OpenAI Chat Completions) HTTP backend. Split out of `prompt.ts` so
 // its `node:https` / `node:http` requires do not count against the sibling
@@ -37,7 +40,7 @@ export function runCodexBackend(
   stderr: NodeJS.WritableStream,
   requestEnv: NodeJS.ProcessEnv = {},
   signal?: AbortSignal,
-): Promise<{ final: string; status: number }> {
+): Promise<BackendResult> {
   if (!config.codexApiKey) {
     stderr.write(
       'jaiph: agent.backend is "codex" but OPENAI_API_KEY is not set. ' +
@@ -77,12 +80,12 @@ export function runCodexBackend(
       idleTimer = maxTimer = undefined;
     };
 
-    const settle = (status: number): void => {
+    const settle = (status: number, limit?: UsageLimit): void => {
       if (settled) return;
       settled = true;
       clearTimers();
       if (signal) signal.removeEventListener("abort", onAbort);
-      resolve({ final, status });
+      resolve(limit ? { final, status, limit } : { final, status });
     };
 
     // A watchdog layer fired: mirror the subprocess backends — write the same
@@ -140,7 +143,7 @@ export function runCodexBackend(
               // Use raw status code only.
             }
             stderr.write(`jaiph: codex API error: ${msg}\n`);
-            settle(1);
+            settle(1, detectCodexUsageLimit(res.statusCode, errBody, res.headers) ?? undefined);
           });
           return;
         }

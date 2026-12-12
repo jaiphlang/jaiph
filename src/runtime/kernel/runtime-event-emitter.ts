@@ -164,7 +164,16 @@ export class RuntimeEventEmitter {
 
   emitPromptEvent(
     type: "PROMPT_START" | "PROMPT_END",
-    payload: { backend: string; model?: string; model_reason?: string; status?: number; preview?: string },
+    payload: {
+      backend: string;
+      model?: string;
+      model_reason?: string;
+      /** Exit status, or `"limit"` when the backend hit a usage limit. */
+      status?: number | "limit";
+      /** ISO 8601 reset time of a usage limit; written only when known. */
+      resets_at?: string;
+      preview?: string;
+    },
   ): void {
     const stack = this.getFrameStack();
     const current = stack.length > 0 ? stack[stack.length - 1] : null;
@@ -179,6 +188,7 @@ export class RuntimeEventEmitter {
       model: payload.model ?? null,
       model_reason: payload.model_reason ?? null,
       status: payload.status ?? null,
+      ...(payload.resets_at !== undefined ? { resets_at: payload.resets_at } : {}),
       // Redact then bound the preview here: the caller passes the full authored
       // prompt body (in-memory), so redacting before the cut keeps a credential
       // that would straddle the limit from leaking its head. A file-sourced body is

@@ -2793,3 +2793,33 @@ Context: security audit of 0.17.0 (commit c3f97b6b), hardening from an open lead
 - `docs/serve.md` mentions that the docs pages refuse to be framed.
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, and `npm run arch:check` pass.
+
+## Agent backends: a usage limit ends the prompt with status `limit` and is not retried
+
+Completed: 2026-12-12
+
+Context: Jaiph Factory needs to move work to another account when one account reaches its plan limit (design: `docs/credentials.md` in the jaiph-factory repository, "Changes in Jaiph"). Today Jaiph cannot tell a usage limit from any other failure.
+
+### Problem
+
+Every non-zero backend exit, Codex HTTP error or spawn failure is retried with the same backend and the same credential, with delays of 15s, 1m, 10m, 30m and 2h (`src/runtime/kernel/prompt-retry.ts`, used around `src/runtime/kernel/node-workflow-runtime.ts` 2509-2520 and 2798-2830). When the failure is a usage limit, such as Claude's "usage limit reached" or an HTTP 429 quota error from the Chat Completions API in `prompt-codex.ts`, every retry fails the same way, and the run holds its slot for about 2h41m. A caller cannot tell from the journal that the cause was a limit, or when it resets.
+
+### Required behavior
+
+- Each backend recognises its usage-limit failure:
+  - claude: the stream's error or result text that reports a usage or rate limit, and the reset time it gives when it gives one.
+  - codex: HTTP 429 with a quota or rate-limit error body, and `retry-after` or the reset header when present.
+  - cursor: the equivalent message from `cursor-agent`, if it has one; otherwise no change for cursor, documented as such.
+- A prompt that fails on a usage limit ends with `PROMPT_END` status `limit`, carrying `resets_at` (ISO 8601) when the backend reported one, and is not retried.
+- The prompt's failure, as a script or a `catch` sees it, says that it was a usage limit and when it resets, so a workflow can branch on it.
+- Every other failure keeps today's retry behavior. `JAIPH_PROMPT_RETRY=0` and `JAIPH_PROMPT_RETRY_DELAYS` keep their meaning.
+
+### Acceptance criteria
+
+- Tests, each failing on the current code:
+  - A fake claude backend that prints a usage-limit message: one attempt only, `PROMPT_END` status `limit`, `resets_at` parsed when present.
+  - A fake Chat Completions server answering 429 with a quota error: one attempt, status `limit`, `resets_at` from the header.
+  - A fake backend that fails with an ordinary error is still retried on the configured schedule.
+- `docs/configuration.md` (prompt retries) and the journal event reference document status `limit` and `resets_at`.
+- CHANGELOG entry under `# Unreleased`.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

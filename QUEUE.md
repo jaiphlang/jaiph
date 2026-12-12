@@ -51,3 +51,51 @@ Two gaps combine:
 - `docs/cli.md` (the `jaiph init` section) and `docs/env-vars.md` (`JAIPH_SKILL_PATH` row) describe the new lookup order with no cwd candidate.
 - CHANGELOG entry under `# Unreleased`, in the "All changes" section.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Serve: `GET /usage` and `jaiph usage --json` report the credential's usage #dev-ready
+
+Context: Jaiph Factory runs one `jaiph serve` worker per agent credential and needs each worker to report that credential's plan usage, so the capacity check no longer needs a `claude` login on the host (design: `docs/credentials.md` in the jaiph-factory repository). Today the factory parses `claude -p "/usage"` itself, in its workflow `flows/lib/usage.jh`.
+
+### Problem
+
+Jaiph reads no usage or quota for any backend. A program that wants to know whether its credential has room must run backend commands itself and parse their text.
+
+### Required behavior
+
+- `jaiph usage --json [--backend claude|cursor|codex]` prints one JSON object for the credential the process runs with: `{backend, logged_in, quota: {session, week}, resets_at, error}`. `quota` values are percent used, `null` when the backend does not report them.
+  - claude with a stored login (`~/.claude` or `CLAUDE_CONFIG_DIR`): runs `claude -p "/usage"` and parses "Current session: N% used", "Current week (all models)" and the session reset time.
+  - claude with `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`: a `setup-token` token cannot read plan usage, so report `logged_in` from whether the credential authenticates, and `quota` as nulls.
+  - cursor: `logged_in` from `cursor-agent models` succeeding; `quota` nulls unless `cursor-agent` reports usage.
+  - codex: `logged_in` from one `GET /v1/models` with the key; `quota` nulls.
+- `jaiph serve` exposes the same object at `GET /usage`, for the backend set in the served module's entry config or the `backend` query parameter. It needs the serve token like every other route, appears in the OpenAPI document, and never returns a credential value or the name of the variable that holds it.
+- The command has a timeout (120s for claude, 60s for the others) and reports a timeout as `logged_in: false` with `error`.
+
+### Acceptance criteria
+
+- Tests with fake `claude` and `cursor-agent` commands and a fake models endpoint cover each backend's logged-in, logged-out and timeout cases, for both the CLI and `GET /usage`.
+- A test checks that no credential value appears in the response, even when the backend's output contains it.
+- `docs/cli.md` and `docs/serve.md` document the command and the route.
+- CHANGELOG entry under `# Unreleased`.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Journal: record tokens and cost on `PROMPT_END` #dev-ready
+
+Context: Jaiph Factory wants spend per agent credential in tokens and money, not only minutes (design: `docs/credentials.md` in the jaiph-factory repository).
+
+### Problem
+
+Claude's terminal `result` event carries `usage` and `total_cost_usd`, and Chat Completions responses carry `usage`, but Jaiph ignores both (`src/runtime/kernel/stream-parser.ts` around 203-220, `prompt-codex.ts`). `PROMPT_END` has only `backend`, `model`, `model_reason`, `status` and `preview` (`runtime-event-emitter.ts` around 165-190).
+
+### Required behavior
+
+- `PROMPT_END` gains `usage: {input_tokens, output_tokens, cache_read_tokens, cache_write_tokens}` and `cost_usd`, each present only when the backend reported it.
+- claude: taken from the `result` event. codex: from the response's `usage`, no cost. cursor: whatever its stream reports, or nothing.
+- A prompt that is retried records the usage of each attempt, and the final event carries the sum.
+- Nothing about a prompt's answer or status changes.
+
+### Acceptance criteria
+
+- Tests with recorded claude stream output and a fake Chat Completions response check the fields on `PROMPT_END`, and that they are absent when the backend reports nothing.
+- The journal event reference documents the fields.
+- CHANGELOG entry under `# Unreleased`.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

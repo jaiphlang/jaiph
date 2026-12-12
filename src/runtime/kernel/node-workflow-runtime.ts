@@ -24,6 +24,7 @@ import {
   resolveModel,
   resolvePromptConfig,
   resolvePromptStepName,
+  usageLimitMessage,
   type PromptSource,
 } from "./prompt";
 import { buildStepDisplayParamPairs } from "./format-params";
@@ -2806,28 +2807,27 @@ export class NodeWorkflowRuntime {
           this.abortController.signal,
         );
         const promptErr = errChunks.join("");
+        // A usage limit (only ever set on failure) is not retried: see prompt-limit.ts.
+        const limit = result.limit;
         this.emitter.emitPromptStepEnd(promptStep, result.status, chunks.join(""), promptErr);
         this.emitter.emitPromptEvent("PROMPT_END", {
           backend,
           model: modelRes.model || undefined,
           model_reason: modelRes.reason,
-          status: result.status,
+          ...(limit ? { status: "limit", resets_at: limit.resetsAt } : { status: result.status }),
         });
         lastOutput = chunks.join("");
         lastFinal = result.final;
         lastMockLine = result.mockLine;
-        lastResult = {
-          status: result.status,
-          output: "",
-          error: promptErr.trim() || "prompt failed",
-        };
+        const error = limit ? usageLimitMessage(backend, limit) : promptErr.trim() || "prompt failed";
+        lastResult = { status: result.status, output: "", error };
         if (result.status === 0) break;
         // Transport failure path: log + (sleep + retry) or terminate.
         const errSummary = summarizeError(lastResult.error ?? "");
-        if (attempt >= totalAttempts) {
+        if (limit || attempt >= totalAttempts) {
           this.emitter.emitLog(
             "LOGERR",
-            `prompt attempt ${attempt}/${totalAttempts} failed (${backend}): ${errSummary}; retries exhausted, failing step`,
+            `prompt attempt ${attempt}/${totalAttempts} failed (${backend}): ${errSummary}; ${limit ? "usage limit is not retried" : "retries exhausted"}, failing step`,
           );
           return { ok: false, result: lastResult, output: lastOutput };
         }
