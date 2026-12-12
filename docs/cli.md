@@ -41,6 +41,7 @@ The reserved internal marker `__workflow-runner` is excluded from `--help`/usage
 | `use` | Reinstall `jaiph` globally with a selected version or channel. |
 | `mcp` | Serve a file's exported defs as MCP tools over stdio (newline-delimited JSON-RPC). |
 | `serve` | Serve a file's exported defs as an HTTP API, with an OpenAPI document and an embedded Swagger UI. |
+| `usage` | Report the plan usage of the agent credential the process runs with. |
 
 ## `jaiph run`
 {: #jaiph-run}
@@ -433,7 +434,7 @@ jaiph serve [--host <addr>] [--port <n>] [--workspace <dir>] [--allow-anonymous]
 
 Flags that belong to another command (for example `--raw` or `--target`) are usage errors naming the owning command — never silently ignored. Precedence across layers is the shared execution-policy order: CLI flags > `JAIPH_*` env vars > module config metadata > defaults (see [Environment variables — Precedence](env-vars.md#precedence)).
 
-Startup mirrors `jaiph mcp`: graph load + `collectDiagnostics` (diagnostics to stderr, exit `1`), credential pre-flight as warnings, and a host-execution notice. A def whose REST name collides with a reserved top-level route (`runs`, `defs`, `mcp`, `healthz`, `docs`, `openapi.json`) aborts startup with an error naming the def and the route. The fixed route would otherwise shadow the def, so a `POST /runs` would reach the run list instead of the def. Rename the def to fix the collision. `jaiph mcp` has no routes, so it is unaffected. All logs go to stderr. Startup prints timed lines for module-graph load and run reconstruction (`… in Nms`), then a line with the listen URL, the `/docs` and `/mcp` URLs, and the exposed-def count, followed by an authentication-mode line and a memory-bounds line. Per-run operator lines (a start line `Running … run_id=` and an end line `Finished … status=… elapsed_ms=…`) and the optional log mirror follow the same stderr-only operator-log contract as `jaiph mcp`, and HTTP response bodies stay API payloads. See [Operator log (stderr)](#operator-log-stderr) above, and `JAIPH_SERVER_LOG` and `JAIPH_SERVER_LOG_RUNS` in [Environment variables](env-vars.md).
+Startup mirrors `jaiph mcp`: graph load + `collectDiagnostics` (diagnostics to stderr, exit `1`), credential pre-flight as warnings, and a host-execution notice. A def whose REST name collides with a reserved top-level route (`runs`, `defs`, `mcp`, `healthz`, `docs`, `openapi.json`, `usage`) aborts startup with an error naming the def and the route. The fixed route would otherwise shadow the def, so a `POST /runs` would reach the run list instead of the def. Rename the def to fix the collision. `jaiph mcp` has no routes, so it is unaffected. All logs go to stderr. Startup prints timed lines for module-graph load and run reconstruction (`… in Nms`), then a line with the listen URL, the `/docs` and `/mcp` URLs, and the exposed-def count, followed by an authentication-mode line and a memory-bounds line. Per-run operator lines (a start line `Running … run_id=` and an end line `Finished … status=… elapsed_ms=…`) and the optional log mirror follow the same stderr-only operator-log contract as `jaiph mcp`, and HTTP response bodies stay API payloads. See [Operator log (stderr)](#operator-log-stderr) above, and `JAIPH_SERVER_LOG` and `JAIPH_SERVER_LOG_RUNS` in [Environment variables](env-vars.md).
 
 ### Endpoints
 
@@ -453,6 +454,7 @@ The **Cap.** column names the capability an authenticated principal must hold to
 | `GET /runs/{id}/events` | `inspect` | The run's `run_summary.jsonl`. Default `application/x-ndjson` snapshot, streamed from disk (never buffered whole); `Accept: text/event-stream` replays then follows it live, closing with `event: end` when terminal. Both modes verify the journal's keyed integrity chain: the snapshot and an already-terminal SSE request return `409 E_TAMPERED` when it does not verify, and an SSE follow that turns terminal later closes with `event: error` (`E_TAMPERED`) — including when a line was delivered live and then truncated away before the run ended (see [Architecture — Keyed hash chain](architecture.md#hash-chain)). Served verbatim (already credential-redacted); raw capture files are never exposed. `404` unknown. |
 | `GET /runs/{id}/artifacts` | `inspect` | `{artifacts: [{path, size, mtime}]}` for files published under the run's `artifacts/` (empty when none). `404` unknown. |
 | `GET /runs/{id}/artifacts/{path}` | `inspect` | Download one published file (`application/octet-stream`), streamed with backpressure — never buffered whole, so an arbitrarily large file costs no server memory and a client disconnect closes the file. `Content-Disposition` names the file safely for any name: an ASCII `filename=` fallback (non-ASCII bytes, `"`, and `\` replaced by `_`) plus an RFC 5987 `filename*=UTF-8''…` carrying the real name, so a name like `报告.txt` or `a"b\c.txt` downloads with a valid header. Traversal-proof — `..`, absolute paths, and escaping symlinks are `404`; the file is opened once and streamed from that descriptor, so the final path component cannot be swapped for an escaping symlink between the check and the read. `413 E_ARTIFACT_TOO_LARGE` when the file exceeds `JAIPH_SERVE_MAX_ARTIFACT_BYTES`. |
+| `GET /usage` | `inspect` | The agent credential's usage, the same object as [`jaiph usage --json`](#jaiph-usage), for `?backend=claude\|cursor\|codex` or, without it, the backend a prompt would use (`JAIPH_AGENT_BACKEND`, else the entry file's `agent.backend`, else `cursor`). `400 E_BAD_ARGS` for an unknown backend. |
 | `POST /runs/{id}/cancel` | `cancel` | `202`; the run reaches `cancelled`. `409` if already terminal. |
 | `DELETE /runs/{id}` | `cancel` | Remove a finished run and its run directory — artifacts and any nested runs' directories included — freeing its idempotency key. `204`. `409 E_RUN_ACTIVE` when the run is not terminal (nothing removed). `404` unknown. Symlinks inside the run dir are removed as links, never followed out of the runs tree. |
 
@@ -479,6 +481,36 @@ Every request is checked for a cross-origin `Origin` and a wrong `Host` before r
 - **Host.** On a loopback bind the `Host` header must be `localhost`, `127.0.0.1`, or `[::1]` with the bound port, otherwise `403 E_FORBIDDEN_HOST`. On a non-loopback bind the check is skipped unless `JAIPH_SERVE_ALLOWED_HOSTS` (comma-separated `host:port`) is set, in which case the authority must be listed.
 - **Content type.** `POST /{name}` and `POST /mcp` require `Content-Type: application/json` (parameters still allowed), including a bodyless POST; anything else is `415 E_UNSUPPORTED_MEDIA_TYPE`. A simple cross-origin request cannot set that content type, so this forces a preflight the origin check then blocks. `/healthz`, `/docs`, `/openapi.json`, and the embedded Swagger assets stay reachable same-origin.
 - **Framing.** Every response from `/docs`, the two embedded Swagger UI assets, and `/openapi.json` carries `Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY`, and `X-Content-Type-Options: nosniff`. Inside a frame, Swagger UI would run on the server's own origin and pass the Origin check, so a page on another site could click through it to start a run. These headers stop the browser from showing the docs pages inside a frame on any site. Opening `/docs` directly works as before. Other routes do not send these headers.
+
+## `jaiph usage`
+{: #jaiph-usage}
+
+Report the plan usage of the agent credential this process runs with, without running a workflow. Use it to check that a credential logs in and how much of its plan is left. `jaiph serve` returns the same object at [`GET /usage`](#endpoints).
+
+```text
+jaiph usage [--json] [--backend claude|cursor|codex]
+```
+
+| Flag | Argument | Effect |
+|---|---|---|
+| `--json` | — | Print one JSON object instead of a one-line summary. |
+| `--backend` | `claude`, `cursor`, `codex` | Backend to read. Default: `JAIPH_AGENT_BACKEND`, else `cursor`. |
+| `-h`, `--help` | — | Print the subcommand usage and exit `0`. |
+
+The JSON object is `{backend, logged_in, quota: {session, week}, resets_at, error}`. The `quota` values are the percent of the session and weekly limits already used, and they are `null` when the backend does not report them. `resets_at` is the time the session limit resets (ISO 8601), or `null`. `error` says why `logged_in` is `false`, and is `null` otherwise. Without `--json`, the command prints the same reading as one line of text.
+
+| Backend and credential | How it is read |
+|---|---|
+| `claude`, stored login (`~/.claude` or `CLAUDE_CONFIG_DIR`) | Runs `claude -p "/usage"` and parses `Current session: N% used`, `Current week (all models): N% used`, and the session reset time. Output with no session line is `logged_in: false`. |
+| `claude`, `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` | Sends one `GET /v1/models` to `ANTHROPIC_BASE_URL` (default `https://api.anthropic.com`), and `logged_in` is whether it returns a `2xx` status. Such a credential cannot read plan usage, so `quota` is `null`. The API key wins when both are set. |
+| `cursor` | `logged_in` is whether `cursor-agent models` exits `0`. `quota` is `null`. |
+| `codex` | Sends one `GET` with `OPENAI_API_KEY` to the models endpoint next to `JAIPH_CODEX_API_URL` (default `https://api.openai.com/v1/models`), and `logged_in` is whether it returns a `2xx` status. Without the key, no request is sent and `logged_in` is `false`. `quota` is `null`. |
+
+The backend commands run with the same filtered environment that a prompt agent gets. A reading has a time limit of 120s for `claude` and 60s for the other backends. When the time limit passes, the reading is `logged_in: false` with an `error` that names the timeout.
+
+The output never contains a credential value or the name of the variable that holds it, even when the backend prints them in an error message. Jaiph redacts each value and replaces each variable name with `[credential]`.
+
+The exit status is `0` whenever Jaiph took a reading, including a reading that shows a logged-out credential. The exit status is `1` on a usage error, e.g. an unknown `--backend`.
 
 ## Environment variables
 
