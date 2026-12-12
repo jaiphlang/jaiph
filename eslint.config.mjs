@@ -139,7 +139,9 @@ export default [
       // `startComprehensionElementAsync` starter, both of which orchestrate private
       // `this`-methods (`runInAsyncBranch` / `withAsyncSlot` / `runAsyncProducer`) and
       // the private `Scope`, so they stay here like `buildComprehension` / `buildFold`.
-      "max-lines": ["error", { max: 2403, skipBlankLines: true, skipComments: true }],
+      // 2403 -> 2402: usage-limit prompts — the limit branch folds into the existing
+      // retries-exhausted termination and the prompt `lastResult` literal compacts.
+      "max-lines": ["error", { max: 2402, skipBlankLines: true, skipComments: true }],
     },
   },
   {

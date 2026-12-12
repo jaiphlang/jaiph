@@ -11,6 +11,8 @@ import {
 } from "node:fs";
 import { delimiter, join } from "node:path";
 import { homedir, tmpdir } from "node:os";
+import type { UsageLimit } from "./prompt-config";
+import { detectClaudeUsageLimit, mergeUsageLimit } from "./prompt-limit";
 
 // Command-in-PATH detection and Claude CLI writable-config-dir preparation.
 // Split out of `prompt.ts` so each prompt concern stays under the analyzability
@@ -168,4 +170,18 @@ export function prepareClaudeEnv(execEnv: NodeJS.ProcessEnv, workspaceRoot: stri
         `Set CLAUDE_CONFIG_DIR to a writable directory and retry.`,
     };
   }
+}
+
+/**
+ * Watch the claude CLI's merged stdout/stderr lines for a usage limit
+ * (`detectClaudeUsageLimit`). `limit()` returns what was seen so far.
+ */
+export function watchClaudeUsageLimit(): { onLine: (line: string) => void; limit: () => UsageLimit | undefined } {
+  let seen: UsageLimit | undefined;
+  return {
+    onLine: (line) => {
+      seen = mergeUsageLimit(seen, detectClaudeUsageLimit(line));
+    },
+    limit: () => seen,
+  };
 }

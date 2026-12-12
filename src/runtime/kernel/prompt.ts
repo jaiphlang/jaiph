@@ -16,8 +16,10 @@ import {
   shellQuote,
   type PromptConfig,
   type PromptSource,
+  type UsageLimit,
 } from "./prompt-config";
 import { runBackend } from "./prompt-backends";
+import { usageLimitMessage } from "./prompt-limit";
 
 export {
   BACKEND_DEFAULT_MODEL_LABEL,
@@ -38,6 +40,7 @@ export type { ModelResolution, PromptConfig, PromptSource } from "./prompt-confi
 export { prepareClaudeEnv } from "./prompt-claude";
 export type { ClaudeEnvPreparation } from "./prompt-claude";
 export { installPromptWatchdog, runBackend } from "./prompt-backends";
+export { usageLimitMessage } from "./prompt-limit";
 
 function writeFinalFile(filePath: string, content: string): void {
   if (filePath) {
@@ -127,7 +130,7 @@ export async function executePrompt(
    * ignore it — the leader forwards OS signals to their process group.
    */
   signal?: AbortSignal,
-): Promise<{ final: string; status: number; mockLine?: number }> {
+): Promise<{ final: string; status: number; mockLine?: number; limit?: UsageLimit }> {
   writePromptTranscriptHeader(stdout, config, promptText, promptSource);
 
   // Test mode: check mocks first
@@ -170,6 +173,10 @@ export async function executePrompt(
   writeFinalFile(config.promptFinalFile, final);
   if (promptText) {
     stdout.write("\n");
+  }
+  if (result.limit) {
+    stderr.write(`jaiph: ${usageLimitMessage(config.backend, result.limit)}\n`);
+    return { final, status: result.status, limit: result.limit };
   }
   return { final, status: result.status };
 }

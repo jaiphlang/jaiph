@@ -5,6 +5,12 @@ import type { Readable } from "node:stream";
 // out of `prompt.ts` so each prompt concern stays under the analyzability line
 // cap. Pure functions over the runtime env / config — no process spawning.
 
+/** A detected usage limit; `resetsAt` (ISO 8601) when the backend reported one. See prompt-limit.ts. */
+export type UsageLimit = { resetsAt?: string };
+
+/** Backend result shared by every backend: final text, exit status, optional usage limit. */
+export type BackendResult = { final: string; status: number; limit?: UsageLimit };
+
 export type PromptConfig = {
   backend: string;
   agentCommand: string;

@@ -255,6 +255,8 @@ export function parseStream(
      * agent has finished even if the underlying process has not yet exited.
      */
     onComplete?: (finalSoFar: string) => void;
+    /** Fired with every raw line before it is parsed (usage-limit detection). */
+    onLine?: (line: string) => void;
   },
 ): Promise<string> {
   return new Promise((resolve) => {
@@ -263,6 +265,7 @@ export function parseStream(
     let firedComplete = false;
 
     rl.on("line", (line: string) => {
+      opts?.onLine?.(line);
       processStreamLine(line, state, writer);
       if (state.sawResult && !firedComplete) {
         firedComplete = true;

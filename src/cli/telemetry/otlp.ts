@@ -220,8 +220,10 @@ function promptSpan(
 ): Record<string, unknown> {
   const stepId = asString(start.step_id);
   const status = end ? asNumberOrNull(end.status) : null;
-  const failed = end ? status != null && status !== 0 : true;
+  // `status: "limit"` (usage limit) is a failure too; only a numeric 0 is success.
+  const failed = end ? end.status != null && end.status !== 0 : true;
   const attrs: OtlpAttr[] = [strAttr("jaiph.prompt.backend", asString(start.backend))];
+  if (end?.status === "limit") attrs.push(strAttr("jaiph.prompt.status", "limit"));
   const model = asString(end?.model) || asString(start.model);
   if (model.length > 0) attrs.push(strAttr("jaiph.prompt.model", model));
   if (status != null) attrs.push(intAttr("jaiph.prompt.status", status));

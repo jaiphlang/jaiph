@@ -18,10 +18,11 @@ import {
   DEFAULT_PROMPT_MAX_DURATION_MS,
   promptIdleTimeoutReason,
   promptMaxDurationReason,
+  type BackendResult,
   type PromptConfig,
   type PromptSource,
 } from "./prompt-config";
-import { commandExists, prepareClaudeEnv, removeClaudeConfigDir } from "./prompt-claude";
+import { commandExists, prepareClaudeEnv, removeClaudeConfigDir, watchClaudeUsageLimit } from "./prompt-claude";
 import { runCodexBackend } from "./prompt-codex";
 
 /**
@@ -197,7 +198,7 @@ export function runBackend(
    * destroy the in-flight request on abort.
    */
   signal?: AbortSignal,
-): Promise<{ final: string; status: number }> {
+): Promise<BackendResult> {
   // Codex uses HTTP API, not a CLI subprocess, but the named-prompt `use`
   // contract is identical: the request env is the scrubbed env plus the
   // granted `use` keys, injected last.
@@ -269,6 +270,9 @@ export function runBackend(
     let exitSignal: NodeJS.Signals | null = null;
     // Extra stream to tear down on settle (the claude `merged` PassThrough).
     let extraStream: { destroy: () => void } | undefined;
+    // A usage limit seen in the claude stream; reported only when the backend
+    // fails, so a run that recovers (or merely mentions a limit) stays a success.
+    const limitWatch = watchClaudeUsageLimit();
     const settle = (final: string, status: number): void => {
       if (settled) return;
       settled = true;
@@ -287,7 +291,8 @@ export function runBackend(
         // best-effort cleanup
       }
       removeClaudeCleanupDir();
-      resolve({ final, status });
+      const limit = status !== 0 ? limitWatch.limit() : undefined;
+      resolve(limit ? { final, status, limit } : { final, status });
     };
 
     // Settle from a process-end event (`exit` / `close`). A `code === null`
@@ -392,6 +397,7 @@ export function runBackend(
 
     parseStream(parseInput, writer, {
       onComplete: (finalSoFar) => watchdog.markComplete(finalSoFar),
+      onLine: isClaude ? limitWatch.onLine : undefined,
     }).then((final) => {
       // Stream ended — process closed, or the watchdog already killed it and
       // settled (in which case `settleFromExit` here is a no-op).
