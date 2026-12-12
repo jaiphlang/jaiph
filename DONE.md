@@ -2823,3 +2823,31 @@ Every non-zero backend exit, Codex HTTP error or spawn failure is retried with t
 - `docs/configuration.md` (prompt retries) and the journal event reference document status `limit` and `resets_at`.
 - CHANGELOG entry under `# Unreleased`.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Serve: `GET /usage` and `jaiph usage --json` report the credential's usage
+
+Completed: 2026-12-12
+
+Context: Jaiph Factory runs one `jaiph serve` worker per agent credential and needs each worker to report that credential's plan usage, so the capacity check no longer needs a `claude` login on the host (design: `docs/credentials.md` in the jaiph-factory repository). Today the factory parses `claude -p "/usage"` itself, in its workflow `flows/lib/usage.jh`.
+
+### Problem
+
+Jaiph reads no usage or quota for any backend. A program that wants to know whether its credential has room must run backend commands itself and parse their text.
+
+### Required behavior
+
+- `jaiph usage --json [--backend claude|cursor|codex]` prints one JSON object for the credential the process runs with: `{backend, logged_in, quota: {session, week}, resets_at, error}`. `quota` values are percent used, `null` when the backend does not report them.
+  - claude with a stored login (`~/.claude` or `CLAUDE_CONFIG_DIR`): runs `claude -p "/usage"` and parses "Current session: N% used", "Current week (all models)" and the session reset time.
+  - claude with `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`: a `setup-token` token cannot read plan usage, so report `logged_in` from whether the credential authenticates, and `quota` as nulls.
+  - cursor: `logged_in` from `cursor-agent models` succeeding; `quota` nulls unless `cursor-agent` reports usage.
+  - codex: `logged_in` from one `GET /v1/models` with the key; `quota` nulls.
+- `jaiph serve` exposes the same object at `GET /usage`, for the backend set in the served module's entry config or the `backend` query parameter. It needs the serve token like every other route, appears in the OpenAPI document, and never returns a credential value or the name of the variable that holds it.
+- The command has a timeout (120s for claude, 60s for the others) and reports a timeout as `logged_in: false` with `error`.
+
+### Acceptance criteria
+
+- Tests with fake `claude` and `cursor-agent` commands and a fake models endpoint cover each backend's logged-in, logged-out and timeout cases, for both the CLI and `GET /usage`.
+- A test checks that no credential value appears in the response, even when the backend's output contains it.
+- `docs/cli.md` and `docs/serve.md` document the command and the route.
+- CHANGELOG entry under `# Unreleased`.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

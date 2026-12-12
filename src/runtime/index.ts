@@ -34,8 +34,12 @@ export {
   isEnvAllowed,
   isRunnerEnvAllowed,
   buildRunnerBaseEnv,
+  scrubPromptEnv,
+  BACKEND_CREDENTIAL_KEYS,
   type AgentBackend,
 } from "./kernel/env-allowlist";
+// Claude reset-time parser, shared with `jaiph usage` / `GET /usage`.
+export { parseResetText } from "./kernel/prompt-limit";
 export { ENV_GRANT_FILE_ENV, writeEnvGrantFile, readEnvGrantFile } from "./kernel/env-grant-file";
 export { CHAIN_KEY_FILE_ENV, writeChainKeyFile, readChainKeyFile } from "./kernel/chain-key-file";
 

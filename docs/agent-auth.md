@@ -73,6 +73,8 @@ Only `codex` hard-fails. When `OPENAI_API_KEY` is missing, the pre-flight prints
 E_AGENT_CREDENTIALS: agent.backend "codex" selected by module config in /path/to/flow.jh — OPENAI_API_KEY is not set. Set OPENAI_API_KEY to your OpenAI API key.
 ```
 
+The pre-flight never contacts the backend, so it can't tell whether a credential works. To check that the credential logs in, and to see its plan usage, run `jaiph usage --backend <name>` (see [CLI — `jaiph usage`](cli.md#jaiph-usage)).
+
 ## Related
 
 - [Configure backend/model](configure-backend.md) — picking which backend a def uses.

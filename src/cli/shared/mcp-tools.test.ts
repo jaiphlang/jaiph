@@ -343,7 +343,7 @@ test("assertServeToolNames rejects a def whose REST name collides with a reserve
 });
 
 test("assertServeToolNames rejects each reserved route name", () => {
-  for (const name of ["runs", "defs", "mcp", "healthz", "docs", "openapi.json"]) {
+  for (const name of ["runs", "defs", "mcp", "healthz", "docs", "openapi.json", "usage"]) {
     assert.throws(
       () =>
         assertServeToolNames([

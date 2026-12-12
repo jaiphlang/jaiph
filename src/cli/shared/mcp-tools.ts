@@ -57,7 +57,7 @@ export interface DeriveToolsResult {
  * wins (`POST /runs` hits the run-list route and `405`s) — so serve rejects the
  * collision at startup. MCP stdio has no routes and is unaffected.
  */
-export const RESERVED_SERVE_ROUTES = ["runs", "defs", "mcp", "healthz", "docs", "openapi.json"];
+export const RESERVED_SERVE_ROUTES = ["runs", "defs", "mcp", "healthz", "docs", "openapi.json", "usage"];
 
 /**
  * Throw if any tool's REST name collides with a reserved `jaiph serve` route.

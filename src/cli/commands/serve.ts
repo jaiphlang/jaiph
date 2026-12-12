@@ -15,6 +15,8 @@ import {
   createHttpServer,
   listen,
   positionalToolArgs,
+  defaultUsageBackend,
+  readAgentUsage,
   type AuthConfig,
   type Authenticator,
 } from "../serve";
@@ -58,7 +60,8 @@ const SERVE_USAGE =
   "POST /{name} (async 202 or ?wait=true for 200), GET /runs,\n" +
   "GET /runs/{id}, GET /runs/{id}/events (NDJSON, or SSE with Accept: text/event-stream),\n" +
   "GET /runs/{id}/artifacts, GET /runs/{id}/artifacts/{path}, POST /runs/{id}/cancel,\n" +
-  "DELETE /runs/{id} (remove a finished run and its files).\n" +
+  "DELETE /runs/{id} (remove a finished run and its files), GET /usage (the agent\n" +
+  "credential's plan usage, as `jaiph usage --json`; ?backend= to pick one).\n" +
   "MCP clients: POST /mcp speaks MCP Streamable HTTP over the same workflows, run\n" +
   "registry, concurrency cap, and auth — the network sibling of `jaiph mcp` stdio.\n\n" +
   "Auth is off by default (same as `jaiph mcp` stdio): every REST and /mcp caller is the\n" +
@@ -300,6 +303,13 @@ export async function runServe(rest: string[]): Promise<number> {
     // follows a symlink out of it.
     removeRunDir: (dir) => removeRunDir(hostRunsRoot, dir),
     getTools: () => generations.current().tools,
+    // GET /usage reads this process's credential; with no ?backend= it uses the
+    // backend a prompt would: JAIPH_AGENT_BACKEND, else the entry config.
+    readUsage: (backend) =>
+      readAgentUsage(
+        backend ?? defaultUsageBackend(process.env, generations.current().callEnv.effectiveConfig.agent?.backend),
+        process.env,
+      ),
     callTool: (spec, args, runId, ctx) => {
       // Bind the run to the generation live at start; the lease keeps its
       // scripts dir alive until the run finishes (deleted then if superseded).
