@@ -48,8 +48,19 @@ function notFound(_ctx: ServeContext, req: ServeRequest): ServeResponse {
   return errorResponse(404, "E_NOT_FOUND", `not found: ${req.path}`);
 }
 
+/**
+ * `GET /defs`: each exposed def with its parameter names and the same
+ * `inputSchema` / `outputSchema` objects `tools/list` advertises, so a client
+ * learns parameter shapes even when the OpenAPI document is hidden.
+ */
 function handleDefs(ctx: ServeContext): ServeResponse {
-  const defs = ctx.opts.getTools().map((t) => ({ name: t.name, description: t.description, params: t.params }));
+  const defs = ctx.opts.getTools().map((t) => ({
+    name: t.name,
+    description: t.description,
+    params: t.params,
+    input_schema: t.inputSchema,
+    ...(t.outputSchema !== undefined ? { output_schema: t.outputSchema } : {}),
+  }));
   return jsonResponse(200, { defs });
 }
 

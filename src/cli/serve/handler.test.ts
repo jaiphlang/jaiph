@@ -333,7 +333,19 @@ test("auth matrix: REST paths require the bearer token when JAIPH_SERVE_TOKEN is
 
   const right = await h.handleRequest(req("GET", "/defs", { headers: { authorization: "Bearer secret" } }));
   assert.equal(right.status, 200);
-  assert.deepEqual(bodyJson(right).defs, [{ name: "build", description: "Builds the target.", params: ["target"] }]);
+  assert.deepEqual(bodyJson(right).defs, [
+    {
+      name: "build",
+      description: "Builds the target.",
+      params: ["target"],
+      input_schema: {
+        type: "object",
+        properties: { target: { type: "string" } },
+        required: ["target"],
+        additionalProperties: false,
+      },
+    },
+  ]);
 });
 
 test("with no token configured, REST paths are open (loopback default)", async () => {
