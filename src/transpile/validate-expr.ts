@@ -1,4 +1,5 @@
 import type { Expr, MatchPatternDef } from "../types";
+import type { TypeExpr } from "../prompt-schema";
 import {
   BARE_SEND_REF_MSG,
   PROMPT_REF_EXPECT,
@@ -48,6 +49,12 @@ function stringLiteralPatterns(pattern: MatchPatternDef): string[] {
   return [];
 }
 
+/** True when a match pattern is (or has an alternand that is) `true` / `false`. */
+function hasBooleanPattern(pattern: MatchPatternDef): boolean {
+  if (pattern.kind === "alternation") return pattern.patterns.some(hasBooleanPattern);
+  return pattern.kind === "boolean";
+}
+
 export function validateExpr(
   expr: Expr,
   stepLoc: { line: number; col: number },
@@ -80,6 +87,7 @@ export function validateExpr(
     const matchProbe = {
       kind: "match" as const,
       literals: expr.match.arms.flatMap((arm) => stringLiteralPatterns(arm.pattern)),
+      hasBoolean: expr.match.arms.some((arm) => hasBooleanPattern(arm.pattern)),
     };
     // `match subject ?? default { … }` (optional values): validate the coalesce and
     // check arm literals against the source's definite type `T`.
@@ -96,6 +104,10 @@ export function validateExpr(
     const leaf = resolveSubjectLeaf(expr.match.subject, expr.match.loc, ctx);
     if (leaf.kind === "leaf") {
       checkSubjectLeaf(leaf, expr.match.loc, ctx, matchProbe);
+    } else if (leaf.kind === "plain" && matchProbe.hasBoolean) {
+      // A bare non-record subject is a string (or a known `number` binding), never a boolean.
+      const type: TypeExpr = { kind: "scalar", type: ctx.numberVars?.has(expr.match.subject) ? "number" : "string" };
+      checkSubjectLeaf({ kind: "leaf", type, name: expr.match.subject }, expr.match.loc, ctx, matchProbe);
     }
     validateSubjectForwardConst(expr.match.subject, expr.match.loc, ctx);
     return;

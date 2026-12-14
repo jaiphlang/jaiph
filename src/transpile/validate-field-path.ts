@@ -17,6 +17,16 @@ function isNumberType(type: TypeExpr | undefined): boolean {
   return type?.kind === "scalar" && type.type === "number";
 }
 
+/** True when a leaf / source / element type is the scalar `boolean`. */
+export function isBooleanType(type: TypeExpr | undefined): boolean {
+  return type?.kind === "scalar" && type.type === "boolean";
+}
+
+/** The rejection for a string literal compared with / matched against a `boolean` subject. */
+function booleanStringMessage(name: string): string {
+  return `"${name}" is a boolean; compare it with true or false, not a string: ${name} == true`;
+}
+
 // Static checking of deep record field access (`r.a.b.c`), array indexing
 // (`xs[i]`) and length (`xs.length`), and `if` / `match` subjects. One
 // `walkFieldPath` resolves a hop list against a record/array type, producing the
@@ -309,9 +319,11 @@ function enumAllowed(values: string[]): string {
 /**
  * Apply the subject-type checks for an `if` or a `match`: a whole record / array
  * subject must be narrowed to a field; a numeric comparison needs a `number`
- * subject (and a string literal against a number subject is rejected); an enum
- * field's `==` / `!=` literal, and every `match` string arm, must be one of the
- * enum's values. Regex comparisons and regex arms are not checked.
+ * subject (and a string literal against a number subject is rejected); a
+ * `true` / `false` operand or arm needs a `boolean` subject, and a `boolean`
+ * subject rejects string literals; an enum field's `==` / `!=` literal, and every
+ * `match` string arm, must be one of the enum's values. Regex comparisons and
+ * regex arms are not checked.
  */
 export function checkSubjectLeaf(
   leaf: Extract<SubjectLeaf, { kind: "leaf" }>,
@@ -319,7 +331,7 @@ export function checkSubjectLeaf(
   ctx: ValidatorCtx,
   probe:
     | { kind: "if"; operator: CondOperator; operand: CondOperand }
-    | { kind: "match"; literals: string[] },
+    | { kind: "match"; literals: string[]; hasBoolean: boolean },
 ): void {
   const err = (message: string): void =>
     ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", message);
@@ -327,7 +339,13 @@ export function checkSubjectLeaf(
     err(`compare a field of "${leaf.name}", not the whole record`);
     return;
   }
+  const subjIsBoolean = isBooleanType(leaf.type);
   if (probe.kind === "match") {
+    if (subjIsBoolean) {
+      if (probe.literals.length > 0) err(booleanStringMessage(leaf.name));
+      return;
+    }
+    if (probe.hasBoolean) err(`"${leaf.name}" is a ${leafLabel(leaf.type)}; true / false arms match a boolean`);
     if (leaf.type.kind !== "enum") return;
     for (const lit of probe.literals) {
       if (!leaf.type.values.includes(lit)) {
@@ -339,6 +357,10 @@ export function checkSubjectLeaf(
   const { operator, operand } = probe;
   const subjIsNumber = isNumberType(leaf.type);
   const operandIsNumber = operand.kind === "number" || operand.kind === "number_ref";
+  if (operand.kind === "boolean") {
+    if (!subjIsBoolean) err(`"${leaf.name}" is a ${leafLabel(leaf.type)}; ${operator} ${operand.value} compares booleans`);
+    return;
+  }
   if (ORDERING.has(operator)) {
     if (!subjIsNumber) err(`"${leaf.name}" is a ${leafLabel(leaf.type)}; ${operator} compares numbers`);
     return;
@@ -352,6 +374,10 @@ export function checkSubjectLeaf(
       err(`"${leaf.name}" is a number; compare it with a number, not a string`);
       return;
     }
+    if (subjIsBoolean) {
+      err(booleanStringMessage(leaf.name));
+      return;
+    }
     if (leaf.type.kind === "enum" && !leaf.type.values.includes(operand.value)) {
       err(`enum field "${leaf.name}" allows ${enumAllowed(leaf.type.values)}; got "${operand.value}"`);
     }
@@ -359,9 +385,10 @@ export function checkSubjectLeaf(
 }
 
 /**
- * Numeric checks for a bare (non-record) `if` / filter subject, which is always a
+ * Type checks for a bare (non-record) `if` / filter subject, which is always a
  * string unless it is a known `number` binding. A string subject in a numeric
- * comparison, or a number subject compared with a string, is `E_VALIDATE`.
+ * comparison, a number subject compared with a string, or either compared with
+ * `true` / `false`, is `E_VALIDATE`.
  */
 export function checkPlainSubjectNumeric(
   subject: string,
@@ -374,6 +401,10 @@ export function checkPlainSubjectNumeric(
     ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", message);
   const subjIsNumber = !subject.includes(".") && !subject.includes("[") && (ctx.numberVars?.has(subject) ?? false);
   const operandIsNumber = operand.kind === "number" || operand.kind === "number_ref";
+  if (operand.kind === "boolean") {
+    err(`"${subject}" is a ${subjIsNumber ? "number" : "string"}; ${operator} ${operand.value} compares booleans`);
+    return;
+  }
   if (subjIsNumber) {
     if ((operator === "==" || operator === "!=") && operand.kind === "string_literal") {
       err(`"${subject}" is a number; compare it with a number, not a string`);

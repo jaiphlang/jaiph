@@ -1228,6 +1228,31 @@ describe("emitModule", () => {
     assert.equal(roundTrip(once), once);
   });
 
+  it("round-trips `true` / `false` in `if`, `else if`, a filter and match arms", () => {
+    const source = [
+      "export def main(r) {",
+      "  if r.ok == true {",
+      '    log "a"',
+      "  } else if r.ok != false {",
+      '    log "b"',
+      "  }",
+      "  if r.maybe ?? false == true {",
+      '    log "c"',
+      "  }",
+      "  const ids = [x.id for x in r.items if x.ok == true]",
+      "  const m = match r.ok {",
+      '    true => "T"',
+      '    false | true => "F"',
+      '    _ => "?"',
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    const once = roundTrip(source);
+    assert.equal(once, source);
+    assert.equal(roundTrip(once), once);
+  });
+
   it("round-trips a `${[ … ].join(sep)}` / `.length` comprehension in a string", () => {
     const source = [
       "export def main(r) {",

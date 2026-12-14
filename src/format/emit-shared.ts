@@ -86,11 +86,12 @@ export function emitComprehension(
   return `[${renderElement(expr.element)} for ${expr.iterVar} in ${src}${filter}]`;
 }
 
-/** Render an `if` / filter condition operand (`"string"`, `/regex/`, a number, or a number field path). */
+/** Render an `if` / filter condition operand (`"string"`, `/regex/`, a number, `true` / `false`, or a number field path). */
 export function emitCondOperand(operand: CondOperand): string {
   if (operand.kind === "string_literal") return `"${operand.value}"`;
   if (operand.kind === "regex") return `/${operand.source}/`;
   if (operand.kind === "number") return operand.raw;
+  if (operand.kind === "boolean") return String(operand.value);
   return operand.path;
 }
 

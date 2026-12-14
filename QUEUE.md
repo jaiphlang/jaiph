@@ -23,35 +23,6 @@ Process rules:
 
 Superseded, not to be implemented: Jaiph does not detect usage limits or parse reset times (see "Remove jaiph usage and GET /usage from Jaiph"). Reset times are read by the stdlib usage.jh (task "Add usage.jh to the jaiphlang stdlib").
 
-## Compare boolean values with true and false in conditions #dev-ready
-
-A `boolean` field cannot be tested with a boolean literal, but it can be compared with a string, so programs fall back to stringly comparisons that the type checker cannot help with.
-
-### Current behavior
-
-With `type R = { ok: boolean }` and `r: R`:
-
-- `if r.ok == true {` → `E_PARSE if right side must be a string or regex literal`.
-- `if r.ok != false {` → the same error.
-- `if r.ok {` → `E_PARSE if needs a comparison`.
-- `if r.ok == "true" {` compiles and works, comparing the canonical text.
-- `match r.ok { "true" => … }` compiles and works.
-- In a comprehension filter, `[x.id for x in xs if x.ok == true]` → `E_PARSE invalid comprehension`.
-
-### Required behavior
-
-- `==` and `!=` accept the literals `true` and `false` as the right side in `if`, `else if` and comprehension filters. The subject (a name, field path, index, or `?? <default>` coalesce) must be statically `boolean` (`E_VALIDATE` otherwise, naming the subject's type). An optional boolean needs `?? <default>`.
-- Comparing a `boolean`-typed subject with a string literal (`r.ok == "true"`) is `E_VALIDATE`, with a hint to write `r.ok == true`. This is breaking, which hard-rewrite rules allow. An untyped (string) subject keeps comparing with string literals.
-- `match` on a `boolean`-typed subject takes `true` / `false` arm patterns. A string-literal arm on a boolean subject is `E_VALIDATE` with the same hint.
-- A bare `if r.ok {` stays an error, with the message changed to suggest `if r.ok == true {`.
-- The formatter, tree-sitter grammar, and VS Code / Zed highlighting accept the new forms.
-
-### Acceptance
-
-- Parser and validator tests for every form above, in `if`, `else if`, a comprehension filter and `match`, including the `E_VALIDATE` cases (string literal on a boolean, `true` on a string or number subject, a bare optional boolean).
-- A runtime test where `true`/`false` records take the expected branches and a filter keeps only the `true` elements.
-- docs/language.md (`if` operators table, comprehensions, `match`) and docs/grammar.md updated.
-
 ## Allow typed record and array literals in module-level const #dev-ready
 
 A module-level `const` can only be a string, a bare identifier or a number. Programs whose configuration is structured data (an ordered roster of `{backend, model}` per tier, a list of limits) have to keep it in a string and parse it in a script, or wrap it in a def that returns a literal.
@@ -174,7 +145,7 @@ Reading how much of an agent credential's plan is left belongs in a workflow, be
 
 ### Current behavior
 
-The stdlib has no usage reader. 0.17.0 has one in the core (`jaiph usage`, `GET /usage`), which the task "Remove jaiph usage and GET /usage from Jaiph" removes. Jaiph Factory has its own typed reader with the same types: `flows/lib/usage.jh` and its tests `flows/lib/usage.test.jh` on the local, unpushed `jaiph-0.17` branch of `../jaiph-factory` (`git -C ../jaiph-factory show jaiph-0.17:flows/lib/usage.jh`). Start from it: its Claude text parsing (session, week, per-model weeks, dated / time-only / weekday reset times) is tested; it reads Cursor and Claude only and has no Codex reading.
+The stdlib has no usage reader. 0.17.0 has one in the core (`jaiph usage`, `GET /usage`), which the task "Remove jaiph usage and GET /usage from Jaiph" removes. Jaiph Factory has its own typed reader with the same types: `flows/lib/usage.jh`, `flows/lib/usage_types.jh` and the tests `flows/lib/usage.test.jh` on the local, unpushed `jaiph-0.17` branch of `../jaiph-factory` (`git -C ../jaiph-factory show jaiph-0.17:flows/lib/usage.jh`). Start from it: its Claude text parsing (session, week, per-model weeks, dated / time-only / weekday reset times) is tested; it reads Cursor and Claude only and has no Codex reading.
 
 ### Required behavior
 
@@ -198,6 +169,7 @@ The stdlib has no usage reader. 0.17.0 has one in the core (`jaiph usage`, `GET 
 
 - `claude` with a stored login runs `claude -p "/usage"` and reads `Current session: N% used`, `Current week (all models): N% used`, every other `Current week (<name>): N% used` line as a `models` entry, and the reset time of each line. Reset times are read in every form Claude prints, including a date (`resets Dec 14 at 9:50pm (Europe/Warsaw)`), as ISO 8601. `claude` with `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` reports `logged_in` from one `GET /v1/models` and no quota, since such a credential cannot read plan usage. `cursor` reports `logged_in` from `cursor-agent models` exiting 0. `codex` reports `logged_in` from one models request with `OPENAI_API_KEY`, and `false` with no request when the key is unset.
 - The scripts take the credentials with `use` and never print a credential value, or the name of the variable that holds it, in `error`. A reading has a time limit (120s for claude, 60s for the others), and a timeout is `logged_in: false` with an `error` naming it. A failed reading is a result, never a failed step.
+- The types live in a scripts-free `usage_types.jh` beside it, and `usage.jh` returns `types.Usage`. `jaiph run` asks for every `use` key of every script in the import graph, so a program that only needs the types (to declare a parameter) must not have to grant the reader's credentials. The factory hit this: its stages import its agent policy, which needs the types only.
 - A stand-in command for tests: `JAIPH_USAGE_CLAUDE_CMD` / `JAIPH_USAGE_CURSOR_CMD`, when granted, replace the `claude -p "/usage"` and `cursor-agent models` commands.
 
 ### Acceptance

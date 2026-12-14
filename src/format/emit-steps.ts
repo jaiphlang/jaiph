@@ -136,6 +136,7 @@ function emitStageInline(expr: Expr, trivia: Trivia): string {
 function emitMatchPattern(p: MatchPatternDef): string {
   if (p.kind === "string_literal") return encodeQuoted(p.value);
   if (p.kind === "regex") return `/${p.source}/`;
+  if (p.kind === "boolean") return String(p.value);
   if (p.kind === "alternation") return p.patterns.map(emitMatchPattern).join(" | ");
   return "_";
 }

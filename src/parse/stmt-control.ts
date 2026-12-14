@@ -20,7 +20,7 @@ const PAIR: SliceMode = { triple: "pair" };
  * The condition `if <subject> <op> <operand> {` from its tokens: `text` is the
  * line from the `if` keyword on, at line `lineNo`, column `col`. The subject
  * is an identifier or `a.b`; the operand a `"…"` string, `/…/` regex, a number,
- * or a `number` field path (per operator); `{` ends the line. Null when the line
+ * `true` / `false`, or a `number` field path (per operator); `{` ends the line. Null when the line
  * is not that shape.
  */
 function readIfCondition(filePath: string, text: string, lineNo: number, col: number): IfCondition | null {
@@ -129,8 +129,8 @@ export function tryParseIf(c: BlockCtx): BlockResult | null {
 
 /**
  * A malformed `if` that `readIfCondition` rejected: say which part is wrong.
- * `if <name> {` lacks a comparison; `if <name> <op> <bareword> {` has a
- * right operand that is not a literal. Any other shape (bad subject,
+ * `if <name> {` lacks a comparison (a boolean is tested with `== true`);
+ * `if <name> <op> <bareword> {` has a right operand that is not a literal. Any other shape (bad subject,
  * unterminated operand, old command form) keeps the generic message.
  */
 function diagnoseIf(c: BlockCtx): never {
@@ -150,7 +150,13 @@ function diagnoseIf(c: BlockCtx): never {
   let i = 2;
   if (isPunct(toks[2], ".") && toks[3]?.kind === "ident") i = 4;
   if (toks[1]?.kind === "ident" && isPunct(toks[i], "{") && i === toks.length - 1) {
-    fail(c.filePath, 'if needs a comparison: if <name> == "value" { … }', c.innerNo, toks[1].col);
+    const subject = i === 4 ? `${toks[1].text}.${toks[3]!.text}` : toks[1].text;
+    fail(
+      c.filePath,
+      `if needs a comparison: if ${subject} == true { … } for a boolean, or if ${subject} == "value" { … }`,
+      c.innerNo,
+      toks[1].col,
+    );
   }
   const operand = toks[i + 1];
   if (
@@ -160,7 +166,7 @@ function diagnoseIf(c: BlockCtx): never {
     isPunct(toks[i + 2], "{") &&
     i + 2 === toks.length - 1
   ) {
-    fail(c.filePath, 'if right side must be a string or regex literal: if <name> == "value" { … }', c.innerNo, operand.col);
+    fail(c.filePath, 'if right side must be a string, regex, number, true or false literal: if <name> == "value" { … }', c.innerNo, operand.col);
   }
   fail(c.filePath, INVALID_IF, c.innerNo, toks[0]!.col);
 }

@@ -71,7 +71,7 @@ test("`==` with a number literal keeps a number operand (equality on numbers)", 
 test("`==` with a bare name is still rejected (string == is unchanged)", () => {
   const err = parseErr(["if a == b {", "  log \"x\"", "}"]);
   assert.ok(err, "expected a parse error");
-  assert.match(err!.message, /right side must be a string or regex literal/);
+  assert.match(err!.message, /right side must be a string, regex, number, true or false literal/);
 });
 
 test("ordering with a string operand is E_PARSE", () => {

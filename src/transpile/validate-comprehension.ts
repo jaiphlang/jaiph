@@ -5,7 +5,7 @@
 import type { ComprehensionFilter, Expr } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import { isFieldPath } from "../field-path";
-import { resolveForSource } from "./validate-field-path";
+import { isBooleanType, resolveForSource } from "./validate-field-path";
 import {
   checkCondOperandRef,
   checkPlainSubjectNumeric,
@@ -70,7 +70,8 @@ function comprehensionChildCtx(ctx: ValidatorCtx, iterVar: string, el: TypeExpr 
   knownVars.add(iterVar);
   const recordTypes = new Map(ctx.recordTypes);
   const numberVars = new Set(ctx.numberVars ?? []);
-  if (el && (el.kind === "record" || el.kind === "array" || el.kind === "enum")) {
+  // A `boolean` element binds its type too, so a filter can test `x == true`.
+  if (el && (el.kind === "record" || el.kind === "array" || el.kind === "enum" || isBooleanType(el))) {
     recordTypes.set(iterVar, el);
   } else if (el && el.kind === "scalar" && el.type === "number") {
     numberVars.add(iterVar);

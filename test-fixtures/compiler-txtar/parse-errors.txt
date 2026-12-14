@@ -3047,7 +3047,7 @@ export def main() {
 }
 
 === if without a comparison operator
-# @expect error E_PARSE "if needs a comparison: if <name> == "value" { … }" @2:6
+# @expect error E_PARSE "if needs a comparison: if a == true { … } for a boolean, or if a == "value" { … }" @2:6
 --- input.jh
 export def main() {
   if a {
@@ -3056,7 +3056,7 @@ export def main() {
 }
 
 === if with a non-literal right operand
-# @expect error E_PARSE "if right side must be a string or regex literal" @2:11
+# @expect error E_PARSE "if right side must be a string, regex, number, true or false literal" @2:11
 --- input.jh
 export def main() {
   if a == b {

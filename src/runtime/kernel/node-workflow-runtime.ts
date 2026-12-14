@@ -15,7 +15,7 @@ import {
   scanInlineCaptures,
   shebangForLang,
 } from "../../parser";
-import type { Arg, CatchBody, Coalesce, CondOperand, CondOperator, Def, DefMetadata, Expr, LocalDecl, MatchExprDef, MatchPatternDef, PromptDef, StepDef, TypeRef } from "../../types";
+import type { Arg, CatchBody, Coalesce, CondOperand, CondOperator, Def, DefMetadata, Expr, LocalDecl, MatchExprDef, PromptDef, StepDef, TypeRef } from "../../types";
 import {
   executePrompt,
   modelForStepEvent,
@@ -38,7 +38,7 @@ import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, buildFieldValue, RECLIT_FIELD_CAPTURE, type LiteralBuildHost, type BuildResult, type FieldResult } from "./build-literal";
 import { runIndexGroup, foldRoundOutcome, comprehensionElementOutcome, type IndexGroupOutcome } from "./run-index-group";
-import { conditionHolds } from "./condition-eval";
+import { conditionHolds, patternMatches } from "./condition-eval";
 import {
   decodeCallArgLiteral,
   interpolate,
@@ -99,14 +99,6 @@ function resolveInboxDispatchLimit(env: NodeJS.ProcessEnv): number {
   const n = Number.parseInt(raw, 10);
   if (!Number.isFinite(n) || n <= 0) return DEFAULT_INBOX_DISPATCH_LIMIT;
   return n;
-}
-
-/** Match-arm pattern predicate; alternation matches if any alternand matches (OR). */
-function patternMatches(pattern: MatchPatternDef, subject: string): boolean {
-  if (pattern.kind === "wildcard") return true;
-  if (pattern.kind === "string_literal") return subject === pattern.value;
-  if (pattern.kind === "regex") return new RegExp(pattern.source).test(subject);
-  return pattern.patterns.some((p) => patternMatches(p, subject));
 }
 
 type Scope = {

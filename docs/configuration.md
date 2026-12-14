@@ -54,37 +54,25 @@ All three resolve identically at runtime. The only interpolation Jaiph understan
 
 String config values support the same `${identifier}` interpolation as orchestration strings (`log`, `prompt`, `return`, etc.). A bare identifier or bare `${name}` on the RHS is sugar for a single `${identifier}` reference (for example `agent.model = model`, `agent.model = ${model}`, and `agent.model = "${model}"` are all equivalent).
 
-**Interpolation scope:**
-
 | Config level | Available identifiers |
 |---|---|
 | Module-level | Module `const` values and environment variables |
 | Def-level | Module `const` values, environment variables, and that def's parameters, including a typed parameter's field paths (`${who.model}`, `${p.agent.model}`) |
 
-In a def-level block, a parameter reference resolves the same way it does in an orchestration string inside that def. A record field path gives the field's text, and a scalar or enum parameter gives its value. This lets a def pick its agent from a record argument:
+In a def-level block, a parameter reference resolves as it does in an orchestration string inside that def (a record field path gives the field's text; a scalar or enum parameter gives its value), so a def can pick its agent from a record argument:
 
 ```jaiph
 type Agent = { backend: "claude" | "cursor" | "codex", model: string }
-
 def on(who: Agent) {
   config {
     agent.backend = "${who.backend}"
     agent.model = "${who.model}"
   }
-  const said = prompt "say hi"
-  return said
+  return prompt "say hi"
 }
 ```
 
-An optional field or optional parameter needs a fallback written with `??`, e.g. `"${who.model ?? "sonnet"}"`, as it does everywhere else (see [Optional values](language.md#optional-values)). Without the fallback, the compiler reports `E_VALIDATE`.
-
-A reference that cannot resolve is an `E_VALIDATE` compile error at the reference's line and column. It never turns into an empty string. These references cannot resolve:
-
-- an unknown name
-- a field that is not in the parameter's type
-- a field path on an untyped (string) parameter
-
-Interpolation runs when the config scope is applied, which is at def entry for def-level keys and at CLI startup for module-level keys. If an interpolated `agent.backend` resolves to anything other than `claude`, `cursor`, or `codex`, the def fails before its first step, and the error names the value. Environment variables still win over in-file config when locked.
+An optional field or parameter needs a `??` fallback, e.g. `"${who.model ?? "sonnet"}"` (see [Optional values](language.md#optional-values)). A reference that cannot resolve (an unknown name, a field not in the parameter's type, or a field path on an untyped string parameter) or a bare optional is an `E_VALIDATE` compile error at the reference, never an empty string. Interpolation runs when the config scope is applied: at def entry for def-level keys, at CLI startup for module-level keys. If an interpolated `agent.backend` resolves to anything other than `claude`, `cursor`, or `codex`, the def fails before its first step, naming the value. Environment variables still win over in-file config when locked.
 
 ## Agent keys
 

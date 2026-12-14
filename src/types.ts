@@ -62,6 +62,8 @@ export interface DefRef {
 export type MatchPatternDef =
   | { kind: "string_literal"; value: string }
   | { kind: "regex"; source: string }
+  /** `true` / `false` — an arm for a `boolean`-typed subject (validator-enforced). */
+  | { kind: "boolean"; value: boolean }
   | { kind: "wildcard" }
   /** `"a" | "b" | /^c/` — matches if any alternand matches. Never contains `wildcard` or nested `alternation` (parser-enforced). */
   | { kind: "alternation"; patterns: MatchPatternDef[] };
@@ -244,14 +246,17 @@ export type CondOperator = "==" | "!=" | "=~" | "!~" | "<" | "<=" | ">" | ">=";
 /**
  * The right-hand operand of an `if` / filter condition: a `"string"` literal, a
  * `/regex/`, a numeric literal (`7`, `0.5`, `-1` — stored verbatim as `raw`), or a
- * `number`-typed name / field path (`number_ref`). Both sides of a numeric
- * comparison must be statically `number` (validator-enforced).
+ * `number`-typed name / field path (`number_ref`), or a `true` / `false` literal
+ * (`boolean`, `==` / `!=` only). Both sides of a numeric comparison must be
+ * statically `number`, and a `boolean` operand needs a `boolean` subject
+ * (validator-enforced).
  */
 export type CondOperand =
   | { kind: "string_literal"; value: string }
   | { kind: "regex"; source: string }
   | { kind: "number"; raw: string }
-  | { kind: "number_ref"; path: string };
+  | { kind: "number_ref"; path: string }
+  | { kind: "boolean"; value: boolean };
 
 /**
  * The optional `if <subject> <op> <operand>` filter of a list comprehension.

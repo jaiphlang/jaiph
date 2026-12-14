@@ -1,7 +1,7 @@
 // Match arms from tokens: the multiline form (one arm per line, or several
 // separated by `;`), shared by `match` and `mock prompt { … }`, and the compact
 // one-line `{ arm, arm }` form. Each line is read through a `SliceLexer`;
-// patterns are `string` / `regex` / `_` tokens joined by `|`, and the body
+// patterns are `string` / `regex` / `true` / `false` / `_` tokens joined by `|`, and the body
 // follows the arm-body grammar (a string, `"""` block, identifier, `a.b`,
 // `${…}`, `ref(…)`, or `fail "…"`).
 
@@ -31,11 +31,14 @@ function invalidArmBodyMessage(body: string): string {
   return `invalid match arm body: ${body}; expected a string, """ block, identifier, \${…}, ref(...), or fail "..."`;
 }
 
-/** One pattern (`"…"`, `/…/`, or `_`) at `pos`; returns it and the index after it. */
+/** One pattern (`"…"`, `/…/`, `true` / `false`, or `_`) at `pos`; returns it and the index after it. */
 function patternAt(L: SliceLexer, pos: number, lineNo: number): { pattern: MatchPatternDef; next: number } {
   const tok = L.at(pos, PATTERN);
   const text = tok?.text ?? "";
   if (text.startsWith("_")) return { pattern: { kind: "wildcard" }, next: L.rel(tok!) + 1 };
+  if (tok?.kind === "ident" && (text === "true" || text === "false")) {
+    return { pattern: { kind: "boolean", value: text === "true" }, next: L.end(tok) };
+  }
   if (text.startsWith('"')) {
     if (tok!.kind !== "string") fail(L.filePath, "unterminated string in match pattern", lineNo);
     const inner = text.slice(1, -1);
@@ -54,7 +57,7 @@ function patternAt(L: SliceLexer, pos: number, lineNo: number): { pattern: Match
     }
     return { pattern: { kind: "regex", source }, next: L.end(tok!) };
   }
-  fail(L.filePath, 'match pattern must be a string literal ("..."), regex (/…/), or wildcard (_)', lineNo);
+  fail(L.filePath, 'match pattern must be a string literal ("..."), regex (/…/), true, false, or wildcard (_)', lineNo);
 }
 
 /**

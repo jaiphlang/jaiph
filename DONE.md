@@ -2974,3 +2974,34 @@ Cause: config-time interpolation (`interpolateDefMetadata` / `interpolateStringF
 - Compile tests: `${who.nope}` (unknown field), `${missing}` (unknown name), `${s.x}` on an untyped parameter, and a bare optional field each give `E_VALIDATE` at the reference.
 - A test that a resolved backend of `"gpt"` fails the def before its first step with a message naming the value.
 - docs/configuration.md (interpolation scope table) says typed parameters and their field paths are available in def-level config, and that an unresolved reference is a compile error.
+
+## Compare boolean values with true and false in conditions
+
+Completed: 2026-12-14
+
+A `boolean` field cannot be tested with a boolean literal, but it can be compared with a string, so programs fall back to stringly comparisons that the type checker cannot help with.
+
+### Current behavior
+
+With `type R = { ok: boolean }` and `r: R`:
+
+- `if r.ok == true {` → `E_PARSE if right side must be a string or regex literal`.
+- `if r.ok != false {` → the same error.
+- `if r.ok {` → `E_PARSE if needs a comparison`.
+- `if r.ok == "true" {` compiles and works, comparing the canonical text.
+- `match r.ok { "true" => … }` compiles and works.
+- In a comprehension filter, `[x.id for x in xs if x.ok == true]` → `E_PARSE invalid comprehension`.
+
+### Required behavior
+
+- `==` and `!=` accept the literals `true` and `false` as the right side in `if`, `else if` and comprehension filters. The subject (a name, field path, index, or `?? <default>` coalesce) must be statically `boolean` (`E_VALIDATE` otherwise, naming the subject's type). An optional boolean needs `?? <default>`.
+- Comparing a `boolean`-typed subject with a string literal (`r.ok == "true"`) is `E_VALIDATE`, with a hint to write `r.ok == true`. This is breaking, which hard-rewrite rules allow. An untyped (string) subject keeps comparing with string literals.
+- `match` on a `boolean`-typed subject takes `true` / `false` arm patterns. A string-literal arm on a boolean subject is `E_VALIDATE` with the same hint.
+- A bare `if r.ok {` stays an error, with the message changed to suggest `if r.ok == true {`.
+- The formatter, tree-sitter grammar, and VS Code / Zed highlighting accept the new forms.
+
+### Acceptance
+
+- Parser and validator tests for every form above, in `if`, `else if`, a comprehension filter and `match`, including the `E_VALIDATE` cases (string literal on a boolean, `true` on a string or number subject, a bare optional boolean).
+- A runtime test where `true`/`false` records take the expected branches and a filter keeps only the `true` elements.
+- docs/language.md (`if` operators table, comprehensions, `match`) and docs/grammar.md updated.
