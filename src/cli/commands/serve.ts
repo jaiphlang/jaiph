@@ -312,7 +312,12 @@ export async function runServe(rest: string[]): Promise<number> {
     // backend a prompt would: JAIPH_AGENT_BACKEND, else the entry config.
     readUsage: (backend) =>
       readAgentUsage(
-        backend ?? defaultUsageBackend(process.env, generations.current().callEnv.effectiveConfig.agent?.backend),
+        backend ??
+          defaultUsageBackend(
+            process.env,
+            generations.current().callEnv.effectiveConfig.agent?.backend,
+            generations.current().callEnv.effectiveConfig.agent?.command,
+          ),
         process.env,
       ),
     callTool: (spec, args, runId, ctx) => {

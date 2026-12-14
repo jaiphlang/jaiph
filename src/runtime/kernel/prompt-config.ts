@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import type { Readable } from "node:stream";
+import { defaultAgentBackend } from "./env-allowlist";
 
 // Prompt configuration, model resolution, and backend argument building. Split
 // out of `prompt.ts` so each prompt concern stays under the analyzability line
@@ -164,7 +165,7 @@ export function resolveModel(config: PromptConfig): ModelResolution {
 export function resolveConfig(env: NodeJS.ProcessEnv = process.env): PromptConfig {
   const workspaceRoot = env.JAIPH_WORKSPACE || process.cwd();
   return {
-    backend: env.JAIPH_AGENT_BACKEND || "cursor",
+    backend: env.JAIPH_AGENT_BACKEND || defaultAgentBackend(env.JAIPH_AGENT_COMMAND),
     agentCommand: env.JAIPH_AGENT_COMMAND || "cursor-agent",
     model: env.JAIPH_AGENT_MODEL || "",
     workspaceRoot,
@@ -214,7 +215,7 @@ export function resolvePromptStepName(config: PromptConfig): string {
   if (isCustomCommand(config)) {
     return agentCommandName(config);
   }
-  return config.backend || "cursor";
+  return config.backend || defaultAgentBackend();
 }
 
 export function isTestMode(env: NodeJS.ProcessEnv = process.env): boolean {

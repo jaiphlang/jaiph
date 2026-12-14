@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Fake claude for e2e (the default backend): drains the prompt from stdin and
+# outputs stream-json so prompt capture works when no mock is set.
+cat >/dev/null
+echo '{"type":"result","result":"e2e-backend-no-mock-output"}'

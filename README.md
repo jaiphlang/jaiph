@@ -24,7 +24,7 @@
 
 - **Defs** — Compose `prompt`, bare calls, channel sends, conditionals, `async` calls with implicit join, `catch`, and repair-and-retry `recover`. `jaiph run` enters at `export def main`.
 - **Scripts** — **`script`** steps run bash or polyglot code as subprocesses.
-- **Agents** — Backends include Cursor, Claude, Codex (HTTP), or a custom `agent.command`.
+- **Agents** — Backends include Claude (the default), Cursor, Codex (HTTP), or a custom `agent.command`.
 - **Testing** — `*.test.jh` files run in-process (`jaiph test`) with mocks and `expect_*` assertions ([Write & run tests](docs/testing.md)).
 - **Safety and inspectability** — live **`__JAIPH_EVENT__`** on stderr and durable **`.jaiph/runs/`** artifacts ([Architecture](docs/architecture.md)). Isolation of the process from the rest of the machine is an outer concern: wrap `jaiph` in your own container, pod, or CI runner if you want a sandbox ([Deploy jaiph](docs/deploy.md)).
 - **Tooling** — `jaiph compile`, `jaiph format`, `jaiph install` / `.jaiph/libs/` ([Use & publish a library](docs/libraries.md)), and optional `hooks.json` ([CLI](docs/cli.md), [Add a hook](docs/hooks.md)).
@@ -56,7 +56,7 @@ export def main() {
 }'
 ```
 
-Requires `curl`. The script installs Jaiph automatically if needed.
+Requires `curl` and the [Claude Code](https://docs.claude.com/en/docs/claude-code/setup) CLI (the default backend), logged in or with `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` set. The script installs Jaiph automatically if needed.
 
 ## Install
 

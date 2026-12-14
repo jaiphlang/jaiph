@@ -11,7 +11,7 @@ TEST_DIR="${JAIPH_E2E_TEST_DIR}"
 
 e2e::section "Rules, ensure, and prompt test behavior"
 E2E_MOCK_BIN="${ROOT_DIR}/e2e/bin"
-chmod 755 "${E2E_MOCK_BIN}/mock_ok" "${E2E_MOCK_BIN}/mock_fail" "${E2E_MOCK_BIN}/cursor-agent"
+chmod 755 "${E2E_MOCK_BIN}/mock_ok" "${E2E_MOCK_BIN}/mock_fail" "${E2E_MOCK_BIN}/cursor-agent" "${E2E_MOCK_BIN}/claude"
 export PATH="${E2E_MOCK_BIN}:${PATH}"
 
 # Given
@@ -152,8 +152,8 @@ e2e::expect_stdout "${prompt_run_out}" <<'EOF'
 Jaiph: Running prompt_flow.jh
 
 def main
-  ▸ prompt cursor default "e2e-prompt-please-return..."
-  ✓ prompt cursor default (<time>)
+  ▸ prompt claude default "e2e-prompt-please-return..."
+  ✓ prompt claude default (<time>)
 ✓ PASS def main (<time>)
 EOF
 prompt_flow_run_dir="$(e2e::run_dir "prompt_flow.jh")"
@@ -186,8 +186,8 @@ e2e::expect_stdout "${prompt_model_out}" <<'EOF'
 Jaiph: Running prompt_model.jh
 
 def main
-  ▸ prompt cursor sonnet "e2e-prompt-with-model"
-  ✓ prompt cursor sonnet (<time>)
+  ▸ prompt claude sonnet "e2e-prompt-with-model"
+  ✓ prompt claude sonnet (<time>)
 ✓ PASS def main (<time>)
 EOF
 
@@ -208,8 +208,8 @@ e2e::expect_stdout "${prompt_vars_out}" <<'EOF'
 Jaiph: Running prompt_with_vars.jh
 
 def main
-  ▸ prompt cursor default "${role} does ${task}" (role="engineer", task="Fix bugs")
-  ✓ prompt cursor default (<time>)
+  ▸ prompt claude default "${role} does ${task}" (role="engineer", task="Fix bugs")
+  ✓ prompt claude default (<time>)
 ✓ PASS def main (<time>)
 EOF
 prompt_vars_run_dir="$(e2e::run_dir "prompt_with_vars.jh")"
@@ -278,8 +278,8 @@ e2e::expect_stdout "${multiline_out}" <<'EOF'
 Jaiph: Running multiline_prompt.jh
 
 def main
-  ▸ prompt cursor default "Line one and line two."
-  ✓ prompt cursor default (<time>)
+  ▸ prompt claude default "Line one and line two."
+  ✓ prompt claude default (<time>)
   ▸ script done_impl
   ✓ script done_impl (<time>)
 ✓ PASS def main (<time>)
@@ -308,12 +308,12 @@ test "when no mock, backend runs" {
 }
 EOF
 
-# When (cursor-agent is in PATH via E2E_MOCK_BIN)
+# When (claude is in PATH via E2E_MOCK_BIN)
 prompt_unmatched_out="$(jaiph test "${TEST_DIR}/prompt_unmatched.test.jh" 2>&1)"
 
 # Then
 if [[ "${prompt_unmatched_out}" != *"passed"* ]] && [[ "${prompt_unmatched_out}" != *"PASS"* ]]; then
   printf "%s\n" "${prompt_unmatched_out}" >&2
-  e2e::fail "prompt_unmatched.test.jh should pass when backend (cursor-agent) is in PATH"
+  e2e::fail "prompt_unmatched.test.jh should pass when the default backend (claude) is in PATH"
 fi
-e2e::pass "prompt_unmatched.test.jh passes when backend (cursor-agent) is in PATH"
+e2e::pass "prompt_unmatched.test.jh passes when the default backend (claude) is in PATH"

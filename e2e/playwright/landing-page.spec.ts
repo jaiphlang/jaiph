@@ -138,9 +138,9 @@ test.describe.serial('docs landing page', () => {
       const expected = normalizeTryItOutForAssert(
         [
           'def main',
-          '  ▸ prompt cursor default "Say: Hello, I am [model ..."',
-          '  ✓ prompt cursor default (<time>)',
-          '  ℹ Hello, I am Composer!',
+          '  ▸ prompt claude default "Say: Hello, I am [model ..."',
+          '  ✓ prompt claude default (<time>)',
+          '  ℹ <model-response>',
           '✓ PASS def main (<time>)',
         ].join('\n'),
       );

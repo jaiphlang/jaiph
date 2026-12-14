@@ -36,6 +36,7 @@ export {
   buildRunnerBaseEnv,
   scrubPromptEnv,
   BACKEND_CREDENTIAL_KEYS,
+  defaultAgentBackend,
   type AgentBackend,
 } from "./kernel/env-allowlist";
 // Claude reset-time parser, shared with `jaiph usage` / `GET /usage`.

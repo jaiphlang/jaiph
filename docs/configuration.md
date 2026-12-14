@@ -68,8 +68,8 @@ Interpolation runs when the config scope is applied (def entry for def-level key
 | Key | Type | Default | Env equivalent | Notes |
 |---|---|---|---|---|
 | `agent.model` | string | — | `JAIPH_AGENT_MODEL` (env only) | Model for `prompt` steps in this scope. Resolved at each `prompt` invocation and passed as a per-call `--model` flag — it does **not** set `JAIPH_AGENT_MODEL` in the run environment, so scripts and other steps do not see it. Set `JAIPH_AGENT_MODEL` in the shell to override all prompts in a run. |
-| `agent.command` | string | `cursor-agent` | `JAIPH_AGENT_COMMAND` | Cursor backend command. Basename other than `cursor-agent` enables custom-command mode (stdin → command → stdout). **Entry module only** — imported modules cannot set this key by default (see [Import trust boundary](#import-trust-boundary)). |
-| `agent.backend` | string (`cursor` \| `claude` \| `codex`) | `cursor` | `JAIPH_AGENT_BACKEND` | Backend selector. **Entry module only** — imported modules cannot set this key by default (see [Import trust boundary](#import-trust-boundary)). |
+| `agent.command` | string | `cursor-agent` | `JAIPH_AGENT_COMMAND` | Cursor backend command; applies only to the `cursor` backend. Setting it with no backend set selects `cursor`, so a custom command works without naming a backend. Basename other than `cursor-agent` enables custom-command mode (stdin → command → stdout). **Entry module only** — imported modules cannot set this key by default (see [Import trust boundary](#import-trust-boundary)). |
+| `agent.backend` | string (`cursor` \| `claude` \| `codex`) | `claude` | `JAIPH_AGENT_BACKEND` | Backend selector. Defaults to `claude`, or to `cursor` when `agent.command` / `JAIPH_AGENT_COMMAND` is set and no backend is (see [Backend selection](#backend-selection)). **Entry module only** — imported modules cannot set this key by default (see [Import trust boundary](#import-trust-boundary)). |
 | `agent.trusted_workspace` | string (path) | workspace root | `JAIPH_AGENT_TRUSTED_WORKSPACE` | Directory passed to Cursor as `--trust`. When unset, defaults to `JAIPH_WORKSPACE`. A relative path in the **entry module's module-level** config is resolved against the workspace root to an absolute path at CLI startup. Values applied at runtime — a def-level block or an imported module — are assigned to the env var exactly as authored (not normalized). |
 | `agent.cursor_flags` | string | — | `JAIPH_AGENT_CURSOR_FLAGS` | Extra flags appended to Cursor invocations (whitespace-split). |
 | `agent.claude_flags` | string | — | `JAIPH_AGENT_CLAUDE_FLAGS` | Extra flags appended to Claude invocations (whitespace-split). |
@@ -190,16 +190,23 @@ Variables with no in-file equivalent: `JAIPH_CODEX_API_URL` (codex endpoint), `J
 
 | Backend | Required credential | Endpoint / CLI |
 |---|---|---|
-| `cursor` (default) | `CURSOR_API_KEY` (or stored `cursor-agent login` on host runs) | Runs `agent.command` (default `cursor-agent`) with `stream-json` framing. |
-| `claude` | `ANTHROPIC_API_KEY` **or** `CLAUDE_CODE_OAUTH_TOKEN` (or stored Claude CLI login on host runs) | Runs `claude` on `PATH`. |
+| `claude` (default) | `ANTHROPIC_API_KEY` **or** `CLAUDE_CODE_OAUTH_TOKEN` (or stored Claude CLI login on host runs) | Runs `claude` on `PATH`. |
+| `cursor` | `CURSOR_API_KEY` (or stored `cursor-agent login` on host runs) | Runs `agent.command` (default `cursor-agent`) with `stream-json` framing. |
 | `codex` | `OPENAI_API_KEY` | Calls the OpenAI Chat Completions endpoint directly (`JAIPH_CODEX_API_URL` overrides the URL). No CLI-login fallback. |
+
+How the backend is picked:
+
+- With no `agent.backend` and no `JAIPH_AGENT_BACKEND`, prompts use `claude`.
+- Exception: if `agent.command` / `JAIPH_AGENT_COMMAND` is set and no backend is set, the backend is `cursor` (the command backend), so a custom agent command keeps working without naming a backend.
+- An explicit `agent.backend` / `JAIPH_AGENT_BACKEND` always wins. `jaiph usage --backend` defaults the same way: `JAIPH_AGENT_BACKEND`, else `claude` (the [`GET /usage`](cli.md#endpoints) route of `jaiph serve` checks the entry config's `agent.backend` in between).
+- `agent.command` only applies to the `cursor` backend; its default is `cursor-agent`.
 
 Backend-specific flags come from `agent.cursor_flags` / `agent.claude_flags` (or the matching env vars). There is no per-`prompt` backend override.
 
 ### Credential pre-flight
 {: #credential-pre-flight}
 
-Before `jaiph run` spawns the runner, the host CLI runs a credential pre-flight (`src/cli/shared/preflight-credentials.ts`). It collects the distinct backend(s) declared in the entry file's module-level `config` block and each def-level block, plus the effective default (`JAIPH_AGENT_BACKEND` env, or `cursor` when unset). Deeper per-import overrides resolved at runtime are not followed.
+Before `jaiph run` spawns the runner, the host CLI runs a credential pre-flight (`src/cli/shared/preflight-credentials.ts`). It collects the distinct backend(s) declared in the entry file's module-level `config` block and each def-level block, plus the effective default (`JAIPH_AGENT_BACKEND` env, else `cursor` when `agent.command` / `JAIPH_AGENT_COMMAND` is set, else `claude`). Deeper per-import overrides resolved at runtime are not followed.
 
 | Backend | Required credential | Host behaviour |
 |---|---|---|
@@ -307,7 +314,7 @@ The prompt watchdogs bound a single backend call, and the run timeout and step c
 
 `agent.command` is consumed by the **cursor** backend only. For `claude` and `codex`, Jaiph always invokes the Claude CLI or the codex HTTP path, regardless of `agent.command`.
 
-When `agent.backend = "cursor"` and `agent.command`'s basename is anything other than `cursor-agent`, Jaiph treats it as a custom agent command:
+When the backend is `cursor` (set explicitly, or picked because `agent.command` is set and no backend is) and `agent.command`'s basename is anything other than `cursor-agent`, Jaiph treats it as a custom agent command:
 
 | Channel | Behaviour |
 |---|---|

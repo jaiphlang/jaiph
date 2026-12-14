@@ -14,7 +14,7 @@ const USAGE_USAGE =
   "weekly percent used; an API key or setup-token token, cursor, and codex report only\n" +
   "whether the credential authenticates. Time limit: 120s for claude, 60s otherwise.\n\n" +
   "  --json             print one JSON object: {backend, logged_in, quota: {session, week}, resets_at, error}\n" +
-  "  --backend <name>   backend to read (default: JAIPH_AGENT_BACKEND, else cursor)\n" +
+  "  --backend <name>   backend to read (default: JAIPH_AGENT_BACKEND, else claude)\n" +
   "  -h, --help         show this help\n";
 
 function formatHuman(u: AgentUsage): string {

@@ -90,6 +90,11 @@ test("launchHostRun: a leader `error` settles the run as failed with the message
 
 test("launchHostRun: a synchronous spawn throw leaves no grant / chain-key temp dir behind", async () => {
   const outDir = mkdtempSync(join(tmpdir(), "jaiph-hostrun-throw-"));
+  // A private TMPDIR: test files run in parallel processes, and another file's
+  // run can create jaiph-chain-* / jaiph-grant-* in the shared temp dir mid-check.
+  const savedTmp = process.env.TMPDIR;
+  process.env.TMPDIR = mkdtempSync(join(tmpdir(), "jaiph-hostrun-tmp-"));
+  const privateTmp = process.env.TMPDIR;
   try {
     const before = jaiphTempDirs();
     const throwingSpawn = (): ChildProcess => {
@@ -107,6 +112,9 @@ test("launchHostRun: a synchronous spawn throw leaves no grant / chain-key temp 
     const leaked = [...after].filter((n) => !before.has(n));
     assert.deepEqual(leaked, [], "the throwing spawn left no grant / chain-key temp dir behind");
   } finally {
+    if (savedTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = savedTmp;
+    rmSync(privateTmp, { recursive: true, force: true });
     rmSync(outDir, { recursive: true, force: true });
   }
 });

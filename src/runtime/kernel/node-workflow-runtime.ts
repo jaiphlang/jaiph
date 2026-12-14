@@ -2709,7 +2709,7 @@ export class NodeWorkflowRuntime {
     const schemaRes = resolveReturnsSchema(returns, returnsRef, scope.filePath, (this._typeWorld ??= buildTypeWorld(this.graph.modules)));
     if (!schemaRes.ok) return { ok: false, result: { status: 1, output: "", error: schemaRes.error }, output: "" };
     const promptConfig = resolvePromptConfig(scope.env, this.resolveConfigAgentModel(scope, scope.filePath));
-    const backend = promptConfig.backend || "cursor";
+    const backend = promptConfig.backend;
     const stepName = resolvePromptStepName(promptConfig);
     const modelRes = resolveModel(promptConfig);
     const handleRes = await this.resolvePromptHandleSource(scope, raw);
