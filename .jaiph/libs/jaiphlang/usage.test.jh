@@ -1,0 +1,135 @@
+#
+# usage.jh with stand-in commands. Run with the stand-ins granted:
+#
+#   jaiph test .jaiph/libs/jaiphlang/usage.test.jh \
+#     --env 'JAIPH_USAGE_CLAUDE_CMD=bash "$JAIPH_RUN_DIR/../../../usage-standin.sh"' \
+#     --env 'JAIPH_USAGE_CURSOR_CMD=bash "$JAIPH_RUN_DIR/../../../usage-standin.sh"' \
+#     --env JAIPH_USAGE_TIMEOUT=2
+#
+# Each test block runs in its own workspace, and a run dir is
+# <workspace>/.jaiph/runs/<date>/<run>, so standin() writes the stand-in
+# command's body where the reading of the same test block finds it. Without
+# the grants it fails, so a test never runs the real `claude` or
+# `cursor-agent`.
+#
+import "./usage.jh" as usage
+
+script write_standin use JAIPH_USAGE_CLAUDE_CMD JAIPH_USAGE_CURSOR_CMD JAIPH_USAGE_TIMEOUT = '''
+  if [ -z "${JAIPH_USAGE_CLAUDE_CMD:-}" ] || [ -z "${JAIPH_USAGE_CURSOR_CMD:-}" ] || [ -z "${JAIPH_USAGE_TIMEOUT:-}" ]; then
+    echo "usage.test.jh needs the stand-in commands granted; see its header" >&2
+    exit 1
+  fi
+  printf '%s\n' "$1" > "$JAIPH_RUN_DIR/../../../usage-standin.sh"
+'''
+
+def standin(body) {
+  write_standin(body)
+}
+
+test "a full Claude /usage text gives session, week, model weeks and reset times" {
+  const text = """
+    cat <<'TEXT'
+    You are currently using your subscription to power your Claude Code usage
+
+    Current session: 9% used · 4h 42m of 5h · resets Dec 14 at 9:50pm (Europe/Warsaw)
+    Current week (all models): 31% used · day 1 of 7 · resets Friday at 9am (Europe/Warsaw)
+    Current week (Opus): 37% used · resets Dec 21 at 7pm (Europe/Warsaw)
+    Current week (Fable): 0% used · resets 6pm (Europe/Warsaw)
+    TEXT
+  """
+  standin(text)
+  const u = usage.usage("claude")
+  const backend = u.backend
+  const logged_in = u.logged_in
+  const session = u.quota.session ?? 999
+  const week = u.quota.week ?? 999
+  const resets = u.resets_at ?? ""
+  const week_resets = u.week_resets_at ?? ""
+  const count = u.models.length ?? 0
+  const first = u.models[0].name ?? ""
+  const first_week = u.models[0].week ?? 999
+  const first_resets = u.models[0].resets_at ?? ""
+  const second = u.models[1].name ?? ""
+  const second_week = u.models[1].week ?? 999
+  const second_resets = u.models[1].resets_at ?? ""
+  const error = u.error ?? "none"
+  expect_equal backend "claude"
+  expect_equal logged_in "true"
+  expect_equal session "9"
+  expect_equal week "31"
+  expect_contain resets "-12-14T20:50:00Z"
+  expect_contain week_resets "T08:00:00Z"
+  expect_equal count "2"
+  expect_equal first "Opus"
+  expect_equal first_week "37"
+  expect_contain first_resets "-12-21T18:00:00Z"
+  expect_equal second "Fable"
+  expect_equal second_week "0"
+  expect_contain second_resets "T17:00:00Z"
+  expect_equal error "none"
+}
+
+test "a Claude text with no session line is not logged in and shows its first lines" {
+  const text = """
+    echo 'Please run /login'
+    echo 'Invalid API key'
+  """
+  standin(text)
+  const u = usage.usage("claude")
+  const logged_in = u.logged_in
+  const session = u.quota.session ?? 999
+  const error = u.error ?? ""
+  expect_equal logged_in "false"
+  expect_equal session "999"
+  expect_contain error "It printed: Please run /login | Invalid API key"
+}
+
+test "a Claude reading that times out is not logged in and says so" {
+  standin("sleep 30")
+  const u = usage.usage("claude")
+  const logged_in = u.logged_in
+  const error = u.error ?? ""
+  expect_equal logged_in "false"
+  expect_equal error "reading Claude usage timed out after 2s"
+}
+
+test "a failing Claude command is a result with its exit code and output" {
+  standin("echo 'claude: not found' >&2; exit 127")
+  const u = usage.usage("claude")
+  const logged_in = u.logged_in
+  const error = u.error ?? ""
+  expect_equal logged_in "false"
+  expect_equal error "reading Claude usage failed (exit 127): claude: not found"
+}
+
+test "Cursor is logged in when its models command exits 0" {
+  standin("echo 'Available models: gpt-5'")
+  const u = usage.usage("cursor")
+  const backend = u.backend
+  const logged_in = u.logged_in
+  const via = u.via ?? ""
+  const session = u.quota.session ?? 999
+  expect_equal backend "cursor"
+  expect_equal logged_in "true"
+  expect_equal via "cursor-agent"
+  expect_equal session "999"
+}
+
+test "Cursor is not logged in when its models command fails" {
+  standin("echo 'Error: Authentication required' >&2; exit 1")
+  const u = usage.usage("cursor")
+  const logged_in = u.logged_in
+  const error = u.error ?? ""
+  expect_equal logged_in "false"
+  expect_equal error "Cursor is not logged in (exit 1): Error: Authentication required"
+}
+
+test "Codex without a key is not logged in and makes no request" {
+  const u = usage.usage("codex")
+  const backend = u.backend
+  const logged_in = u.logged_in
+  const error = u.error ?? ""
+  expect_equal backend "codex"
+  expect_equal logged_in "false"
+  expect_equal error "no OpenAI API key was granted"
+}

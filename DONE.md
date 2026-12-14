@@ -3125,3 +3125,43 @@ Jaiph calls prompts; it does not know about plan usage, limits or spend. Everyth
 - A runtime test: a stub claude backend that fails with `Claude AI usage limit reached|1765741800` is retried on the configured schedule (set to short delays in the test), and its `PROMPT_END` events have a numeric status and no `resets_at`.
 - A runtime test that a successful claude prompt's `PROMPT_END` has no `usage` or `cost_usd` key, even when the stream's `result` event carries them.
 - `npm test` passes with the removed modules and their tests gone.
+
+## Add usage.jh to the jaiphlang stdlib
+
+Completed: 2026-12-15
+
+Reading how much of an agent credential's plan is left belongs in a workflow, beside `git.jh` and `claude.jh` in the stdlib (`.jaiph/libs/jaiphlang/`), not in the core. A program that gates work on usage calls `usage.usage("claude")` and branches on the typed result.
+
+### Current behavior
+
+The stdlib has no usage reader. 0.17.0 has one in the core (`jaiph usage`, `GET /usage`), which the task "Remove jaiph usage and GET /usage from Jaiph" removes. Jaiph Factory has its own typed reader with the same types: `flows/lib/usage.jh`, `flows/lib/usage_types.jh` and the tests `flows/lib/usage.test.jh` on the local, unpushed `jaiph-0.17` branch of `../jaiph-factory` (`git -C ../jaiph-factory show jaiph-0.17:flows/lib/usage.jh`). Start from it: its Claude text parsing (session, week, per-model weeks, dated / time-only / weekday reset times) is tested; it reads Cursor and Claude only and has no Codex reading.
+
+### Required behavior
+
+- A new `.jaiph/libs/jaiphlang/usage.jh` exports the types and one def:
+
+  ```jaiph
+  export type Quota = { session: number?, week: number? }
+  export type ModelWeek = { name: string, week: number, resets_at: string? }
+  export type Usage = {
+    backend: "claude" | "cursor" | "codex",
+    logged_in: boolean,
+    quota: Quota?,
+    resets_at: string?,
+    week_resets_at: string?,
+    models: [ModelWeek]?,
+    via: string?,
+    error: string?,
+  }
+  export def usage(backend: "claude" | "cursor" | "codex"): Usage
+  ```
+
+- `claude` with a stored login runs `claude -p "/usage"` and reads `Current session: N% used`, `Current week (all models): N% used`, every other `Current week (<name>): N% used` line as a `models` entry, and the reset time of each line. Reset times are read in every form Claude prints, including a date (`resets Dec 14 at 9:50pm (Europe/Warsaw)`), as ISO 8601. `claude` with `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` reports `logged_in` from one `GET /v1/models` and no quota, since such a credential cannot read plan usage. `cursor` reports `logged_in` from `cursor-agent models` exiting 0. `codex` reports `logged_in` from one models request with `OPENAI_API_KEY`, and `false` with no request when the key is unset.
+- The scripts take the credentials with `use` and never print a credential value, or the name of the variable that holds it, in `error`. A reading has a time limit (120s for claude, 60s for the others), and a timeout is `logged_in: false` with an `error` naming it. A failed reading is a result, never a failed step.
+- The types live in a scripts-free `usage_types.jh` beside it, and `usage.jh` returns `types.Usage`. `jaiph run` asks for every `use` key of every script in the import graph, so a program that only needs the types (to declare a parameter) must not have to grant the reader's credentials. The factory hit this: its stages import its agent policy, which needs the types only.
+- A stand-in command for tests: `JAIPH_USAGE_CLAUDE_CMD` / `JAIPH_USAGE_CURSOR_CMD`, when granted, replace the `claude -p "/usage"` and `cursor-agent models` commands.
+
+### Acceptance
+
+- `usage.test.jh` beside it covers, with stand-in commands: a full Claude `/usage` text (session, week, two per-model lines, dated and time-only resets), a text with no session line (`logged_in: false` with the first lines in `error`), a timeout, a failing command, Cursor logged in and out, and Codex without a key. Each test checks the typed fields.
+- The stdlib's README or the docs page that lists stdlib modules names `usage.jh` and its result.

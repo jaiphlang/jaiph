@@ -1,0 +1,31 @@
+#!/usr/bin/env jaiph
+
+import script "./usage.py" as read use ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN CURSOR_API_KEY OPENAI_API_KEY JAIPH_USAGE_CLAUDE_CMD JAIPH_USAGE_CURSOR_CMD JAIPH_USAGE_TIMEOUT returns types.Usage
+import "./usage_types.jh" as types
+
+#
+# How much of an agent credential's plan is left.
+#
+# Usage:
+#   import "jaiphlang/usage" as usage
+#   const u = usage.usage("claude")
+#   if u.logged_in { … }
+#
+# claude: with a stored `claude` login, the text of `claude -p "/usage"`
+# (session, week, per-model weeks and their reset times). With an API key or
+# an OAuth token, one models request says whether it is accepted, and there
+# is no quota: such a credential cannot read plan usage.
+# cursor: whether `cursor-agent models` exits 0.
+# codex: one models request with the OpenAI API key; no key, no request.
+#
+# A reading never fails the step: a failure, or a timeout (120s for claude,
+# 60s for the others), is logged_in false with an error. `jaiph run` asks
+# for every `use` key below, so grant each one (`--env KEY=` for an empty
+# one). JAIPH_USAGE_CLAUDE_CMD / JAIPH_USAGE_CURSOR_CMD, when not empty,
+# replace the two commands, and JAIPH_USAGE_TIMEOUT the time limit in
+# seconds (the tests use stand-ins). A module that only needs the types
+# imports usage_types.jh, which asks for none of these keys.
+#
+export def usage(backend: "claude" | "cursor" | "codex"): types.Usage {
+  return read(backend)
+}

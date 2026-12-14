@@ -57,6 +57,8 @@ export def main() {
 
 An import whose path has no `/` is looked up only relative to the importing file. The library fallback is skipped for it.
 
+The [jaiphlang stdlib README](https://github.com/jaiphlang/jaiph/blob/main/.jaiph/libs/jaiphlang/README.md) lists each stdlib module, e.g. `queue.jh`, `git.jh` and `usage.jh`, and what it does.
+
 ### 4. Verify
 
 ```bash

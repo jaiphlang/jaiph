@@ -1,0 +1,22 @@
+#
+# The types of a usage reading (usage.jh). Types only: a module that imports
+# this one, for example to declare a Usage parameter, asks for no `use` keys.
+#
+export type Quota = { session: number?, week: number? }
+
+# A weekly figure Claude reports for one model family ("Current week
+# (Opus): N% used"), named as Claude prints it, not a model id.
+export type ModelWeek = { name: string, week: number, resets_at: string? }
+
+# One backend's reading. quota is absent when the backend reports none; the
+# reset times are ISO 8601 (UTC); error says why logged_in is false.
+export type Usage = {
+  backend: "claude" | "cursor" | "codex",
+  logged_in: boolean,
+  quota: Quota?,
+  resets_at: string?,
+  week_resets_at: string?,
+  models: [ModelWeek]?,
+  via: string?,
+  error: string?,
+}
