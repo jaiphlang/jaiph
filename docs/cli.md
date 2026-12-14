@@ -42,7 +42,7 @@ The reserved internal marker `__workflow-runner` is excluded from `--help`/usage
 | `mcp` | Serve a file's exported defs as MCP tools over stdio (newline-delimited JSON-RPC). |
 | `serve` | Serve a file's exported defs as an HTTP API, with an OpenAPI document and an embedded Swagger UI. |
 
-Jaiph has no `jaiph usage` subcommand, so `jaiph usage` prints `Unknown command: usage` like any other unknown command. To read how much of an agent credential's plan is left, call the stdlib `usage.jh` from a workflow. [Configuration — Prompt retry on transport failure](configuration.md#prompt-retry-on-transport-failure) explains how a prompt that hits a usage limit fails.
+Jaiph has no `jaiph usage` subcommand, so `jaiph usage` prints `Unknown command: usage` like any other unknown command. To read how much of an agent credential's plan is left, call `usage("claude" | "cursor" | "codex")` from the stdlib `usage.jh` in a workflow. The [jaiphlang stdlib README](https://github.com/jaiphlang/jaiph/blob/main/.jaiph/libs/jaiphlang/README.md) describes the typed result. [Configuration — Prompt retry on transport failure](configuration.md#prompt-retry-on-transport-failure) explains how a prompt that hits a usage limit fails.
 
 ## `jaiph run`
 {: #jaiph-run}

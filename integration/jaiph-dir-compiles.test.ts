@@ -13,9 +13,12 @@ import { join } from "node:path";
 // to run here and fast. `jaiph test .jaiph` compiles and runs the `*.test.jh`
 // suite with the prompts those tests already mock, so no agent backend is ever
 // spawned. Full CLI exit code + stderr is asserted (no partial matching).
+// The stdlib usage reader's tests need stand-ins for `claude` and
+// `cursor-agent` (see the header of .jaiph/libs/jaiphlang/usage.test.jh).
 
 const REPO_ROOT = process.cwd();
 const CLI = join(REPO_ROOT, "dist/src/cli.js");
+const USAGE_STANDIN = 'bash "$JAIPH_RUN_DIR/../../../usage-standin.sh"';
 
 test("jaiph compile .jaiph reports no diagnostics", () => {
   const res = spawnSync("node", [CLI, "compile", ".jaiph"], {
@@ -31,7 +34,17 @@ test("jaiph compile .jaiph reports no diagnostics", () => {
 });
 
 test("jaiph test .jaiph passes with its mocked prompts", () => {
-  const res = spawnSync("node", [CLI, "test", ".jaiph"], {
+  const res = spawnSync("node", [
+    CLI,
+    "test",
+    "--env",
+    `JAIPH_USAGE_CLAUDE_CMD=${USAGE_STANDIN}`,
+    "--env",
+    `JAIPH_USAGE_CURSOR_CMD=${USAGE_STANDIN}`,
+    "--env",
+    "JAIPH_USAGE_TIMEOUT=2",
+    ".jaiph",
+  ], {
     cwd: REPO_ROOT,
     encoding: "utf8",
   });
