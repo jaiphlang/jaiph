@@ -11,5 +11,4 @@ export { runUse } from "./use";
 export { runFormat } from "./format";
 export { runInstall } from "./install";
 export { runCompile } from "./compile";
-// `mcp` and `usage` are grouped one level down to keep this file under the cap.
-export { runMcp, runUsage } from "./entries-more";
+export { runMcp } from "./mcp";

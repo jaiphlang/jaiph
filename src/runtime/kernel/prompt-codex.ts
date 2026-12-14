@@ -4,13 +4,8 @@ import {
   DEFAULT_PROMPT_MAX_DURATION_MS,
   promptIdleTimeoutReason,
   promptMaxDurationReason,
-  type BackendResult,
   type PromptConfig,
-  type PromptUsage,
-  type UsageLimit,
 } from "./prompt-config";
-import { detectCodexUsageLimit } from "./prompt-limit";
-import { chatCompletionsUsage } from "./prompt-usage";
 
 // The Codex (OpenAI Chat Completions) HTTP backend. Split out of `prompt.ts` so
 // its `node:https` / `node:http` requires do not count against the sibling
@@ -42,7 +37,7 @@ export function runCodexBackend(
   stderr: NodeJS.WritableStream,
   requestEnv: NodeJS.ProcessEnv = {},
   signal?: AbortSignal,
-): Promise<BackendResult> {
+): Promise<{ final: string; status: number }> {
   if (!config.codexApiKey) {
     stderr.write(
       'jaiph: agent.backend is "codex" but OPENAI_API_KEY is not set. ' +
@@ -56,8 +51,6 @@ export function runCodexBackend(
     model,
     messages: [{ role: "user", content: promptText }],
     stream: true,
-    // Ask for the final `usage` chunk so PROMPT_END can record token counts.
-    stream_options: { include_usage: true },
   });
 
   const url = new URL(config.codexApiUrl);
@@ -72,7 +65,6 @@ export function runCodexBackend(
   return new Promise((resolve) => {
     let settled = false;
     let final = "";
-    let spend: PromptUsage | undefined;
     let idleTimer: NodeJS.Timeout | undefined;
     let maxTimer: NodeJS.Timeout | undefined;
     // Assigned below; referenced only from deferred callbacks, so the request is
@@ -85,12 +77,12 @@ export function runCodexBackend(
       idleTimer = maxTimer = undefined;
     };
 
-    const settle = (status: number, limit?: UsageLimit): void => {
+    const settle = (status: number): void => {
       if (settled) return;
       settled = true;
       clearTimers();
       if (signal) signal.removeEventListener("abort", onAbort);
-      resolve({ final, status, ...(limit ? { limit } : {}), ...(spend ? { spend } : {}) });
+      resolve({ final, status });
     };
 
     // A watchdog layer fired: mirror the subprocess backends — write the same
@@ -148,7 +140,7 @@ export function runCodexBackend(
               // Use raw status code only.
             }
             stderr.write(`jaiph: codex API error: ${msg}\n`);
-            settle(1, detectCodexUsageLimit(res.statusCode, errBody, res.headers) ?? undefined);
+            settle(1);
           });
           return;
         }
@@ -174,7 +166,6 @@ export function runCodexBackend(
             }
             try {
               const obj = JSON.parse(data) as Record<string, unknown>;
-              spend = chatCompletionsUsage(obj.usage) ?? spend;
               const choices = obj.choices as Array<Record<string, unknown>> | undefined;
               const choice = choices?.[0];
               if (choice && choice.finish_reason != null) sawTerminator = true;

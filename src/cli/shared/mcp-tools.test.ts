@@ -343,7 +343,7 @@ test("assertServeToolNames rejects a def whose REST name collides with a reserve
 });
 
 test("assertServeToolNames rejects each reserved route name", () => {
-  for (const name of ["runs", "defs", "mcp", "healthz", "docs", "openapi.json", "usage"]) {
+  for (const name of ["runs", "defs", "mcp", "healthz", "docs", "openapi.json"]) {
     assert.throws(
       () =>
         assertServeToolNames([
@@ -355,8 +355,8 @@ test("assertServeToolNames rejects each reserved route name", () => {
   }
 });
 
-test("assertServeToolNames accepts ordinary def names", () => {
-  const m = mod(["export def deploy() {", '  log "x"', "}", "export def greet(name) {", "  log name", "}"].join("\n"));
+test("assertServeToolNames accepts ordinary def names, including usage", () => {
+  const m = mod(["export def deploy() {", '  log "x"', "}", "export def usage() {", '  log "u"', "}", "export def greet(name) {", "  log name", "}"].join("\n"));
   const { tools } = deriveTools(m, FILE);
   assert.doesNotThrow(() => assertServeToolNames(tools));
 });

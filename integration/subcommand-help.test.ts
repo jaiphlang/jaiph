@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 const CLI_PATH = join(process.cwd(), "dist/src/cli.js");
 
-const SUBCOMMANDS = ["run", "test", "compile", "format", "init", "install", "use", "usage"];
+const SUBCOMMANDS = ["run", "test", "compile", "format", "init", "install", "use"];
 
 for (const cmd of SUBCOMMANDS) {
   for (const helpFlag of ["--help", "-h"]) {

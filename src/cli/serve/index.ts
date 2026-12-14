@@ -15,5 +15,3 @@ export { assertServeToolNames } from "../shared/mcp-tools";
 // Maps a validated arg map to positional argv for a run. Re-exported here so the
 // serve command imports it alongside the rest of its serve surface.
 export { positionalToolArgs } from "../shared/tool-args";
-// `GET /usage` reader, wired by the serve command with the entry config backend.
-export { defaultUsageBackend, readAgentUsage } from "../shared/agent-usage";

@@ -44,12 +44,7 @@ mock prompt "first response"
 mock prompt "second response"
 ```
 
-Multiple `mock prompt` lines queue in order, and one response is consumed per `prompt` call. Strings use double quotes. `\"` is the only escape, and every other backslash stays as written. For multi-line text, declare a test-block `const` with a `"""…"""` block and refer to it by name. A bare identifier refers to a test-block `const` declared earlier:
-
-```jh
-const greeting = "hi"
-mock prompt greeting
-```
+Multiple `mock prompt` lines queue in order, and one response is consumed per `prompt` call. Strings use double quotes. `\"` is the only escape, and every other backslash stays as written. For multi-line text, declare a test-block `const` with a `"""…"""` block and refer to it by name. A bare identifier refers to a test-block `const` declared earlier, as in `const greeting = "hi"` followed by `mock prompt greeting`.
 
 A queued `mock prompt` line is the keyword followed by exactly one response, either a `"…"` string or a bare `const` name. Any text after the response is `E_PARSE` (`mock prompt must be: …`) at the `mock` keyword's column, like every other test-block statement, so `mock prompt "a" x` is rejected.
 
@@ -81,15 +76,7 @@ mock script w.helper() {
 
 `mock def` uses Jaiph steps in the body. `mock script` uses raw shell, the same as a real `script`.
 
-The parentheses can also declare parameters. A parameter receives the matching call argument by position, so a mock that reads its arguments should list the same parameters as the real def:
-
-```jh
-mock def w.greet(name) {
-  return "hi, ${name}"
-}
-```
-
-An empty `()` ignores any arguments passed at the call site.
+The parentheses can also declare parameters. A parameter receives the matching call argument by position, so a mock that reads its arguments should list the same parameters as the real def, as in `mock def w.greet(name) { return "hi, ${name}" }`. An empty `()` ignores any arguments passed at the call site.
 
 A mock cannot drift from the real shape. When the mocked target declares a [type](language.md#type-declarations), the value the mock produces is checked against that type the moment it is consumed. The check uses the same checker a live reply, script, or return would use. A typed target is a `prompt … returns T`, a `script … returns T`, or a `def name(…): T`. A prompt mock is checked through the same JSON extraction a live reply uses. A typed script mock follows the [strict script rule](language.md#script), so its trimmed stdout must be exactly one JSON value. A typed def mock has the value its body returns checked against the return type. A mismatch fails that test with the live message plus the mock's source line, for example `mock prompt at line 7: prompt response is missing required field "score"`. An untyped target is unchanged, and any string passes through.
 
@@ -105,12 +92,7 @@ The call captures the def's return value when the exit code is 0 and the return 
 
 ### Pass arguments
 
-A test step takes the same arguments as a [call in a def body](language.md#run-execute-a-def-or-script), and the compiler checks them with the same rules and error messages:
-
-- A quoted argument keeps its exact text, including `(`, `)` and `,`.
-- A bare identifier names a `const` from the test block or a module-level `const` of the test file. An unknown name is `E_VALIDATE`, and Jaiph never passes the name itself as text.
-- A [record or array literal](language.md#record-literals) can fill a [typed parameter](language.md#typed-parameters), and the literal may span several lines. A literal that does not match the parameter type is `E_VALIDATE`.
-- A string passed to a typed parameter is `E_VALIDATE`, even when the string holds valid JSON. Write a record or array literal instead.
+A test step takes the same arguments as a [call in a def body](language.md#run-execute-a-def-or-script), and the compiler checks them with the same rules and error messages. A quoted argument keeps its exact text, including `(`, `)` and `,`. A bare identifier names a `const` from the test block or a module-level `const` of the test file. An unknown name is `E_VALIDATE`, and Jaiph never passes the name itself as text. A [record or array literal](language.md#record-literals) can fill a [typed parameter](language.md#typed-parameters), and the literal may span several lines. A literal that does not match the parameter type is `E_VALIDATE`. A string passed to a typed parameter is `E_VALIDATE`, even when the string holds valid JSON, so write a record or array literal instead.
 
 When an argument fails to bind at run time, before the def runs its first step, the test fails with the reason after the exit status.
 
@@ -138,17 +120,11 @@ expect_not_contain response "unwanted text"
 expect_equal       response "exact expected value"
 ```
 
-The second argument is either a double-quoted literal or a test-block `const` name (bare identifier, not quoted).
-
-A record capture compares as its canonical JSON, which is the same text `${out}` gives in a def body. So `expect_equal a b` between two record captures compares their canonical JSON, and the result doesn't depend on whitespace. When `expect_equal` fails, it prints both values, and it shortens any value longer than 200 characters.
+The second argument is either a double-quoted literal or a test-block `const` name (bare identifier, not quoted). A record capture compares as its canonical JSON, which is the same text `${out}` gives in a def body. So `expect_equal a b` between two record captures compares their canonical JSON, and the result doesn't depend on whitespace. When `expect_equal` fails, it prints both values, and it shortens any value longer than 200 characters.
 
 ## 6. Run the tests
 
-```bash
-jaiph test                            # discover *.test.jh under the workspace
-```
-
-The runner discovers `*.test.jh` files recursively. A bare `jaiph test` walks every subdirectory under the workspace root, which includes installed libraries under `.jaiph/libs/`, so any test files that ship inside a library run too. Pass a directory (`jaiph test ./e2e`) or a single `*.test.jh` file to narrow the run, and see [CLI — `jaiph test`](cli.md#jaiph-test) for every invocation form and the exit-0-on-no-match behavior.
+Run `jaiph test` to discover and run every `*.test.jh` under the workspace. The runner discovers `*.test.jh` files recursively. A bare `jaiph test` walks every subdirectory under the workspace root, which includes installed libraries under `.jaiph/libs/`, so any test files that ship inside a library run too. Pass a directory (`jaiph test ./e2e`) or a single `*.test.jh` file to narrow the run, and see [CLI — `jaiph test`](cli.md#jaiph-test) for every invocation form and the exit-0-on-no-match behavior.
 
 ### Grant `use` keys with `--env`
 

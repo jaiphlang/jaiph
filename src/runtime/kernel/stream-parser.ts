@@ -3,8 +3,6 @@
 
 import { createInterface, type Interface } from "node:readline";
 import type { Readable } from "node:stream";
-import type { PromptUsage } from "./prompt-config";
-import { resultEventUsage } from "./prompt-usage";
 
 export type StreamState = {
   reasoning: string;
@@ -18,8 +16,6 @@ export type StreamState = {
   sawVisibleFinalText: boolean;
   /** Set once the backend emits its terminal `result` event (work complete). */
   sawResult: boolean;
-  /** Token usage / cost from the terminal `result` event, when it reported any. */
-  spend?: PromptUsage;
 };
 
 export function createStreamState(): StreamState {
@@ -206,8 +202,6 @@ export function processStreamLine(
       // message (in which case `result` may be empty).
       if (obj.type === "result") {
         state.sawResult = true;
-        const spend = resultEventUsage(obj);
-        if (spend) state.spend = spend;
       }
       if (obj.type === "result" && typeof obj.result === "string" && obj.result.length > 0) {
         if (!state.sawFinalStreamDelta && !state.sawFinalMessage) {
@@ -261,10 +255,6 @@ export function parseStream(
      * agent has finished even if the underlying process has not yet exited.
      */
     onComplete?: (finalSoFar: string) => void;
-    /** Fired with every raw line before it is parsed (usage-limit detection). */
-    onLine?: (line: string) => void;
-    /** Fired when a `result` event reports token usage / cost (the latest wins). */
-    onSpend?: (spend: PromptUsage) => void;
   },
 ): Promise<string> {
   return new Promise((resolve) => {
@@ -273,10 +263,7 @@ export function parseStream(
     let firedComplete = false;
 
     rl.on("line", (line: string) => {
-      opts?.onLine?.(line);
-      const spendBefore = state.spend;
       processStreamLine(line, state, writer);
-      if (state.spend && state.spend !== spendBefore) opts?.onSpend?.(state.spend);
       if (state.sawResult && !firedComplete) {
         firedComplete = true;
         opts?.onComplete?.(effectiveFinal(state));

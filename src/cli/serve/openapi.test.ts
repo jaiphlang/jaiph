@@ -43,7 +43,7 @@ test("buildOpenApi emits one path per exposed workflow, honoring export narrowin
   assert.deepEqual(tools.map((t) => t.name), ["alpha"]);
 
   const doc = buildOpenApi(tools, SERVER_INFO) as any;
-  const reserved = new Set(["/defs", "/runs", "/healthz", "/usage"]);
+  const reserved = new Set(["/defs", "/runs", "/healthz"]);
   const workflowPaths = Object.keys(doc.paths).filter((p) => /^\/[^/]+$/.test(p) && !reserved.has(p));
   assert.deepEqual(workflowPaths, ["/alpha"], "exactly one workflow path; beta is not exposed");
   assert.equal(doc.paths["/beta"], undefined);
