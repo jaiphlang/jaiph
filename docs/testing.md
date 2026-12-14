@@ -74,10 +74,6 @@ mock def w.greet() {
   return "stubbed greeting"
 }
 
-mock def w.validate() {
-  return "stubbed validation"
-}
-
 mock script w.helper() {
   echo "stubbed script"
 }
@@ -107,6 +103,33 @@ const response = w.main() allow_failure        # accept non-zero exit
 
 The call captures the def's return value when the exit code is 0 and the return value is not empty. When the exit code is non-zero, it captures the runtime error string instead. In any other case, it captures the def's `*.out` files, read in sorted order and joined together.
 
+### Pass arguments
+
+A test step takes the same arguments as a [call in a def body](language.md#run-execute-a-def-or-script), and the compiler checks them with the same rules and error messages:
+
+- A quoted argument keeps its exact text, including `(`, `)` and `,`.
+- A bare identifier names a `const` from the test block or a module-level `const` of the test file. An unknown name is `E_VALIDATE`, and Jaiph never passes the name itself as text.
+- A [record or array literal](language.md#record-literals) can fill a [typed parameter](language.md#typed-parameters), and the literal may span several lines. A literal that does not match the parameter type is `E_VALIDATE`.
+- A string passed to a typed parameter is `E_VALIDATE`, even when the string holds valid JSON. Write a record or array literal instead.
+
+When an argument fails to bind at run time, before the def runs its first step, the test fails with the reason after the exit status.
+
+### Read fields of a typed result
+
+The capture of a [typed def](language.md#def-return-types) is a record. A later `const` in the test block can read a field path of it, with indexing and `.length`, and the path has the same type it would have in a def body. An [optional](language.md#optional-values) path, which includes any index, needs `?? <default>`.
+
+```jh
+test "picks a provider" {
+  # agents.has_capacity(readings: [Reading]) returns { ok: boolean, picks: [string] }
+  const out = agents.has_capacity([
+    { provider: "claude", logged_in: true },
+  ])
+  const first = out.picks[0] ?? "none"
+  const count = out.picks.length
+  expect_equal first "claude"
+}
+```
+
 ## 5. Assert on the captured value
 
 ```jh
@@ -116,6 +139,8 @@ expect_equal       response "exact expected value"
 ```
 
 The second argument is either a double-quoted literal or a test-block `const` name (bare identifier, not quoted).
+
+A record capture compares as its canonical JSON, which is the same text `${out}` gives in a def body. So `expect_equal a b` between two record captures compares their canonical JSON, and the result doesn't depend on whitespace. When `expect_equal` fails, it prints both values, and it shortens any value longer than 200 characters.
 
 ## 6. Run the tests
 

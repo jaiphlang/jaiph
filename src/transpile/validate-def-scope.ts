@@ -127,21 +127,17 @@ function flatLocals(scope: LexScope): Map<string, LocalSym> {
   return out;
 }
 
-function flatRecordTypes(scope: LexScope): Map<string, TypeExpr> {
+/** Merge a type map up the chain (`recordTypes` / `optionalTypes`), inner scope winning on a name clash. */
+function flatTypes(scope: LexScope, key: "recordTypes" | "optionalTypes"): Map<string, TypeExpr> {
   const out = new Map<string, TypeExpr>();
   for (let c: LexScope | undefined = scope; c; c = c.parent) {
-    for (const [k, v] of c.recordTypes) if (!out.has(k)) out.set(k, v);
+    for (const [k, v] of c[key]) if (!out.has(k)) out.set(k, v);
   }
   return out;
 }
 
-function flatOptionalTypes(scope: LexScope): Map<string, TypeExpr> {
-  const out = new Map<string, TypeExpr>();
-  for (let c: LexScope | undefined = scope; c; c = c.parent) {
-    for (const [k, v] of c.optionalTypes) if (!out.has(k)) out.set(k, v);
-  }
-  return out;
-}
+const flatRecordTypes = (scope: LexScope): Map<string, TypeExpr> => flatTypes(scope, "recordTypes");
+const flatOptionalTypes = (scope: LexScope): Map<string, TypeExpr> => flatTypes(scope, "optionalTypes");
 
 function flatNumberVars(scope: LexScope): Set<string> {
   const out = new Set<string>();
@@ -173,6 +169,8 @@ export function validateDef(
   mod: DefScopeModuleCtx,
   inheritedKnownVars: Set<string>,
   inheritedLocals: Map<string, LocalSym>,
+  /** A `*.test.jh` block: a `const` from an optional path must coalesce (`?? <default>`). */
+  definiteConsts = false,
 ): void {
   const { baseCtx, moduleScripts, moduleConstTypes, resolvePromptReturnType, resolveScriptReturnType, resolveDefReturnType, resolveDefReturnOptional } = mod;
   const diag = baseCtx.diag;
@@ -397,7 +395,8 @@ export function validateDef(
           const srcCtx = { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope) };
           const info = path !== undefined ? resolveSourceInfo(path, srcCtx) : undefined;
           if (info?.kind === "typed" && info.optional) {
-            scope.optionalTypes.set(s.name, info.type);
+            if (definiteConsts) diag.capture(() => diag.error(filePath, s.loc.line, s.loc.col, "E_VALIDATE", optionalUseMessage(path!)));
+            else scope.optionalTypes.set(s.name, info.type);
           } else {
             const recType = constRecordType(flatRecordTypes(scope), path);
             if (recType !== undefined) scope.recordTypes.set(s.name, recType);

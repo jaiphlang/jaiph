@@ -154,7 +154,11 @@ export default [
       // module's consts (run root, def call, parameter default, named prompt) gets
       // that module's records, which needs the private `Scope`; the once-per-run
       // builder and the shadow-aware copy live in build-literal.ts, not here.
-      "max-lines": ["error", { max: 2439, skipBlankLines: true, skipComments: true }],
+      // 2439 -> 2437: typed test steps — `runNamedDef` resolves a test step's typed
+      // args over the test bindings and `evalTestConst` runs a field read as a
+      // def-body `const`; the shared `entryRootScope` replaces two copies of the
+      // root-scope build, and the bindings layering lives in schema.ts.
+      "max-lines": ["error", { max: 2437, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -216,7 +220,9 @@ export default [
       // 550 -> 486: module-level record / array consts — the annotated / literal
       // const typing (`constLiteralType`, shared with module consts), the annotation
       // check, and the typed-return check move to the validate-const-type.ts sibling.
-      "max-lines": ["error", { max: 486, skipBlankLines: true, skipComments: true }],
+      // 486 -> 483: typed test steps — a test block's optional field read must
+      // coalesce (`definiteConsts`); the two scope-chain type-map walkers share one body.
+      "max-lines": ["error", { max: 483, skipBlankLines: true, skipComments: true }],
     },
   },
   {

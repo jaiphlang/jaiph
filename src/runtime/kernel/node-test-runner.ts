@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { buildRuntimeGraph, resolveDefRef, resolveScriptRef, type RuntimeGraph } from "./graph";
 import type { ModuleGraph } from "../../transpiler";
 import { NodeWorkflowRuntime, type MockBodyDef } from "./node-workflow-runtime";
+import { canonicalText, type RecordValue, type TestBindings } from "./schema";
 import type { MockPromptArm, MockResponse } from "./mock";
 import type { MatchArmDef, TestBlockDef, TestStepDef } from "../../types";
 import { canonicalizeTripleQuotedString } from "../../parser";
@@ -29,6 +30,24 @@ function resolveExpectArg(
     return new Error(`expect: undefined const "${varName}" (declare it earlier in the test block)`);
   }
   return vars.get(varName)!;
+}
+
+/** The concatenated `.out` artifacts of a run, or undefined when the run dir cannot be read. */
+function readOutArtifacts(runDir: string): string | undefined {
+  try {
+    return readdirSync(runDir)
+      .filter((f) => f.endsWith(".out"))
+      .sort()
+      .map((f) => readFileSync(join(runDir, f), "utf8"))
+      .join("");
+  } catch {
+    return undefined;
+  }
+}
+
+/** A value for a failure line: a value over 200 characters is cut to its first 200, with its length. */
+function shortValue(value: string): string {
+  return value.length <= 200 ? value : `${value.slice(0, 200)}… (${value.length} chars)`;
 }
 
 function resolveMockBodies(
@@ -121,7 +140,15 @@ async function runTestBlock(
     const mockResponses: MockResponse[] = [];
     let mockArmsJson = "";
     const mockRefs: Array<Extract<TestStepDef, { type: "test_mock_def" | "test_mock_script" }>> = [];
-    const vars = new Map<string, string>();
+    // Every binding's text (what `expect_*` compares) in `vars`; a typed capture
+    // or field read also keeps its record / array value in `records`.
+    const bindings: TestBindings = { vars: new Map(), records: new Map() };
+    const vars = bindings.vars;
+    const bind = (name: string, text: string, record?: RecordValue): void => {
+      vars.set(name, text);
+      if (record !== undefined) bindings.records.set(name, record);
+      else bindings.records.delete(name);
+    };
 
     // Collect mock setup. Walk in source order so that `const` bindings declared
     // before a `mock prompt <ident>` are available when the response is resolved.
@@ -130,7 +157,7 @@ async function runTestBlock(
         continue;
       }
       if (step.type === "test_const") {
-        vars.set(step.name, step.value);
+        bind(step.name, step.value);
         continue;
       }
       if (step.type === "test_mock_prompt") {
@@ -159,6 +186,45 @@ async function runTestBlock(
       ? JSON.stringify(mockResponses)
       : "";
 
+    const newRuntime = (): NodeWorkflowRuntime => {
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        JAIPH_TEST_MODE: "1",
+        JAIPH_WORKSPACE: workspaceRoot,
+        JAIPH_RUNS_DIR: join(tmpDir, ".jaiph", "runs"),
+        JAIPH_SCRIPTS: scriptsDir,
+        // `jaiph test --env` grants `use` keys the same way `jaiph run` does,
+        // but there is no pre-flight: an ungranted `use` key is simply absent
+        // in the script spawn. Only the grant NAMES go on the env; the VALUES
+        // are handed to the runtime off-env via `grantValues` below, so an
+        // `--env` value never lands on the runtime env object. Set the grant
+        // list unconditionally so an inherited grant never leaks from a parent.
+        JAIPH_ENV_GRANT: Object.keys(extraEnv).join(","),
+      };
+      // `jaiph test` is meant to be deterministic and fast: a prompt that
+      // returns non-zero (e.g. no matching mock arm) should fail the test
+      // immediately rather than wait through the production retry schedule
+      // (~2h41m). Tests that intentionally exercise the retry behaviour can
+      // override this by setting JAIPH_PROMPT_RETRY explicitly.
+      if (env.JAIPH_PROMPT_RETRY === undefined) {
+        env.JAIPH_PROMPT_RETRY = "0";
+      }
+      if (mockArmsJson) {
+        env.JAIPH_MOCK_PROMPT_ARMS_JSON = mockArmsJson;
+        delete env.JAIPH_MOCK_RESPONSES_JSON;
+      } else if (mockResponsesJson) {
+        env.JAIPH_MOCK_RESPONSES_JSON = mockResponsesJson;
+        delete env.JAIPH_MOCK_PROMPT_ARMS_JSON;
+      }
+      return new NodeWorkflowRuntime(graph, {
+        env,
+        cwd: workspaceRoot,
+        mockBodies: resolveMockBodies(graph, testFileAbs, mockRefs),
+        suppressLiveEvents: true,
+        grantValues: extraEnv,
+      });
+    };
+
     // Execute test steps
     for (const step of block.steps) {
       if (step.type === "comment" || step.type === "blank_line") {
@@ -171,76 +237,37 @@ async function runTestBlock(
         continue; // Already processed above
       }
 
+      if (step.type === "test_read") {
+        // `const deep = out.tiers.deep`: the def-body `const` step over the test bindings.
+        const read = await newRuntime().evalTestConst(bindings, { type: "const", name: step.name, value: step.value, loc: step.loc });
+        if (!read.ok) return { pass: false, error: `const ${step.name}: ${read.error}` };
+        bind(step.name, read.text, read.record);
+        continue;
+      }
+
       if (step.type === "test_run_def") {
-        const mockBodies = resolveMockBodies(graph, testFileAbs, mockRefs);
-        const env: NodeJS.ProcessEnv = {
-          ...process.env,
-          JAIPH_TEST_MODE: "1",
-          JAIPH_WORKSPACE: workspaceRoot,
-          JAIPH_RUNS_DIR: join(tmpDir, ".jaiph", "runs"),
-          JAIPH_SCRIPTS: scriptsDir,
-          // `jaiph test --env` grants `use` keys the same way `jaiph run` does,
-          // but there is no pre-flight: an ungranted `use` key is simply absent
-          // in the script spawn. Only the grant NAMES go on the env; the VALUES
-          // are handed to the runtime off-env via `grantValues` below, so an
-          // `--env` value never lands on the runtime env object. Set the grant
-          // list unconditionally so an inherited grant never leaks from a parent.
-          JAIPH_ENV_GRANT: Object.keys(extraEnv).join(","),
-        };
-        // `jaiph test` is meant to be deterministic and fast: a prompt that
-        // returns non-zero (e.g. no matching mock arm) should fail the test
-        // immediately rather than wait through the production retry schedule
-        // (~2h41m). Tests that intentionally exercise the retry behaviour can
-        // override this by setting JAIPH_PROMPT_RETRY explicitly.
-        if (env.JAIPH_PROMPT_RETRY === undefined) {
-          env.JAIPH_PROMPT_RETRY = "0";
-        }
-        if (mockArmsJson) {
-          env.JAIPH_MOCK_PROMPT_ARMS_JSON = mockArmsJson;
-          delete env.JAIPH_MOCK_RESPONSES_JSON;
-        } else if (mockResponsesJson) {
-          env.JAIPH_MOCK_RESPONSES_JSON = mockResponsesJson;
-          delete env.JAIPH_MOCK_PROMPT_ARMS_JSON;
-        }
-        const runtime = new NodeWorkflowRuntime(graph, {
-          env,
-          cwd: workspaceRoot,
-          mockBodies,
-          suppressLiveEvents: true,
-          grantValues: extraEnv,
-        });
-        const result = await runtime.runNamedDef(step.defRef, step.args ?? []);
+        const runtime = newRuntime();
+        const result = await runtime.runNamedDef(step.defRef, step.args ?? [], bindings);
         // Resolve the captured value following production call-capture semantics.
         // Only an explicit `const X = call(…)` binding introduces a variable; there is no
         // implicit alias — `expect_*` must reference an explicitly-captured name.
         if (step.captureName) {
-          let runValue: string | undefined;
-          if (result.status === 0 && result.returnValue) {
-            runValue = result.returnValue;
+          if (result.status === 0 && result.returnRecord !== undefined) {
+            // A typed record / array result: its canonical JSON, the text `${r}` gives.
+            bind(step.captureName, canonicalText(result.returnRecord), result.returnRecord);
+          } else if (result.status === 0 && result.returnValue) {
+            bind(step.captureName, result.returnValue);
           } else if (result.status !== 0 && result.error) {
-            runValue = result.error.trim();
+            bind(step.captureName, result.error.trim());
           } else {
             // No explicit return — read all .out artifact files (matches bash harness semantics).
-            const runDir = runtime.getRunDir();
-            try {
-              const outFiles = readdirSync(runDir)
-                .filter((f) => f.endsWith(".out"))
-                .sort();
-              let captured = "";
-              for (const outFile of outFiles) {
-                captured += readFileSync(join(runDir, outFile), "utf8");
-              }
-              runValue = captured;
-            } catch {
-              runValue = result.output;
-            }
-          }
-          if (runValue !== undefined) {
-            vars.set(step.captureName, runValue);
+            bind(step.captureName, readOutArtifacts(runtime.getRunDir()) ?? result.output);
           }
         }
         if (!step.allowFailure && result.status !== 0) {
-          return { pass: false, error: `def exited with status ${result.status}` };
+          // A failure before the first step (an argument that does not bind) says why.
+          const why = result.beforeFirstStep && result.error ? `: ${result.error.trim()}` : "";
+          return { pass: false, error: `def exited with status ${result.status}${why}` };
         }
         continue;
       }
@@ -287,7 +314,7 @@ async function runTestBlock(
         if (value !== expected) {
           return {
             pass: false,
-            error: `expect_equal failed:\n    - ${expected}\n    + ${value}`,
+            error: `expect_equal failed:\n    - ${shortValue(expected)}\n    + ${shortValue(value)}`,
           };
         }
         continue;

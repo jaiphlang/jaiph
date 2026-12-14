@@ -269,6 +269,6 @@ export function validateModuleInto(
   }
 
   if (ast.tests && ast.tests.length > 0) {
-    validateTestBlocks(diag, ast, ast.tests);
+    validateTestBlocks(diag, ast, ast.tests, modCtx);
   }
 }

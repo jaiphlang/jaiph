@@ -4,7 +4,8 @@
 
 import type { TestStepDef } from "../types";
 import type { Token } from "./lexer";
-import { decodeQuotedInner, fail, rejectRemovedEscapes } from "./core";
+import { decodeQuotedInner, fail, isBareDottedIdentifier, rejectRemovedEscapes } from "./core";
+import { coalesceFromText, parseCallRefMultiline } from "./call-args";
 import { adjacent, isPunct, type BodyCursor } from "./body-cursor";
 import { dedentTripleQuotedBody, readTripleQuoteBlock } from "./triple-quote";
 
@@ -53,20 +54,34 @@ export function refAt(toks: Token[], i: number): { ref: string; next: number } |
 }
 
 /**
- * `(args)` at token `i`, ending at the first `)` on the line, then nothing or
- * `allow_failure`: the argument text and whether `allow_failure` was written.
+ * `ref(args)` at token `i`, parsed like a call in a def body (record / array
+ * literals, quoted text keeping `(` `)` `,`, arguments over several lines),
+ * then nothing or ` allow_failure` after the closing `)`. Null when the text at
+ * `i` is not a call or other text follows it.
  */
-function callTail(t: TestLine, i: number): { argsRaw: string; allowFailure: boolean } | null {
-  const open = t.toks[i];
-  if (!isPunct(open, "(")) return null;
-  const closeAt = t.toks.findIndex((tok, k) => k > i && tok.text.includes(")"));
-  const close = t.toks[closeAt];
-  if (!isPunct(close, ")")) return null;
-  const rest = t.toks.slice(closeAt + 1);
-  const allowFailure = rest.length === 1 && isWord(rest[0], "allow_failure") && !adjacent(close!, rest[0]!);
-  if (rest.length > 0 && !allowFailure) return null;
-  return { argsRaw: t.raw.slice(open!.col, close!.col - 1).trim(), allowFailure };
+function callAt(t: TestLine, i: number): { step: Omit<RunStep, "loc">; next: number } | null {
+  const head = t.toks[i];
+  if (!head || !refAt(t.toks, i)) return null;
+  const call = parseCallRefMultiline(t.cursor, t.at, t.raw.slice(head.col - 1));
+  if (!call) return null;
+  for (const a of call.args ?? []) {
+    if (a.kind === "literal" && a.raw.startsWith('"')) rejectRemovedEscapes(t.filePath, a.raw.slice(1, -1), "test", t.lineNo, t.col);
+  }
+  const tail = call.rest.trim();
+  const allowFailure = tail === "allow_failure" && /^\s/.test(call.rest);
+  if (tail && !allowFailure) return null;
+  return {
+    step: {
+      type: "test_run_def",
+      defRef: call.ref,
+      ...(call.args ? { args: call.args } : {}),
+      ...(allowFailure ? { allowFailure } : {}),
+    },
+    next: call.next,
+  };
 }
+
+type RunStep = Extract<TestStepDef, { type: "test_run_def" }>;
 
 /** `expect_contain` / `expect_not_contain` / `expect_equal <var> "<text>" | <ident>`. */
 export function parseExpect(t: TestLine): TestStepResult | null {
@@ -99,8 +114,9 @@ const EXPECT: Record<string, "test_expect_contain" | "test_expect_not_contain" |
 };
 
 /**
- * Test-scope `const`: `const NAME = """…"""`, `const NAME = "literal"`, or
- * `const capture = ref(args) [allow_failure]`.
+ * Test-scope `const`: `const NAME = """…"""`, `const NAME = "literal"`,
+ * `const capture = ref(args) [allow_failure]`, or a field read
+ * `const NAME = capture.path [?? default]`.
  */
 export function parseTestConst(t: TestLine): TestStepResult | null {
   const [kw, name, eq, value] = t.toks;
@@ -117,60 +133,21 @@ export function parseTestConst(t: TestLine): TestStepResult | null {
     const text = decodeTestString(t.filePath, value!.text.slice(1, -1), t.lineNo, t.col);
     return { step: { type: "test_const", name: name.text, value: text, loc }, next: t.cursor.next(t.at) };
   }
-  const call = refAt(t.toks, 3);
-  const tail = call ? callTail(t, call.next) : null;
-  if (!call || !tail) return null;
-  return { step: runStep(t, call.ref, tail, name.text), next: t.cursor.next(t.at) };
+  const call = callAt(t, 3);
+  if (call) return { step: { ...call.step, captureName: name.text, loc }, next: call.next };
+  if (!value) return null;
+  // `const deep = out.tiers.deep` / `const n = r.count ?? 0`: a field read, as in a def body.
+  const rhs = t.raw.slice(value.col - 1).trim();
+  const coalesce = coalesceFromText(rhs, t.filePath, t.lineNo, value.col);
+  if (coalesce) return { step: { type: "test_read", name: name.text, value: { kind: "coalesce", coalesce }, loc }, next: t.cursor.next(t.at) };
+  if (isBareDottedIdentifier(rhs)) {
+    return { step: { type: "test_read", name: name.text, value: { kind: "literal", raw: `"\${${rhs}}"` }, loc }, next: t.cursor.next(t.at) };
+  }
+  return null;
 }
 
 /** `ref(args) [allow_failure]` with no capture. */
 export function parseTestRun(t: TestLine): TestStepResult | null {
-  const call = refAt(t.toks, 0);
-  const tail = call ? callTail(t, call.next) : null;
-  if (!call || !tail) return null;
-  return { step: runStep(t, call.ref, tail), next: t.cursor.next(t.at) };
-}
-
-function runStep(
-  t: TestLine,
-  defRef: string,
-  tail: { argsRaw: string; allowFailure: boolean },
-  captureName?: string,
-): TestStepDef {
-  const args = tail.argsRaw ? parseTestCallArgs(t.filePath, tail.argsRaw, t.lineNo, t.col) : [];
-  return {
-    type: "test_run_def",
-    ...(captureName !== undefined ? { captureName } : {}),
-    defRef,
-    args: args.length > 0 ? args : undefined,
-    allowFailure: tail.allowFailure || undefined,
-    loc: { line: t.lineNo, col: t.col },
-  };
-}
-
-/** Parse comma-separated args from inside parentheses: "arg1", "arg2" */
-function parseTestCallArgs(filePath: string, argsRaw: string, lineNo: number, col: number): string[] {
-  const decodeTestArg = (token: string): string =>
-    token.startsWith('"') && token.endsWith('"') ? decodeTestString(filePath, token.slice(1, -1), lineNo, col) : token;
-  const args: string[] = [];
-  let current = "";
-  let inQuote = false;
-  for (let j = 0; j < argsRaw.length; j += 1) {
-    const ch = argsRaw[j];
-    if (ch === '"' && (j === 0 || argsRaw[j - 1] !== "\\")) {
-      inQuote = !inQuote;
-      current += ch;
-      continue;
-    }
-    if (ch === "," && !inQuote) {
-      const trimmed = current.trim();
-      if (trimmed) args.push(decodeTestArg(trimmed));
-      current = "";
-      continue;
-    }
-    current += ch;
-  }
-  const trimmed = current.trim();
-  if (trimmed) args.push(decodeTestArg(trimmed));
-  return args;
+  const call = callAt(t, 0);
+  return call ? { step: { ...call.step, loc: { line: t.lineNo, col: t.col } }, next: call.next } : null;
 }

@@ -689,10 +689,18 @@ export type TestStepDef =
       type: "test_run_def";
       captureName?: string;
       defRef: string;
-      args?: string[];
+      /** Call arguments, parsed like a call in a def body (`Arg`). */
+      args?: Arg[];
       allowFailure?: boolean;
       loc: SourceLoc;
     }
+  /**
+   * `const name = <capture>.<field path>` or `const name = <path> ?? <default>`:
+   * a field read from an earlier binding, typed like the same `const` in a def
+   * body. `value` is the `literal` (`"${path}"`) or `coalesce` Expr the def-body
+   * const parser produces.
+   */
+  | { type: "test_read"; name: string; value: Extract<Expr, { kind: "literal" | "coalesce" }>; loc: SourceLoc }
   | {
       type: "test_expect_contain";
       variable: string;

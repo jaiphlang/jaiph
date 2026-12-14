@@ -488,7 +488,7 @@ test("parseTestBlock: parses const capture with run and args", () => {
   ];
   const { testBlock } = parseTestBlock(...src(lines, 0));
   if (testBlock.steps[0].type === "test_run_def") {
-    assert.deepEqual(testBlock.steps[0].args, ["world"]);
+    assert.deepEqual(testBlock.steps[0].args, [{ kind: "literal", raw: '"world"' }]);
   }
 });
 
@@ -526,7 +526,7 @@ test("parseTestBlock: parses run with args", () => {
   ];
   const { testBlock } = parseTestBlock(...src(lines, 0));
   if (testBlock.steps[0].type === "test_run_def") {
-    assert.deepEqual(testBlock.steps[0].args, ["Alice"]);
+    assert.deepEqual(testBlock.steps[0].args, [{ kind: "literal", raw: '"Alice"' }]);
   }
 });
 
@@ -538,7 +538,10 @@ test("parseTestBlock: parses run with multiple args", () => {
   ];
   const { testBlock } = parseTestBlock(...src(lines, 0));
   if (testBlock.steps[0].type === "test_run_def") {
-    assert.deepEqual(testBlock.steps[0].args, ["prod", "v2"]);
+    assert.deepEqual(testBlock.steps[0].args, [
+      { kind: "literal", raw: '"prod"' },
+      { kind: "literal", raw: '"v2"' },
+    ]);
   }
 });
 
