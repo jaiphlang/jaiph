@@ -75,6 +75,63 @@ test("static token: the Bearer scheme is matched case-insensitively (RFC 7235)",
   }
 });
 
+// === static token in a configurable header (JAIPH_SERVE_TOKEN_HEADER) ===
+
+test("token header: the token as the header's whole value authenticates the operator", async () => {
+  const auth = createAuthenticator({ token: "s3cret", tokenHeader: "X-Jaiph-Token" });
+  assert.equal(auth.mode, "static");
+  assert.equal(auth.tokenHeader, "x-jaiph-token", "the name is lowercased to match Node's header keys");
+  const ok = await auth.authenticate(undefined, "s3cret");
+  assert.ok(ok.ok);
+  if (ok.ok) assert.equal(ok.principal.subject, "operator");
+});
+
+test("token header: a wrong, prefixed, or empty header value is 401", async () => {
+  const auth = createAuthenticator({ token: "s3cret", tokenHeader: "X-Jaiph-Token" });
+  for (const value of ["nope", "s3cret-longer", "Bearer s3cret", ""]) {
+    const res = await auth.authenticate(undefined, value);
+    assert.equal(res.ok, false, `value ${JSON.stringify(value)} must fail`);
+    if (!res.ok) assert.equal(res.status, 401);
+  }
+});
+
+test("token header: Authorization still works when set, and either credential may carry the token", async () => {
+  const auth = createAuthenticator({ token: "s3cret", tokenHeader: "X-Jaiph-Token" });
+  assert.ok((await auth.authenticate("Bearer s3cret")).ok);
+  assert.ok((await auth.authenticate("Bearer wrong", "s3cret")).ok);
+  assert.ok((await auth.authenticate("Bearer s3cret", "wrong")).ok);
+  assert.equal((await auth.authenticate("Bearer wrong", "wrong")).ok, false);
+});
+
+test("token header: ignored when unset (static mode reads Authorization only)", async () => {
+  const auth = createAuthenticator({ token: "s3cret" });
+  assert.equal(auth.tokenHeader, undefined);
+  assert.equal((await auth.authenticate(undefined, "s3cret")).ok, false);
+});
+
+test("token header: startup errors for OIDC mode, a missing token, and a forbidden or invalid name", () => {
+  const oidc = { issuer: "https://issuer.example", audience: "jaiph" };
+  assert.throws(
+    () => createAuthenticator({ token: "s3cret", tokenHeader: "X-Jaiph-Token", oidc }),
+    /^Error: JAIPH_SERVE_TOKEN_HEADER applies only to the static JAIPH_SERVE_TOKEN mode, not to OIDC$/,
+  );
+  assert.throws(
+    () => createAuthenticator({ oidc, tokenHeader: "X-Jaiph-Token" }),
+    /applies only to the static JAIPH_SERVE_TOKEN mode/,
+  );
+  assert.throws(
+    () => createAuthenticator({ tokenHeader: "X-Jaiph-Token" }),
+    /^Error: JAIPH_SERVE_TOKEN_HEADER requires JAIPH_SERVE_TOKEN to be set$/,
+  );
+  for (const name of ["Authorization", "cookie", "HOST", "", "X Bad", "X:Token", "X-Tok\n"]) {
+    assert.throws(
+      () => createAuthenticator({ token: "s3cret", tokenHeader: name }),
+      /must be a valid HTTP header name other than Authorization, Cookie, or Host$/,
+      `name ${JSON.stringify(name)} must be refused`,
+    );
+  }
+});
+
 test("empty JAIPH_SERVE_TOKEN fails startup instead of silently selecting open mode", () => {
   // An empty string (e.g. an unset `${VAR}` in a compose file) must fail closed.
   assert.throws(() => createAuthenticator({ token: "" }), /JAIPH_SERVE_TOKEN is set but empty/);

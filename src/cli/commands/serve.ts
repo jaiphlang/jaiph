@@ -48,7 +48,7 @@ function intEnv(raw: string | undefined, name: string, fallback: number, min: nu
 }
 
 const SERVE_USAGE =
-  "Usage: jaiph serve [--host <addr>] [--port <n>] [--workspace <dir>] [--allow-anonymous] [--env KEY[=VALUE]]... <file.jh>\n\n" +
+  "Usage: jaiph serve [--host <addr>] [--port <n>] [--workspace <dir>] [--allow-anonymous] [--token-header <name>] [--env KEY[=VALUE]]... <file.jh>\n\n" +
   "Serve the file's defs as an HTTP API with a generated OpenAPI 3.1 document\n" +
   "and an embedded Swagger UI. Anything that speaks HTTP can invoke tested workflows\n" +
   "and inspect their runs.\n\n" +
@@ -91,6 +91,9 @@ const SERVE_USAGE =
   "  --port <n>         listen port (default: 5247)\n" +
   "  --allow-anonymous  bind a non-loopback address with no auth (default bind is already\n" +
   "                     open). Ignored when JAIPH_SERVE_TOKEN or OIDC is set.\n" +
+  "  --token-header <name>  also accept JAIPH_SERVE_TOKEN as this header's whole value (no\n" +
+  "                     Bearer prefix), for proxies that strip Authorization. Static token\n" +
+  "                     mode only. Env: JAIPH_SERVE_TOKEN_HEADER (the flag wins).\n" +
   "  --workspace <dir>  workspace root for import resolution (default: auto-detect)\n" +
   "  --env KEY=VALUE    grant KEY to matching `use` clauses on every run (repeatable); --env KEY forwards the host value.\n" +
   "  -h, --help         show this help\n\n" +
@@ -119,6 +122,8 @@ export async function runServe(rest: string[]): Promise<number> {
   if ("code" in pre) return pre.code;
   const { parsed, log } = pre.args;
   const { host: hostArg, port: portArg, allowAnonymous } = parsed;
+  // Extra static-token header for proxies that strip Authorization; flag beats env.
+  const tokenHeader = parsed.tokenHeader ?? process.env.JAIPH_SERVE_TOKEN_HEADER;
 
   const host = hostArg ?? DEFAULT_HOST;
   const port = portArg === undefined ? DEFAULT_PORT : Number(portArg);
@@ -142,8 +147,8 @@ export async function runServe(rest: string[]): Promise<number> {
   }
   const authConfig: AuthConfig =
     oidcIssuer && oidcAudience
-      ? { token, oidc: { issuer: oidcIssuer, audience: oidcAudience, jwksUri: oidcJwksUri || undefined } }
-      : { token };
+      ? { token, tokenHeader, oidc: { issuer: oidcIssuer, audience: oidcAudience, jwksUri: oidcJwksUri || undefined } }
+      : { token, tokenHeader };
   let authenticator: Authenticator;
   try {
     // Fails closed on a misconfigured secret (e.g. an empty JAIPH_SERVE_TOKEN).
@@ -354,6 +359,7 @@ export async function runServe(rest: string[]): Promise<number> {
   log(
     `jaiph serve: auth mode ${authenticator.mode}` +
       (authenticator.mode === "oidc" ? ` (issuer ${oidcIssuer}, audience ${oidcAudience})` : "") +
+      (authenticator.tokenHeader ? ` (token also accepted in header ${authenticator.tokenHeader})` : "") +
       `; docs ${exposeDocs ? "exposed at /docs + /openapi.json" : "hidden (JAIPH_SERVE_EXPOSE_DOCS=false)"}.`,
   );
   log(

@@ -215,6 +215,14 @@ test("parseArgs: --allow-anonymous is a serve-only boolean flag", () => {
   assert.throws(() => parseArgs(["--allow-anonymous=1", "flow.jh"], "serve"), /--allow-anonymous does not take a value/);
 });
 
+test("parseArgs: --token-header is a serve-only value flag", () => {
+  assert.equal(parseArgs(["--token-header", "X-Jaiph-Token", "flow.jh"], "serve").tokenHeader, "X-Jaiph-Token");
+  assert.equal(parseArgs(["--token-header=X-Jaiph-Token", "flow.jh"], "serve").tokenHeader, "X-Jaiph-Token");
+  assert.equal(parseArgs(["flow.jh"], "serve").tokenHeader, undefined);
+  assert.throws(() => parseArgs(["--token-header"], "serve"), /--token-header requires a value/);
+  assert.throws(() => parseArgs(["--token-header", "X", "flow.jh"], "run"), /--token-header is not a jaiph run flag.*jaiph serve/);
+});
+
 test("parseArgs: run rejects serve's transport flags, naming the owning command", () => {
   assert.throws(() => parseArgs(["--host", "0.0.0.0", "flow.jh"], "run"), /--host is not a jaiph run flag.*jaiph serve/);
   assert.throws(() => parseArgs(["--port", "8080", "flow.jh"], "run"), /--port is not a jaiph run flag.*jaiph serve/);

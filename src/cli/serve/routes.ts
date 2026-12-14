@@ -44,7 +44,11 @@ export async function dispatch(ctx: ServeContext, req: ServeRequest): Promise<Se
     // on a method mismatch), then enforce the method and capability. Only the
     // handler call needs the request-identity scope; the 405/403 shapes do not.
     if (!methodOk && route.strictMethod === false) continue;
-    const auth = await ctx.auth.authenticate(req.headers["authorization"]);
+    const tokenHeader = ctx.auth.tokenHeader;
+    const auth = await ctx.auth.authenticate(
+      req.headers["authorization"],
+      tokenHeader ? req.headers[tokenHeader] : undefined,
+    );
     if (!auth.ok) return errorResponse(auth.status, auth.code, auth.message);
     if (!methodOk) return methodNotAllowed();
     // "mcp" and "authed" require auth but no single capability (the MCP handler

@@ -17,7 +17,7 @@ export function printUsage(): void {
       "  jaiph graph [--def <name>] [-d <n|all>] [-i <n|all>] [-l] [--workspace <dir>] <file.jh>  # print a def's execution flow as a Mermaid flowchart",
       "  jaiph mcp [--workspace <dir>] [--env KEY[=VALUE]]... <file.jh>  # serve the file's defs as MCP tools over stdio (alias: jaiph --mcp)",
       "  jaiph usage [--json] [--backend claude|cursor|codex]  # report the agent credential's plan usage",
-      "  jaiph serve [--host <addr>] [--port <n>] [--workspace <dir>] [--allow-anonymous] [--env KEY[=VALUE]]... <file.jh>  # serve defs as an HTTP API + OpenAPI + Swagger UI",
+      "  jaiph serve [--host <addr>] [--port <n>] [--workspace <dir>] [--allow-anonymous] [--token-header <name>] [--env KEY[=VALUE]]... <file.jh>  # serve defs as an HTTP API + OpenAPI + Swagger UI",
       "",
       "Global options:",
       "  -h, --help     show this usage (jaiph --help) — each subcommand also accepts -h / --help",
@@ -93,6 +93,8 @@ export function printUsage(): void {
       "  --port <n>         listen port (default: 5247)",
       "  --allow-anonymous  bind a non-loopback address with no auth (default bind is already",
       "                     open). Ignored when JAIPH_SERVE_TOKEN or OIDC is set.",
+      "  --token-header <name>  also accept JAIPH_SERVE_TOKEN as this header's whole value, for",
+      "                     proxies that strip Authorization (env JAIPH_SERVE_TOKEN_HEADER).",
       "  --workspace <dir>  workspace root for import resolution (default: auto-detect).",
       "  --env KEY=VALUE    grant KEY to matching `use` clauses on every run (repeatable); --env KEY forwards the host value.",
       "",
@@ -224,6 +226,8 @@ export interface ParsedArgs {
   host?: string;
   /** `jaiph serve` listen port (kept as raw string; the command validates it). */
   port?: string;
+  /** `jaiph serve` extra header carrying the static token (validated by the command). */
+  tokenHeader?: string;
   /** Repeatable `--env` passthrough entries, in flag order. */
   env: EnvSpec[];
   positional: string[];
@@ -246,6 +250,7 @@ export const FLAG_COMMANDS: Record<string, CliCommand[]> = {
   "--allow-anonymous": ["serve"],
   "--host": ["serve"],
   "--port": ["serve"],
+  "--token-header": ["serve"],
 };
 
 /**
@@ -274,6 +279,7 @@ export function parseArgs(args: string[], command: CliCommand = "run"): ParsedAr
   let allowAnonymous: boolean | undefined;
   let host: string | undefined;
   let port: string | undefined;
+  let tokenHeader: string | undefined;
   const env: EnvSpec[] = [];
   const positional: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
@@ -317,7 +323,7 @@ export function parseArgs(args: string[], command: CliCommand = "run"): ParsedAr
     }
 
     // `jaiph serve` listen address flags.
-    if (name === "--host" || name === "--port") {
+    if (name === "--host" || name === "--port" || name === "--token-header") {
       let val: string | undefined;
       if (inlineValue !== undefined) {
         val = inlineValue;
@@ -329,7 +335,8 @@ export function parseArgs(args: string[], command: CliCommand = "run"): ParsedAr
         throw new Error(`${name} requires a value`);
       }
       if (name === "--host") host = val;
-      else port = val;
+      else if (name === "--port") port = val;
+      else tokenHeader = val;
       continue;
     }
 
@@ -366,5 +373,5 @@ export function parseArgs(args: string[], command: CliCommand = "run"): ParsedAr
 
     positional.push(arg);
   }
-  return { target, raw, workspace, allowAnonymous, host, port, env, positional };
+  return { target, raw, workspace, allowAnonymous, host, port, tokenHeader, env, positional };
 }
