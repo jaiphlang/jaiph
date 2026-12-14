@@ -342,3 +342,24 @@ test("a trailing `#` comment after a statement scopes as a line comment", async 
     "`#` inside a string is not a comment",
   );
 });
+
+test("`true` / `false` on the right of `if` / `else if` and as match arms scope as booleans", async () => {
+  const t = await tokenizeSource(
+    [
+      "export def main(r) {",
+      "  if r.ok == true {",
+      '    log "a"',
+      "  } else if r.ok != false {",
+      '    log "b"',
+      "  }",
+      '  const m = match r.ok { true => "T", false => "F", _ => "?" }',
+      "}",
+    ].join("\n"),
+  );
+  // The operand carries the conditional meta scope only when the whole `if` /
+  // `else if` pattern matched the boolean operand.
+  assert.ok(hasScope(t, "true", "meta.conditional.if.jaiph"), "`if r.ok == true` must match the if pattern");
+  assert.ok(hasScope(t, "false", "meta.conditional.elseif.jaiph"), "`else if r.ok != false` must match the else-if pattern");
+  assert.ok(scopeCount(t, "true", "constant.language.boolean.jaiph") >= 2, "`true` operand and arm must scope as booleans");
+  assert.ok(scopeCount(t, "false", "constant.language.boolean.jaiph") >= 2, "`false` operand and arm must scope as booleans");
+});

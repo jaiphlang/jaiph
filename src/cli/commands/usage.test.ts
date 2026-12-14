@@ -14,7 +14,11 @@ import type { AgentBackend } from "../../runtime";
 // `jaiph usage --json` (runUsage) and `GET /usage` (ServeHandler) — and the two
 // must print the same object.
 
+// Deadline for the timeout cases (it appears in their error text). Every other
+// case gets a generous deadline so a loaded CI machine spawning the fake binary
+// cannot turn a fast answer into a spurious timeout.
 const TIMEOUT_MS = 400;
+const OK_TIMEOUT_MS = 10_000;
 const NOW = Date.UTC(2026, 11, 12, 10, 0, 0);
 const GOOD_KEY = "good-key-0123456789";
 const SECRET = "sk-secret-value-abcdef123456";
@@ -58,17 +62,17 @@ function envWith(extra: Record<string, string>, binDir?: string): NodeJS.Process
   return { ...env, ...extra };
 }
 
-async function viaCli(backend: AgentBackend, env: NodeJS.ProcessEnv): Promise<string> {
+async function viaCli(backend: AgentBackend, env: NodeJS.ProcessEnv, timeoutMs = OK_TIMEOUT_MS): Promise<string> {
   const out: string[] = [];
   const sink = { write: (t: string) => out.push(t) };
-  assert.equal(await runUsage(["--json", "--backend", backend], env, { timeoutMs: TIMEOUT_MS, nowMs: NOW }, sink), 0);
+  assert.equal(await runUsage(["--json", "--backend", backend], env, { timeoutMs, nowMs: NOW }, sink), 0);
   return out.join("");
 }
 
 type ServeRequest = Parameters<ServeHandler["handleRequest"]>[0];
 
 const TOKEN = "serve-token";
-function handlerFor(env: NodeJS.ProcessEnv, defaultBackend: AgentBackend = "cursor"): ServeHandler {
+function handlerFor(env: NodeJS.ProcessEnv, defaultBackend: AgentBackend = "cursor", timeoutMs = OK_TIMEOUT_MS): ServeHandler {
   return new ServeHandler({
     version: "0.0.0-test",
     serverTitle: "t",
@@ -77,7 +81,7 @@ function handlerFor(env: NodeJS.ProcessEnv, defaultBackend: AgentBackend = "curs
     now: () => new Date(NOW).toISOString(),
     getTools: () => [],
     callTool: async () => ({ ok: true, text: "", exitStatus: 0 }) as never,
-    readUsage: (b) => readAgentUsage(b ?? defaultBackend, env, { timeoutMs: TIMEOUT_MS, nowMs: NOW }),
+    readUsage: (b) => readAgentUsage(b ?? defaultBackend, env, { timeoutMs, nowMs: NOW }),
   });
 }
 
@@ -91,8 +95,8 @@ function usageReq(query: string, auth: string | null = `Bearer ${TOKEN}`): Serve
   };
 }
 
-async function viaServe(backend: AgentBackend, env: NodeJS.ProcessEnv): Promise<string> {
-  const res = await handlerFor(env).handleRequest(usageReq(`backend=${backend}`));
+async function viaServe(backend: AgentBackend, env: NodeJS.ProcessEnv, timeoutMs = OK_TIMEOUT_MS): Promise<string> {
+  const res = await handlerFor(env, "cursor", timeoutMs).handleRequest(usageReq(`backend=${backend}`));
   assert.equal(res.status, 200);
   assert.equal(res.headers["content-type"], "application/json");
   return `${res.body}\n`;
@@ -220,11 +224,12 @@ const CASES: Case[] = [
 ];
 
 for (const c of CASES) {
+  const timeoutMs = c.name.endsWith(": timeout") ? TIMEOUT_MS : OK_TIMEOUT_MS;
   test(`jaiph usage --json: ${c.name}`, async () => {
-    assert.equal(await viaCli(c.backend, c.env()), `${JSON.stringify(c.expected)}\n`);
+    assert.equal(await viaCli(c.backend, c.env(), timeoutMs), `${JSON.stringify(c.expected)}\n`);
   });
   test(`GET /usage: ${c.name}`, async () => {
-    assert.equal(await viaServe(c.backend, c.env()), `${JSON.stringify(c.expected)}\n`);
+    assert.equal(await viaServe(c.backend, c.env(), timeoutMs), `${JSON.stringify(c.expected)}\n`);
   });
 }
 

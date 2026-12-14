@@ -4,7 +4,7 @@ import { expandType, expandErrorMessage } from "../type-world";
 import { checkLiteralAgainst, inferExprType, inferLiteralType, toTypeExpr, type LiteralTypeCtx } from "./validate-literal";
 import { validatePromptDefBody } from "./validate-prompt-def";
 import { defReturnRecordType, returnsType, validateScriptReturns } from "./validate-types";
-import { constRecordType, optionalUseMessage, resolveForSource, resolveSourceInfo, wholeInterpolationPath } from "./validate-field-path";
+import { constRecordType, isBooleanType, optionalUseMessage, resolveForSource, resolveSourceInfo, wholeInterpolationPath } from "./validate-field-path";
 import { checkFoldInit, checkFoldReturn, expandFoldAccType, foldElementType, rejectAsyncInFold } from "./validate-fold";
 import { checkParamDefault } from "./validate-param-default";
 import { validateDefConfig } from "./validate-config";
@@ -513,7 +513,8 @@ export function validateDef(
           const src = resolveForSource(s.sourceVar, forCtx, flatVars(scope));
           if (src.kind === "array") el = src.element;
         }
-        if (el && (el.kind === "record" || el.kind === "array" || el.kind === "enum")) {
+        if (el && (el.kind === "record" || el.kind === "array" || el.kind === "enum" || isBooleanType(el))) {
+          // A `boolean` element binds its type too, so `if x == true` checks.
           body.recordTypes.set(s.iterVar, el);
         } else if (isDefiniteNumber(el)) {
           // `for n in r.counts` over a `[number]` — `n` is a valid index name.

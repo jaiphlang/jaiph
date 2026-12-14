@@ -105,6 +105,7 @@ export function inlineText(expr: Extract<Expr, { kind: "inline_script" }>): stri
 export function patternText(p: MatchPatternDef): string {
   if (p.kind === "string_literal") return `"${p.value}"`;
   if (p.kind === "regex") return `/${p.source}/`;
+  if (p.kind === "boolean") return String(p.value);
   if (p.kind === "wildcard") return "_";
   return p.patterns.map(patternText).join(" | ");
 }
@@ -112,8 +113,12 @@ export function patternText(p: MatchPatternDef): string {
 /** `subject == "value"` / `subject =~ /re/` / `subject < 7` for an `if` diamond. */
 export function conditionText(step: Extract<StepDef, { type: "if" }>): string {
   const o = step.operand;
-  const operand =
-    o.kind === "string_literal" ? `"${o.value}"` : o.kind === "regex" ? `/${o.source}/` : o.kind === "number" ? o.raw : o.path;
+  let operand: string;
+  if (o.kind === "string_literal") operand = `"${o.value}"`;
+  else if (o.kind === "regex") operand = `/${o.source}/`;
+  else if (o.kind === "number") operand = o.raw;
+  else if (o.kind === "boolean") operand = String(o.value);
+  else operand = o.path;
   return `${step.subject} ${step.operator} ${operand}`;
 }
 

@@ -148,7 +148,9 @@ export default [
       // params before layering config (so `${p.a.b}` reads the record) and turns an
       // unknown interpolated backend into a def failure; `configRefReader` adapts the
       // private `readOptionalSource` (and `Scope`) for config interpolation.
-      "max-lines": ["error", { max: 2421, skipBlankLines: true, skipComments: true }],
+      // 2421 -> 2415: boolean conditions — the pure `patternMatches` match-arm
+      // predicate moves to condition-eval.ts next to the `if` comparison it mirrors.
+      "max-lines": ["error", { max: 2415, skipBlankLines: true, skipComments: true }],
     },
   },
   {

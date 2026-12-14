@@ -73,6 +73,11 @@ function mockPromptBlock(
     fail(t.filePath, "mock prompt block must have at least one arm", t.lineNo);
   }
   for (const arm of arms) {
+    // A mock arm matches prompt text, which is never a boolean.
+    const pats = arm.pattern.kind === "alternation" ? arm.pattern.patterns : [arm.pattern];
+    if (pats.some((p) => p.kind === "boolean")) {
+      fail(t.filePath, 'mock prompt arm pattern must be a string literal ("..."), regex (/…/), or wildcard (_)', t.lineNo);
+    }
     const body = arm.body;
     if (body.kind === "literal" && !body.tripleQuoted && body.raw.startsWith('"') && body.raw.endsWith('"')) {
       rejectRemovedEscapes(t.filePath, body.raw.slice(1, -1), "test", t.lineNo);

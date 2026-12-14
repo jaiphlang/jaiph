@@ -627,6 +627,10 @@ if r.score < 7 {
   logwarn "low score"
 }
 
+if r.ok == true {
+  log "passed"
+}
+
 if status == "ok" {
   log "healthy"
 } else if status == "warn" {
@@ -639,7 +643,8 @@ if status == "ok" {
 | Aspect | Rule |
 |---|---|
 | Subject | Bare identifier or deep record field access `r.a.b.c` (including `xs.length` and a `?? <default>` coalesce). Comparing an enum-typed field against a literal checks the literal, and comparing a whole record / array is `E_VALIDATE` — see [Dot notation](#prompt-agent-interaction). |
-| Operators | `==`, `!=` with a double-quoted string **or a number**; `=~`, `!~` with `/regex/`; `<`, `<=`, `>`, `>=` with a number. Numeric operators compare as JSON numbers (so `1.0 == 1`), and both sides must be statically `number` or it is `E_VALIDATE` (`"r.title" is a string; < compares numbers`). A number operand is a literal (`7`, `0.5`, `-1`); `<` / `<=` / `>` / `>=` also take a `number`-typed name or field path on the right (`if r.a < r.b`), while `==` / `!=` take a number literal only (a bare name stays `E_PARSE`). An optional side needs `?? <default>`. There is no arithmetic (`+ - * /` is `E_PARSE`: `arithmetic is not supported; compute it in a script`) — compute values in a `script`. Mixing an operator with the wrong operand kind is `E_PARSE`. |
+| Operators | `==`, `!=` with a double-quoted string, a number, or `true` / `false`; `=~`, `!~` with `/regex/`; `<`, `<=`, `>`, `>=` with a number. Numeric operators compare as JSON numbers (so `1.0 == 1`), and both sides must be statically `number` or it is `E_VALIDATE` (`"r.title" is a string; < compares numbers`). A number operand is a literal (`7`, `0.5`, `-1`); `<` / `<=` / `>` / `>=` also take a `number`-typed name or field path on the right (`if r.a < r.b`), while `==` / `!=` take a number literal only (a bare name stays `E_PARSE`). An optional side needs `?? <default>`. There is no arithmetic (`+ - * /` is `E_PARSE`: `arithmetic is not supported; compute it in a script`) — compute values in a `script`. Mixing an operator with the wrong operand kind is `E_PARSE`. |
+| Booleans | `==` and `!=` take `true` or `false` when the subject is statically `boolean` (`if r.ok == true`, `if r.ok != false`). Any other subject is `E_VALIDATE`, and the message names its type (`"r.id" is a string; == true compares booleans`). An optional boolean needs `?? <default>`, e.g. `if r.done ?? false == true`. Comparing a `boolean` subject with a string literal is also `E_VALIDATE` (`"r.ok" is a boolean; compare it with true or false, not a string: r.ok == true`). An untyped (string) subject still compares with string literals. A condition has no truthiness, so a bare `if r.ok {` is `E_PARSE`, and the message suggests `if r.ok == true {`. |
 | `else` / `else if` | Optional. `} else {` and each `} else if <cond> {` must be on a single line (the closing `}` of the previous arm and the keyword share the line). An `else if` chain of any depth is sugar that desugars to nested `if`/`else`; each `else if` uses the same condition grammar as `if`. An empty `else if` body, an `else if` without a condition, or an `else if` split onto its own line is `E_PARSE`. |
 | Value production | `if` is a statement. For value branching use `match`. |
 | Async handles | Resolved before the comparison. |
@@ -659,7 +664,7 @@ match cmd {
 | Aspect | Rule |
 |---|---|
 | Subject | Bare identifier or deep record field access `r.a.b.c`. `$var` / `${var}` is `E_PARSE`. On an enum-typed field every string arm must be one of the enum's values; matching a whole record / array is `E_VALIDATE` — see [Dot notation](#prompt-agent-interaction). |
-| Patterns | String literal (exact equality), `/regex/`, or `_` (wildcard — exactly one required). |
+| Patterns | String literal (exact equality), `/regex/`, `true` / `false`, or `_` (wildcard — exactly one required). `true` / `false` arms need a statically `boolean` subject, and a string arm on a `boolean` subject is `E_VALIDATE` — the same rules as the [`if` booleans](#if-conditional-guard). `mock prompt` arms do not take `true` / `false`. |
 | Alternation | `"a" \| "b" \| /^c/ => body` — pipe-separated string literals and/or regexes share one arm, which matches if **any** alternand matches (OR). String and regex alternands may be mixed. Arm order still decides ties (first matching arm wins). `_` cannot participate (`_ \| "x"` / `"x" \| _` are `E_PARSE`); a trailing `\|` before `=>` is `E_PARSE`. |
 | Arm delimiter | Two forms, with different delimiters. In the multiline block form (`match x { … }` spread over its own lines) arms are one per line, or `;` to place several on one line, and commas are `E_PARSE`. In the compact one-line form (`const x = match s { "a" => "b", _ => "c" }`) arms are comma-separated, and `;` or a newline is `E_PARSE`. Only a comma outside a call's parentheses separates arms, so a comma inside a call's arguments (`f(x, y)`) stays in one arm. An unbalanced `(` is `E_PARSE` at the arm body's column. |
 | Arm bodies | Exactly one of: string literal, triple-quoted block, bare in-scope identifier, dotted field (`result.field`), `${…}`, a call `ref(…)` / `alias.ref(…)`, or `fail "…"`. The same forms apply in `mock prompt { … }` blocks. |
@@ -763,7 +768,7 @@ a call, a prompt, or `async` plus a call or prompt.
 | Result type | `[T]`, where `T` is the element's static type. An array cannot hold an absent value, so a `T?` element (an optional field or an index) is `E_VALIDATE` unless coalesced: `[f.owner ?? "-" for f in xs]`. With an annotation (`const xs: [Item] = […]`) the result is checked like an array literal. |
 | Source | Must be an array, exactly like a block [`for`](#for-iterate-the-elements-of-an-array). An optional array source needs `?? []`. |
 | Element | Anything a record-literal field can hold: a field path, a `??` coalesce, a literal, a record or array literal, a string with interpolation, a call, or `async` plus a call / prompt. |
-| Filter | Reuses the [`if` condition](#if-conditional-guard) exactly — string / number `==` `!=`, regex `=~` `!~`, and numeric `<` `<=` `>` `>=` (`[i.note for i in r.issues if i.severity >= 3]`) — with the loop variable in scope. A filtered-out element runs no step. |
+| Filter | Reuses the [`if` condition](#if-conditional-guard) exactly — string / number / `true` / `false` `==` `!=`, regex `=~` `!~`, and numeric `<` `<=` `>` `>=` (`[i.note for i in r.issues if i.severity >= 3]`, `[x.id for x in xs if x.ok == true]`) — with the loop variable in scope. A filtered-out element runs no step. |
 | Sequential | Without `async`, elements run in input order. Each kept element is its own node in the run tree labelled with its index (`[0]`, `[1]`, …); the element's call / prompt runs as that node's only child and **keeps its real name** (`[0]` → `script review`), so names and the index both survive in the progress tree, `run_summary.jsonl` (the `[i]` node carries an `index`), OTEL spans, and serve run trees. A filtered-out index runs no node. An empty source gives `[]`. |
 | Per-element `async` | `[async f(x) for x in xs]` follows the join rules of [async record-literal fields](#record-literals): every branch starts in input order, the comprehension waits for all of them (no cancellation), results stay in input order, and a failure reports the first failing element by index. Each element still gets its own `[i]` node with the named call as its child. The filter runs before an element starts. `catch` / `recover` on the step is disallowed, as for literals. |
 | Concurrency | At most [`run.max_async`](configuration.md#concurrency-cap-for-async-branches) branches run at once. |

@@ -840,7 +840,7 @@
         {
           "comment": "else if IDENT[.field] op operand {",
           "name": "meta.conditional.elseif.jaiph",
-          "match": "\\b(else\\s+if)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)(?:(\\.)([A-Za-z_][A-Za-z0-9_]*))?\\s*(==|!=|=~|!~)\\s*(?:(\"(?:\\\\.|[^\"\\\\])*\")|(/[^/]+/))",
+          "match": "\\b(else\\s+if)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)(?:(\\.)([A-Za-z_][A-Za-z0-9_]*))?\\s*(==|!=|=~|!~)\\s*(?:(\"(?:\\\\.|[^\"\\\\])*\")|(/[^/]+/)|\\b(true|false)\\b)",
           "captures": {
             "1": { "name": "keyword.control.conditional.jaiph" },
             "2": { "name": "variable.other.jaiph" },
@@ -848,13 +848,14 @@
             "4": { "name": "variable.other.member.jaiph" },
             "5": { "name": "keyword.operator.comparison.jaiph" },
             "6": { "name": "string.quoted.double.jaiph" },
-            "7": { "name": "string.regexp.jaiph" }
+            "7": { "name": "string.regexp.jaiph" },
+            "8": { "name": "constant.language.boolean.jaiph" }
           }
         },
         {
-          "comment": "if IDENT[.field] op operand {",
+          "comment": "if IDENT[.field] op operand { — operand is a string, regex, or true / false",
           "name": "meta.conditional.if.jaiph",
-          "match": "\\b(if)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)(?:(\\.)([A-Za-z_][A-Za-z0-9_]*))?\\s*(==|!=|=~|!~)\\s*(?:(\"(?:\\\\.|[^\"\\\\])*\")|(/[^/]+/))",
+          "match": "\\b(if)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)(?:(\\.)([A-Za-z_][A-Za-z0-9_]*))?\\s*(==|!=|=~|!~)\\s*(?:(\"(?:\\\\.|[^\"\\\\])*\")|(/[^/]+/)|\\b(true|false)\\b)",
           "captures": {
             "1": { "name": "keyword.control.conditional.jaiph" },
             "2": { "name": "variable.other.jaiph" },
@@ -862,7 +863,8 @@
             "4": { "name": "variable.other.member.jaiph" },
             "5": { "name": "keyword.operator.comparison.jaiph" },
             "6": { "name": "string.quoted.double.jaiph" },
-            "7": { "name": "string.regexp.jaiph" }
+            "7": { "name": "string.regexp.jaiph" },
+            "8": { "name": "constant.language.boolean.jaiph" }
           }
         }
       ]

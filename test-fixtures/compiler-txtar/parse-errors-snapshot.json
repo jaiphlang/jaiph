@@ -725,7 +725,7 @@
     "line": 4,
     "col": 1,
     "code": "E_PARSE",
-    "message": "match pattern must be a string literal (\"...\"), regex (/…/), or wildcard (_)"
+    "message": "match pattern must be a string literal (\"...\"), regex (/…/), true, false, or wildcard (_)"
   },
   "match: unterminated match block": {
     "file": "input.jh",
@@ -2258,14 +2258,14 @@
     "line": 2,
     "col": 6,
     "code": "E_PARSE",
-    "message": "if needs a comparison: if <name> == \"value\" { … }"
+    "message": "if needs a comparison: if a == true { … } for a boolean, or if a == \"value\" { … }"
   },
   "if with a non-literal right operand": {
     "file": "input.jh",
     "line": 2,
     "col": 11,
     "code": "E_PARSE",
-    "message": "if right side must be a string or regex literal: if <name> == \"value\" { … }"
+    "message": "if right side must be a string, regex, number, true or false literal: if <name> == \"value\" { … }"
   },
   "an untyped parameter default needs a type": {
     "file": "input.jh",

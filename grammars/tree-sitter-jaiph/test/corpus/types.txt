@@ -180,3 +180,42 @@ prompt ask(name: string = "world") = "Hi"
   (string)
   (operator)
   (string))
+
+==================
+Boolean comparisons and true / false match arms
+==================
+
+if r.ok == true {
+  log "a"
+} else if r.ok != false {
+  log "b"
+}
+const ids = [x.id for x in xs if x.ok == true]
+const m = match r.ok { true => "T", false => "F", _ => "?" }
+
+---
+
+(source_file
+  (qualified_identifier)
+  (operator)
+  (string)
+  (qualified_identifier)
+  (operator)
+  (string)
+  (identifier)
+  (operator)
+  (qualified_identifier)
+  (identifier)
+  (identifier)
+  (qualified_identifier)
+  (operator)
+  (identifier)
+  (operator)
+  (qualified_identifier)
+  (operator)
+  (string)
+  (operator)
+  (string)
+  (identifier)
+  (operator)
+  (string))
