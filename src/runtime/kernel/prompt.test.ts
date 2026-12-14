@@ -16,6 +16,7 @@ import {
   BACKEND_DEFAULT_MODEL_LABEL,
   resolveModel,
   resolvePromptConfig,
+  resolvePromptStepName,
   type PromptConfig,
 } from "./prompt";
 
@@ -29,11 +30,22 @@ describe("resolveConfig", () => {
     delete process.env.JAIPH_AGENT_CLAUDE_FLAGS;
     delete process.env.JAIPH_PROMPT_FINAL_FILE;
     const config = resolveConfig();
-    assert.equal(config.backend, "cursor");
+    assert.equal(config.backend, "claude");
     assert.equal(config.agentCommand, "cursor-agent");
     assert.equal(config.model, "");
     assert.deepEqual(config.cursorFlags, []);
     assert.deepEqual(config.claudeFlags, []);
+    Object.assign(process.env, saved);
+  });
+
+  it("defaults to cursor when an agent command is set without a backend", () => {
+    const saved = { ...process.env };
+    delete process.env.JAIPH_AGENT_BACKEND;
+    process.env.JAIPH_AGENT_COMMAND = "my-agent --flag";
+    const config = resolveConfig();
+    assert.equal(config.backend, "cursor");
+    assert.equal(resolvePromptStepName(config), "my-agent");
+    delete process.env.JAIPH_AGENT_COMMAND;
     Object.assign(process.env, saved);
   });
 

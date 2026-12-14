@@ -161,7 +161,7 @@ test("no backend, no prompt — silent", () => {
   assert.deepEqual(r, { errors: [], warnings: [] });
 });
 
-test("no agent.backend configured, cursor default, no CURSOR_API_KEY, prompt used → warn only", () => {
+test("no agent.backend configured → claude default, no credential check", () => {
   const mod = emptyModule(ENTRY);
   mod.defs = [workflow("main", undefined, [promptStep()])];
   const r = preflightAgentCredentials({
@@ -169,7 +169,30 @@ test("no agent.backend configured, cursor default, no CURSOR_API_KEY, prompt use
     inputAbs: ENTRY,
     runtimeEnv: {},
   });
+  assert.deepEqual(r, { errors: [], warnings: [] });
+});
+
+test("agent.command without agent.backend → cursor default, no CURSOR_API_KEY → warn only", () => {
+  const mod = emptyModule(ENTRY, { agent: { command: "my-agent" } });
+  mod.defs = [workflow("main", undefined, [promptStep()])];
+  const r = preflightAgentCredentials({
+    mod,
+    inputAbs: ENTRY,
+    runtimeEnv: {},
+  });
   assert.equal(r.errors.length, 0);
+  assert.equal(r.warnings.length, 1);
+  assert.ok(r.warnings[0].includes("cursor"));
+});
+
+test("JAIPH_AGENT_COMMAND without a backend → cursor default, no CURSOR_API_KEY → warn only", () => {
+  const mod = emptyModule(ENTRY);
+  mod.defs = [workflow("main", undefined, [promptStep()])];
+  const r = preflightAgentCredentials({
+    mod,
+    inputAbs: ENTRY,
+    runtimeEnv: { JAIPH_AGENT_COMMAND: "my-agent" },
+  });
   assert.equal(r.warnings.length, 1);
   assert.ok(r.warnings[0].includes("cursor"));
 });

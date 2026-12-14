@@ -11,6 +11,7 @@
 import { spawn } from "node:child_process";
 import {
   BACKEND_CREDENTIAL_KEYS,
+  defaultAgentBackend,
   killProcessTree,
   parseResetText,
   redactCredentials,
@@ -42,9 +43,16 @@ export function parseAgentBackend(raw: string | undefined): AgentBackend | null 
   return AGENT_BACKENDS.find((b) => b === raw) ?? null;
 }
 
-/** The backend a prompt would use: `JAIPH_AGENT_BACKEND`, else the entry config, else cursor. */
-export function defaultUsageBackend(env: NodeJS.ProcessEnv, configBackend?: string): AgentBackend {
-  return parseAgentBackend(env.JAIPH_AGENT_BACKEND) ?? parseAgentBackend(configBackend) ?? "cursor";
+/**
+ * The backend a prompt would use: `JAIPH_AGENT_BACKEND`, else the entry config,
+ * else the default (`claude`, or `cursor` when an agent command is set).
+ */
+export function defaultUsageBackend(env: NodeJS.ProcessEnv, configBackend?: string, configCommand?: string): AgentBackend {
+  return (
+    parseAgentBackend(env.JAIPH_AGENT_BACKEND) ??
+    parseAgentBackend(configBackend) ??
+    defaultAgentBackend(env.JAIPH_AGENT_COMMAND || configCommand)
+  );
 }
 
 type Outcome =

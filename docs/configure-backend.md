@@ -6,13 +6,13 @@ diataxis: how-to
 
 # Configure the agent backend and model
 
-This guide shows how to pick which agent backend your `prompt` steps use (`cursor`, `claude`, or `codex`) and which model to request. You can set both in the program file with a `config { … }` block or in the environment. The environment wins over the in-file value when both are set.
+This guide shows how to pick which agent backend your `prompt` steps use (`claude`, `cursor`, or `codex`) and which model to request. You can set both in the program file with a `config { … }` block or in the environment. The environment wins over the in-file value when both are set.
 
 For the full key/default/precedence reference, see [Configuration](configuration.md). For credential setup per backend, see [Authenticate agent backends](agent-auth.md).
 
 ## Prerequisites
 
-- The agent CLI for the chosen backend is on `PATH` (`cursor-agent` for `cursor`, `claude` for `claude`; `codex` uses HTTP and needs no CLI).
+- The agent CLI for the chosen backend is on `PATH` (`claude` for `claude`, `cursor-agent` for `cursor`; `codex` uses HTTP and needs no CLI).
 - Credentials are set per [Authenticate agent backends](agent-auth.md).
 
 ## 1. Set the backend in the entry file
@@ -31,7 +31,7 @@ export def main() {
 }
 ```
 
-The valid backend values are `"cursor"` (the default), `"claude"`, and `"codex"`. The model string is forwarded to the backend, so use a name the backend recognizes (e.g. `gpt-4o` for codex, `sonnet` for claude).
+The valid backend values are `"claude"` (the default), `"cursor"`, and `"codex"`. The model string is forwarded to the backend, so use a name the backend recognizes (e.g. `gpt-4o` for codex, `sonnet` for claude).
 
 Set `agent.backend` (and `agent.command`) only from the entry file. By default, Jaiph ignores these two keys when an imported module sets them in its own `config { … }`, so a third-party module cannot redirect your `prompt` steps to a different binary. See [Import trust boundary](configuration.md#import-trust-boundary).
 

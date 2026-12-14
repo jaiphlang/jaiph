@@ -4,7 +4,7 @@ import type {
   jaiphModule,
   StepDef,
 } from "../../types";
-import type { AgentBackend } from "../../runtime";
+import { defaultAgentBackend, type AgentBackend } from "../../runtime";
 
 export const E_AGENT_CREDENTIALS = "E_AGENT_CREDENTIALS";
 
@@ -60,7 +60,8 @@ function collectBackendUsages(
     });
   }
   const envBackendRaw = runtimeEnv.JAIPH_AGENT_BACKEND;
-  const defaultBackend = (envBackendRaw || "cursor") as AgentBackend;
+  const defaultBackend = (envBackendRaw ||
+    defaultAgentBackend(runtimeEnv.JAIPH_AGENT_COMMAND || mod.metadata?.agent?.command)) as AgentBackend;
   if (!seen.has(defaultBackend)) {
     const scope = envBackendRaw ? "JAIPH_AGENT_BACKEND env" : "default";
     seen.set(defaultBackend, { backend: defaultBackend, scope, model: moduleModel });

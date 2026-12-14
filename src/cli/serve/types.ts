@@ -178,7 +178,7 @@ export interface ServeHandlerOptions {
   /**
    * Read the agent credential's usage for `GET /usage`; `undefined` means the
    * served module's effective backend. Defaults to reading `process.env` with
-   * the `JAIPH_AGENT_BACKEND`-else-cursor backend; the serve command supplies
+   * the `JAIPH_AGENT_BACKEND`-else-default backend; the serve command supplies
    * one that also honours the entry file's `agent.backend`.
    */
   readUsage?: (backend: AgentBackend | undefined) => Promise<AgentUsage>;

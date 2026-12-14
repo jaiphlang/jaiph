@@ -20,13 +20,14 @@ A `prompt` step calls an agent backend. Before it spawns the runner, the CLI run
 Pick one backend and set its env var on the host:
 
 ```bash
-# Cursor (the default backend if nothing else is configured)
-export CURSOR_API_KEY="..."
-
-# Claude
+# Claude (the default backend if nothing else is configured)
+# A stored `claude` CLI login is enough; otherwise set one of:
 export ANTHROPIC_API_KEY="sk-ant-..."
 # or, after running `claude setup-token`:
 export CLAUDE_CODE_OAUTH_TOKEN="..."
+
+# Cursor (select it with agent.backend = "cursor")
+export CURSOR_API_KEY="..."
 
 # Codex (OpenAI)
 export OPENAI_API_KEY="sk-..."
@@ -36,7 +37,7 @@ For the full table of what each backend needs, see [Authenticate agent backends]
 
 ## 1. Configure the backend (optional)
 
-If you set `CURSOR_API_KEY` above, you can skip this step, because `cursor` is the default backend. Otherwise, add a module-level `config { … }` block at the top of your file so the run uses the backend you want.
+If you use Claude, you can skip this step, because `claude` is the default backend. Otherwise, add a module-level `config { … }` block at the top of your file so the run uses the backend you want — for example `agent.backend = "cursor"` for Cursor. The file below sets `claude` explicitly so it also picks the model.
 
 The full file you build in this tutorial is:
 
@@ -67,7 +68,7 @@ export def main(name_arg) {
 
 The file uses some syntax that [Your first run](first-run.md) did not:
 
-- `config { agent.backend = "claude" }` selects the agent backend at module scope. Leave the block out to use the `cursor` default, or set `JAIPH_AGENT_BACKEND` in the environment to override either form. The environment value wins when both are set. See [Configure backend & model](configure-backend.md).
+- `config { agent.backend = "claude" }` selects the agent backend at module scope. Leave the block out to use the `claude` default, or set `JAIPH_AGENT_BACKEND` in the environment to override either form. The environment value wins when both are set. See [Configure backend & model](configure-backend.md).
 - `def valid_name(name_arg) { … }` checks the shape of its input with `match`. `valid_name(name_arg)` runs that def, and if any arm matches `fail`, it stops the run and prints the failure message. The `match` arms are tried from top to bottom, and the first one that matches wins. The regex `/[A-Z][a-z]+/` matches any name with an uppercase letter followed by lowercase letters, so `Adam` passes while an empty name, `adam`, and `ADAM` all fall through to `_`. The `_` arm is the only reject arm, so every invalid name gets the same failure message.
 - `prompt """ … """` is a managed agent call. The triple-quoted body is dedented when the file is parsed and then sent to the selected backend's CLI. The agent's stdout becomes the value of the step. The `${name}` reference is substituted before the prompt is sent.
 

@@ -16,7 +16,7 @@ The full rules of the pre-flight are in [Configuration — Credential pre-flight
 
 ## Prerequisites
 
-- The entry `.jh` file declares a backend in a `config { }` block (`agent.backend = "claude" | "cursor" | "codex"`) or uses a `prompt` step that consumes the default backend.
+- The entry `.jh` file declares a backend in a `config { }` block (`agent.backend = "claude" | "cursor" | "codex"`) or uses a `prompt` step that consumes the default backend (`claude`).
 
 ## 1. Authenticate Claude
 

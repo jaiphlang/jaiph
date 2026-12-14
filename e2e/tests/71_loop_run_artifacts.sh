@@ -12,7 +12,7 @@ TEST_DIR="${JAIPH_E2E_TEST_DIR}"
 e2e::section "loop with captured run produces distinct artifact files"
 
 E2E_MOCK_BIN="${ROOT_DIR}/e2e/bin"
-chmod 755 "${E2E_MOCK_BIN}/cursor-agent"
+chmod 755 "${E2E_MOCK_BIN}/cursor-agent" "${E2E_MOCK_BIN}/claude"
 export PATH="${E2E_MOCK_BIN}:${PATH}"
 
 # Given: a workflow that repeatedly calls run with capture on a sub-workflow containing a prompt

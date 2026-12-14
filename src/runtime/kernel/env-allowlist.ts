@@ -10,6 +10,15 @@ import { CHAIN_KEY_ENV } from "./emit";
 export type AgentBackend = "cursor" | "claude" | "codex";
 
 /**
+ * The backend a prompt uses when neither `agent.backend` nor
+ * `JAIPH_AGENT_BACKEND` names one: `claude`, or `cursor` when a custom agent
+ * command is set, because `agent.command` only drives the cursor backend.
+ */
+export function defaultAgentBackend(agentCommand?: string): AgentBackend {
+  return agentCommand ? "cursor" : "claude";
+}
+
+/**
  * Enumerated credential keys forwarded to an agent per backend.
  * Only the keys for the run's resolved backends cross the boundary — the rest
  * of the `ANTHROPIC_*` / `CLAUDE_*` / `CURSOR_*` / `OPENAI_*` families stay

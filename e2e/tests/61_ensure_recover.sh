@@ -137,7 +137,7 @@ e2e::pass "run without recover: exit 1 on failure"
 e2e::section "run ... catch { multiline prompt with param } parses and runs"
 
 E2E_MOCK_BIN="${ROOT_DIR}/e2e/bin"
-chmod 755 "${E2E_MOCK_BIN}/cursor-agent"
+chmod 755 "${E2E_MOCK_BIN}/cursor-agent" "${E2E_MOCK_BIN}/claude"
 export PATH="${E2E_MOCK_BIN}:${PATH}"
 rm -f "${TEST_DIR}/ready3.txt"
 
