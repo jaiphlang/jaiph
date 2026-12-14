@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ServeHandler, type RunRecord, type ServeRequest, type ServeResponse } from "./handler";
 import { hashArgs } from "./run-store";
-import { principalSubject } from "./auth";
+import { createAuthenticator, principalSubject } from "./auth";
 import type { Authenticator, Capability, Principal } from "./auth";
 import type { StreamTarget } from "./runfiles";
 import type { McpToolSpec } from "../shared/mcp-tools";
@@ -77,6 +77,7 @@ function makeHandler(overrides?: {
   getBoundPort?: () => number;
   allowedOrigins?: string[];
   allowedHosts?: string[];
+  readUsage?: () => Promise<any>;
 }): ServeHandler {
   let n = 0;
   return new ServeHandler({
@@ -104,6 +105,7 @@ function makeHandler(overrides?: {
     maxArtifactBytes: overrides?.maxArtifactBytes,
     initialRuns: overrides?.initialRuns,
     persistRun: overrides?.persistRun,
+    readUsage: overrides?.readUsage,
   });
 }
 
@@ -1766,4 +1768,73 @@ test("HTTP MCP: a typed tools/call type error over POST /mcp is an isError resul
   assert.equal(msg.error, undefined);
   assert.equal(msg.result.isError, true);
   assert.match(msg.result.content[0].text, /^argument "p": /);
+});
+
+// === static token in a configurable header (JAIPH_SERVE_TOKEN_HEADER) ===
+
+function tokenHeaderHandler(tokenHeader: string | undefined, log?: (line: string) => void): ServeHandler {
+  return makeHandler({
+    authenticator: createAuthenticator({ token: "hdr-s3cret", tokenHeader }),
+    readUsage: async () => ({ backend: "claude", plan: "stub" }),
+    log,
+  });
+}
+
+const MCP_TOOLS_LIST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+
+test("token header: accepted on every authenticated route (REST, /usage, /mcp, invoke)", async () => {
+  const h = tokenHeaderHandler("X-Jaiph-Token");
+  const headers = { "x-jaiph-token": "hdr-s3cret" };
+  assert.equal((await h.handleRequest(req("GET", "/defs", { headers }))).status, 200);
+  assert.equal((await h.handleRequest(req("GET", "/runs", { headers }))).status, 200);
+  assert.equal((await h.handleRequest(req("GET", "/usage", { headers }))).status, 200);
+  const mcp = await h.handleRequest(req("POST", "/mcp", { headers, body: MCP_TOOLS_LIST }));
+  assert.equal(mcp.status, 200);
+  assert.deepEqual(bodyJson(mcp).result.tools.map((t: { name: string }) => t.name), ["build"]);
+  const run = await h.handleRequest(req("POST", "/build?wait=true", { headers, body: '{"target":"x"}' }));
+  assert.equal(run.status, 200);
+});
+
+test("token header: a wrong token in it is 401 on REST, /usage, and /mcp", async () => {
+  const h = tokenHeaderHandler("X-Jaiph-Token");
+  const headers = { "x-jaiph-token": "wrong" };
+  for (const r of [
+    req("GET", "/defs", { headers }),
+    req("GET", "/usage", { headers }),
+    req("POST", "/mcp", { headers, body: MCP_TOOLS_LIST }),
+  ]) {
+    const res = await h.handleRequest(r);
+    assert.equal(res.status, 401, `${r.method} ${r.path}`);
+    assert.equal(bodyJson(res).error.code, "E_UNAUTHORIZED");
+  }
+});
+
+test("token header: Authorization: Bearer still works when the header is configured", async () => {
+  const h = tokenHeaderHandler("X-Jaiph-Token");
+  const res = await h.handleRequest(req("GET", "/defs", { headers: { authorization: "Bearer hdr-s3cret" } }));
+  assert.equal(res.status, 200);
+});
+
+test("token header: ignored when unset — the token in any other header is 401", async () => {
+  const h = tokenHeaderHandler(undefined);
+  const res = await h.handleRequest(req("GET", "/defs", { headers: { "x-jaiph-token": "hdr-s3cret" } }));
+  assert.equal(res.status, 401);
+});
+
+test("token header: its value never reaches the server log or run metadata", async () => {
+  const lines: string[] = [];
+  const h = tokenHeaderHandler("X-Jaiph-Token", (line) => lines.push(line));
+  for (const value of ["hdr-s3cret", "wrong-hdr-value"]) {
+    const headers = { "x-jaiph-token": value };
+    await h.handleRequest(req("GET", "/defs", { headers }));
+    await h.handleRequest(req("POST", "/mcp", { headers, body: MCP_TOOLS_LIST }));
+    await h.handleRequest(req("POST", "/build?wait=true", { headers, body: '{"target":"x"}' }));
+  }
+  await flush();
+  const runs = await h.handleRequest(req("GET", "/runs", { headers: { "x-jaiph-token": "hdr-s3cret" } }));
+  for (const text of [lines.join("\n"), runs.body]) {
+    assert.ok(!text.includes("hdr-s3cret"), "the token never appears");
+    assert.ok(!text.includes("wrong-hdr-value"), "a refused value never appears");
+    assert.ok(!/x-jaiph-token/i.test(text), "the header is not echoed");
+  }
 });

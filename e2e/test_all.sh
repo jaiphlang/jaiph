@@ -119,6 +119,7 @@ TEST_SCRIPTS=(
   "e2e/tests/165_typed_records_tour.sh"
   "e2e/tests/166_fold.sh"
   "e2e/tests/167_param_defaults.sh"
+  "e2e/tests/168_serve_token_header.sh"
   "e2e/tests/210_standalone_binary.sh"
 )
 

@@ -52,7 +52,7 @@ Open `http://127.0.0.1:5247/docs` for a live form for every def; the root `/` re
 
 ## 5. Authenticate and authorize {#7-authenticate-and-authorize}
 
-Credentials come from the environment, never argv. The default is no auth. `jaiph serve` also supports a static token, OIDC/JWT, and `--allow-anonymous` to bind off-loopback without a token; see [the `jaiph serve` reference](cli.md#jaiph-serve) for the auth modes, scopes, and open endpoints, and [Environment variables](env-vars.md) for every name.
+Credentials come from the environment, never argv. The default is no auth. `jaiph serve` also supports a static token, OIDC/JWT, and `--allow-anonymous` to bind off-loopback without a token; see [the `jaiph serve` reference](cli.md#jaiph-serve) for the auth modes, scopes, and open endpoints, and [Environment variables](env-vars.md) for every name. If a proxy in front of the server removes the `Authorization` header, `--token-header <name>` lets clients send the token in another header.
 
 ```bash
 JAIPH_SERVE_TOKEN=secret jaiph serve --host 0.0.0.0 --port 8080 ./tools.jh

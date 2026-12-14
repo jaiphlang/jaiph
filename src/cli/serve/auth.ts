@@ -78,8 +78,13 @@ export interface Authenticator {
   readonly enabled: boolean;
   /** Mode label for the startup banner. */
   readonly mode: "none" | "static" | "oidc";
-  /** Verify a request's `Authorization` header into a principal or a failure. */
-  authenticate(authorizationHeader: string | undefined): Promise<AuthResult>;
+  /** Lowercased extra token header (`JAIPH_SERVE_TOKEN_HEADER`), static mode only. */
+  readonly tokenHeader?: string;
+  /**
+   * Verify a request's `Authorization` header (or, in static mode with a
+   * configured `tokenHeader`, that header's raw value) into a principal or a failure.
+   */
+  authenticate(authorizationHeader: string | undefined, tokenHeaderValue?: string): Promise<AuthResult>;
 }
 
 /** OIDC/JWT mode configuration, resolved from env at startup. */
@@ -97,6 +102,12 @@ export interface AuthConfig {
   token?: string;
   /** OIDC/JWT mode; takes precedence over `token` when both are set. */
   oidc?: OidcConfig;
+  /**
+   * Extra header carrying the static token as its whole value
+   * (`JAIPH_SERVE_TOKEN_HEADER` / `--token-header`), for proxies that strip
+   * `Authorization`. Static mode only.
+   */
+  tokenHeader?: string;
 }
 
 /** The open-mode principal: anonymous, all capabilities, sees every run. */
@@ -157,19 +168,27 @@ function unauthorized(message: string): AuthFail {
   return { ok: false, status: 401, code: "E_UNAUTHORIZED", message };
 }
 
+/** Constant-time compare; length mismatch is short-circuited (timingSafeEqual throws on it). */
+function tokenMatches(provided: string, expected: Buffer): boolean {
+  const providedBuf = Buffer.from(provided);
+  return providedBuf.length === expected.length && timingSafeEqual(providedBuf, expected);
+}
+
 /** Static single-operator authenticator: one shared secret, all capabilities. */
-function createStaticAuthenticator(token: string): Authenticator {
+function createStaticAuthenticator(token: string, tokenHeader: string | undefined): Authenticator {
   const expected = Buffer.from(token);
   return {
     enabled: true,
     mode: "static",
-    authenticate(header): Promise<AuthResult> {
+    tokenHeader,
+    authenticate(header, tokenHeaderValue): Promise<AuthResult> {
       const provided = bearerToken(header);
-      if (provided === null) return Promise.resolve(unauthorized("missing bearer token"));
-      const providedBuf = Buffer.from(provided);
-      // Constant-time compare; length mismatch is short-circuited (timingSafeEqual throws on it).
-      const ok = providedBuf.length === expected.length && timingSafeEqual(providedBuf, expected);
-      if (!ok) return Promise.resolve(unauthorized("invalid bearer token"));
+      const custom = tokenHeader !== undefined && tokenHeaderValue ? tokenHeaderValue : null;
+      if (provided === null && custom === null) return Promise.resolve(unauthorized("missing bearer token"));
+      // Either credential may carry the token; both are compared in constant time.
+      const bearerOk = provided !== null && tokenMatches(provided, expected);
+      const customOk = custom !== null && tokenMatches(custom, expected);
+      if (!bearerOk && !customOk) return Promise.resolve(unauthorized("invalid bearer token"));
       return Promise.resolve({
         ok: true,
         principal: { subject: "operator", capabilities: new Set(ALL_CAPABILITIES), ownsAllRuns: true },
@@ -335,6 +354,26 @@ function createOidcAuthenticator(cfg: OidcConfig): Authenticator {
   };
 }
 
+/** RFC 9110 `token` grammar for a header field name. */
+const HTTP_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const FORBIDDEN_TOKEN_HEADERS = new Set(["authorization", "cookie", "host"]);
+
+/** Fail startup on a token header that is misnamed or set outside static mode. */
+function assertTokenHeader(config: AuthConfig): void {
+  const name = config.tokenHeader ?? "";
+  if (!HTTP_TOKEN.test(name) || FORBIDDEN_TOKEN_HEADERS.has(name.toLowerCase())) {
+    throw new Error(
+      `JAIPH_SERVE_TOKEN_HEADER "${name}" must be a valid HTTP header name other than Authorization, Cookie, or Host`,
+    );
+  }
+  if (config.oidc) {
+    throw new Error("JAIPH_SERVE_TOKEN_HEADER applies only to the static JAIPH_SERVE_TOKEN mode, not to OIDC");
+  }
+  if (!config.token) {
+    throw new Error("JAIPH_SERVE_TOKEN_HEADER requires JAIPH_SERVE_TOKEN to be set");
+  }
+}
+
 /**
  * Build the authenticator for the resolved config. OIDC wins over a static
  * token when both are present; with neither, open mode (anonymous, all
@@ -350,8 +389,9 @@ export function createAuthenticator(config: AuthConfig): Authenticator {
       "JAIPH_SERVE_TOKEN is set but empty — set a non-empty secret, or unset it to run open on loopback",
     );
   }
+  if (config.tokenHeader !== undefined) assertTokenHeader(config);
   if (config.oidc) return createOidcAuthenticator(config.oidc);
-  if (config.token) return createStaticAuthenticator(config.token);
+  if (config.token) return createStaticAuthenticator(config.token, config.tokenHeader?.toLowerCase());
   const principal = openPrincipal();
   return {
     enabled: false,
