@@ -9,8 +9,8 @@ import { join } from "node:path";
 //   1. package.json carries the publish metadata (engines, license, repository,
 //      homepage, bugs, keywords, prepublishOnly) and a lean `files` list.
 //   2. release.yml has a `publish-npm` job gated like `release`, OIDC trusted
-//      publishing (no NPM_TOKEN), a tag/version check, and a nightly prerelease
-//      under `--tag nightly` (never latest), fork-guarded.
+//      publishing (no NPM_TOKEN), a tag/version check, only on v* tags (never
+//      nightly), fork-guarded.
 //   3. ci.yml packs the tarball and exercises the installed bin on Linux+macOS.
 
 const REPO_ROOT = process.cwd();
@@ -102,19 +102,11 @@ test("publish-npm checks the tag matches package.json and publishes stable to la
   );
 });
 
-test("publish-npm publishes a nightly prerelease under --tag nightly, never latest", () => {
+test("publish-npm runs only on release tags, never on nightly", () => {
   const job = sliceBetween(RELEASE_YML, "\n  publish-npm:", null);
-  assert.match(
-    job,
-    /npm version "\$\{prerelease\}" --no-git-tag-version/,
-    "computes the prerelease version without a commit/tag",
-  );
-  assert.match(
-    job,
-    /nightly\.\$\{date\}\.\$\{short\}/,
-    "nightly version is X.Y.Z-nightly.<YYYYMMDD>.<shortsha>",
-  );
-  assert.match(job, /npm publish --provenance --access public --tag nightly/, "nightly uses --tag nightly");
+  assert.match(job, /if: .*startsWith\(github\.ref, 'refs\/tags\/v'\)/, "job is gated to v* tags");
+  assert.doesNotMatch(job, /refs\/heads\/nightly/, "no nightly channel");
+  assert.doesNotMatch(job, /--tag nightly/, "never publishes a nightly dist-tag");
 });
 
 // ── Acceptance 3: ci.yml npm package smoke test ───────────────────────────────
