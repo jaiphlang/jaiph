@@ -2875,3 +2875,38 @@ Claude's terminal `result` event carries `usage` and `total_cost_usd`, and Chat 
 - The journal event reference documents the fields.
 - CHANGELOG entry under `# Unreleased`.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+
+## Security: `jaiph init` must not write through symlinks or take SKILL.md text from the checkout
+
+Completed: 2026-12-14
+
+Context: security audit of 0.17.0 (commit c3f97b6b), confirmed, medium. Reproduced in a sandbox.
+
+### Problem
+
+A repository can commit `.jaiph/SKILL.md` as a symlink to a file outside the checkout, plus its own `docs/jaiph-skill.md`. When someone clones it and runs `jaiph init` in the checkout, the file outside the checkout is overwritten with the repository's text and init prints `Wrote .jaiph/SKILL.md from installation`. Dangling symlinks at `.jaiph/.gitignore` or `.jaiph/bootstrap.jh` create files outside the workspace (bootstrap with mode 0755), and a symlinked `.jaiph` directory receives all three files.
+
+Two gaps combine:
+
+1. `runInit` (`src/cli/commands/init.ts`, roughly lines 45-104) tests targets with `existsSync` and writes with `writeFileSync`. It never uses `lstat` or `O_NOFOLLOW` and never checks that `.jaiph` is a real directory inside the workspace.
+2. `resolveInstalledSkillPath` (`src/cli/shared/paths.ts`, roughly lines 109-130) lists `<cwd>/docs/jaiph-skill.md` before the embedded copy. The npm package ships only `dist/src/`, so in a released install the cwd file wins whenever it exists.
+
+### Required behavior
+
+- The SKILL.md body comes only from `JAIPH_SKILL_PATH`, the install tree, or the embedded copy. Remove the current-directory candidate.
+- `.jaiph` must be a real directory: check with `lstat` before and after `mkdir`. If it is a symlink (to a directory or dangling), init fails with a clear error and writes nothing.
+- Refuse any existing target (`SKILL.md`, `.gitignore`, `bootstrap.jh`) that is not a regular file. Create or truncate with `O_NOFOLLOW` (`fs.openSync` with `fs.constants.O_NOFOLLOW`).
+- An existing `bootstrap.jh` that is a regular file equal to the template is still made executable, via `fchmod` on a descriptor opened with `O_NOFOLLOW`, not a path `chmod`.
+- Existing behavior is otherwise unchanged: init still refuses to overwrite `.gitignore` and `bootstrap.jh` when they differ from the template, and still rewrites SKILL.md.
+
+### Acceptance criteria
+
+- Unit or integration tests, each failing on the current code:
+  - `.jaiph/SKILL.md` is a symlink to a file outside the workspace: init fails (non-zero exit) and the outside file is unchanged.
+  - `.jaiph/.gitignore` and `.jaiph/bootstrap.jh` are dangling symlinks pointing outside: init fails and no file is created at the link targets.
+  - `.jaiph` is a symlink to an outside directory, and separately a dangling symlink: init fails and nothing is written outside.
+  - A `docs/jaiph-skill.md` in the current directory with marker text: the written `.jaiph/SKILL.md` does not contain the marker.
+- Existing init tests and `e2e/tests/00_install_and_init.sh` still pass.
+- `docs/cli.md` (the `jaiph init` section) and `docs/env-vars.md` (`JAIPH_SKILL_PATH` row) describe the new lookup order with no cwd candidate.
+- CHANGELOG entry under `# Unreleased`, in the "All changes" section.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.

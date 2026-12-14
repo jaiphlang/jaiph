@@ -1,4 +1,15 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  statSync,
+  writeSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { colorPalette } from "../shared/errors";
 import { loadInstalledSkillContent } from "../shared/paths";
@@ -42,6 +53,91 @@ export def main() {
 /** Ignores ephemeral dirs under `.jaiph/`; kept in-repo so defs and libs stay tracked. */
 const JAIPH_DIR_GITIGNORE_TEMPLATE = "runs\ntmp\n";
 
+/** `O_NOFOLLOW` is undefined on native Windows; there the lstat checks below are the only guard. */
+const O_NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+
+function lstatOrUndefined(path: string): ReturnType<typeof lstatSync> | undefined {
+  try {
+    return lstatSync(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+}
+
+function isRealDirectory(path: string): boolean {
+  const st = lstatOrUndefined(path);
+  return st !== undefined && !st.isSymbolicLink() && st.isDirectory();
+}
+
+/**
+ * `.jaiph` must be a real directory inside the workspace, never a symlink
+ * (to a directory or dangling) or another file type. Checked with lstat before
+ * and after mkdir so a link planted by a cloned repository is refused, not
+ * followed. Returns an error message, or undefined when the directory is safe.
+ */
+function ensureRealJaiphDir(jaiphDir: string): string | undefined {
+  const refusal =
+    "jaiph init: .jaiph is not a real directory (symlink or other file type); refusing to write. Remove it, then run again.";
+  if (lstatOrUndefined(jaiphDir) === undefined) {
+    try {
+      mkdirSync(jaiphDir);
+    } catch {
+      return refusal;
+    }
+  }
+  return isRealDirectory(jaiphDir) ? undefined : refusal;
+}
+
+/** Error message for an existing target that is not a regular file (symlink, directory, FIFO, ...). */
+function nonRegularTargetError(path: string, label: string): string | undefined {
+  const st = lstatOrUndefined(path);
+  if (st === undefined || st.isFile()) return undefined;
+  return `jaiph init: ${label} is not a regular file (symlink or other file type); refusing to write. Remove it, then run again.`;
+}
+
+/** Open without following a final symlink and confirm the descriptor is a regular file. */
+function openRegular(path: string, flags: number, mode?: number): number {
+  const fd = openSync(path, flags | O_NOFOLLOW, mode);
+  if (!fstatSync(fd).isFile()) {
+    closeSync(fd);
+    throw new Error(`jaiph init: ${path} is not a regular file; refusing to write.`);
+  }
+  return fd;
+}
+
+/** Existing regular-file content, or undefined when the target does not exist. */
+function readExisting(path: string): string | undefined {
+  if (lstatOrUndefined(path) === undefined) return undefined;
+  const fd = openRegular(path, constants.O_RDONLY);
+  try {
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Create or truncate `path` with `O_NOFOLLOW`; when `mode` is given, fchmod the descriptor. */
+function writeNoFollow(path: string, content: string, mode?: number): void {
+  const fd = openRegular(path, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, mode ?? 0o666);
+  try {
+    writeSync(fd, content, null, "utf8");
+    if (mode !== undefined) fchmodSync(fd, mode);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Make an existing regular file executable via its descriptor, never a path chmod. */
+function makeExecutableNoFollow(path: string): void {
+  const fd = openRegular(path, constants.O_RDONLY);
+  try {
+    fchmodSync(fd, 0o755);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function runInit(rest: string[]): number {
   if (hasHelpFlag(rest)) {
     process.stdout.write(INIT_USAGE);
@@ -67,41 +163,55 @@ export function runInit(rest: string[]): number {
   const skillPath = join(jaiphDir, "SKILL.md");
   const palette = colorPalette();
 
+  const gitignoreLabel = join(".jaiph", ".gitignore");
+  const bootstrapLabel = join(".jaiph", "bootstrap.jh");
+  const skillLabel = join(".jaiph", "SKILL.md");
+
   process.stdout.write("\n");
   process.stdout.write("Jaiph init\n");
   process.stdout.write("\n");
-  mkdirSync(jaiphDir, { recursive: true });
+  // Refuse a non-real .jaiph and every non-regular target before writing anything.
+  const refusal =
+    ensureRealJaiphDir(jaiphDir) ??
+    nonRegularTargetError(gitignorePath, gitignoreLabel) ??
+    nonRegularTargetError(bootstrapPath, bootstrapLabel) ??
+    nonRegularTargetError(skillPath, skillLabel);
+  if (refusal !== undefined) {
+    process.stderr.write(`${refusal}\n`);
+    return 1;
+  }
 
   let createdGitignore = false;
-  if (existsSync(gitignorePath)) {
-    const existingGitignore = readFileSync(gitignorePath, "utf8");
+  const existingGitignore = readExisting(gitignorePath);
+  if (existingGitignore !== undefined) {
     if (existingGitignore !== JAIPH_DIR_GITIGNORE_TEMPLATE) {
       process.stderr.write(
-        `jaiph init: ${join(".jaiph", ".gitignore")} exists with unexpected content; refusing to overwrite. Remove or replace it, then run again.\n`,
+        `jaiph init: ${gitignoreLabel} exists with unexpected content; refusing to overwrite. Remove or replace it, then run again.\n`,
       );
       return 1;
     }
   } else {
-    writeFileSync(gitignorePath, JAIPH_DIR_GITIGNORE_TEMPLATE, "utf8");
+    writeNoFollow(gitignorePath, JAIPH_DIR_GITIGNORE_TEMPLATE);
     createdGitignore = true;
   }
 
   let createdBootstrap = false;
-  if (existsSync(bootstrapPath)) {
-    if (readFileSync(bootstrapPath, "utf8") !== BOOTSTRAP_TEMPLATE) {
+  const existingBootstrap = readExisting(bootstrapPath);
+  if (existingBootstrap !== undefined) {
+    if (existingBootstrap !== BOOTSTRAP_TEMPLATE) {
       process.stderr.write(
-        `jaiph init: ${join(".jaiph", "bootstrap.jh")} exists with unexpected content; refusing to overwrite. Remove or replace it, then run again.\n`,
+        `jaiph init: ${bootstrapLabel} exists with unexpected content; refusing to overwrite. Remove or replace it, then run again.\n`,
       );
       return 1;
     }
+    makeExecutableNoFollow(bootstrapPath);
   } else {
-    process.stdout.write(`${palette.dim}▸ Creating ${join(".jaiph", "bootstrap.jh")} in ${workspaceRoot}...${palette.reset}\n`);
-    writeFileSync(bootstrapPath, BOOTSTRAP_TEMPLATE, "utf8");
+    process.stdout.write(`${palette.dim}▸ Creating ${bootstrapLabel} in ${workspaceRoot}...${palette.reset}\n`);
+    writeNoFollow(bootstrapPath, BOOTSTRAP_TEMPLATE, 0o755);
     createdBootstrap = true;
   }
-  chmodSync(bootstrapPath, 0o755);
 
-  writeFileSync(skillPath, loadInstalledSkillContent(), "utf8");
+  writeNoFollow(skillPath, loadInstalledSkillContent());
 
   process.stdout.write(`${palette.green}✓ Initialized ${join(".jaiph", "bootstrap.jh")}${palette.reset}\n`);
   if (createdGitignore) {

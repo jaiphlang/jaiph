@@ -91,7 +91,7 @@ Verify: `jaiph --version`. Switch versions: `jaiph use nightly` or `jaiph use 0.
 
 Releases ship a `SHA256SUMS` file plus a detached [minisign](https://jedisct1.github.io/minisign/) signature (`SHA256SUMS.minisig`). The installer verifies the checksum and requires a valid signature. A missing `minisign` aborts the install on every host, including CI, rather than degrading to checksum-only. The `setup-jaiph` action installs `minisign` on the runner so CI installs stay signed. For a deliberate checksum-only install, set `JAIPH_ALLOW_UNSIGNED=1`. See [Verify the release signature](docs/setup.md#verify-the-release-signature).
 
-Initialize a project (optional): `jaiph init` writes `.jaiph/` with a bootstrap file, gitignore entries for runs/tmp, and **`SKILL.md`**. The CLI resolves the skill body in this order — `JAIPH_SKILL_PATH`, install-relative `jaiph-skill.md`, `docs/jaiph-skill.md` under cwd, then an **embedded copy baked into the binary** as the final fallback — so `jaiph init` always writes `SKILL.md` (see [Install & switch versions](docs/setup.md)). Canonical skill text for agents: `https://raw.githubusercontent.com/jaiphlang/jaiph/refs/heads/main/docs/jaiph-skill.md`.
+Initialize a project (optional): `jaiph init` writes `.jaiph/` with a bootstrap file, gitignore entries for runs/tmp, and **`SKILL.md`**. The skill text comes from `JAIPH_SKILL_PATH` or your `jaiph` installation, never from the repository you run it in. See [CLI — `jaiph init`](docs/cli.md#jaiph-init) for the lookup order. Canonical skill text for agents: `https://raw.githubusercontent.com/jaiphlang/jaiph/refs/heads/main/docs/jaiph-skill.md`.
 
 ## Usage
 
