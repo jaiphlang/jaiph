@@ -27,33 +27,6 @@ Superseded, not to be implemented: Jaiph does not detect usage limits or parse r
 
 Superseded, not to be implemented: reading plan usage moves out of Jaiph into Jaiph Factory (`flows/lib/usage.jh`), and the task "Remove jaiph usage and GET /usage from Jaiph" removes the command. Per-model weekly figures are read in the factory's usage.jh.
 
-## Remove jaiph usage and GET /usage from Jaiph #dev-ready
-
-Jaiph calls prompts; it does not know about plan usage, limits or spend. Everything 0.17.0 added for that moves out of the core. A program that gates on usage reads it in a workflow with the stdlib `usage.jh` (task "Add usage.jh to the jaiphlang stdlib"), and a program that tracks limits or spend reads its own agents' output.
-
-### Current behavior
-
-0.17.0 added four usage features to the core:
-
-1. `jaiph usage [--json] [--backend …]` (`src/cli/commands/usage.ts`), the reader `src/cli/shared/agent-usage.ts`, `GET /usage` on `jaiph serve` with its OpenAPI entry, and `usage` as a reserved route name (a served def named `usage` refuses to start).
-2. A prompt whose backend reports a usage or rate limit ends with `PROMPT_END` status `"limit"` and is not retried (`src/runtime/kernel/prompt-limit.ts` and its callers in the backends).
-3. `resets_at` on that `PROMPT_END`, parsed from the backend's message (`parseResetText`).
-4. `usage` (`{input_tokens, output_tokens, cache_read_tokens, cache_write_tokens}`) and `cost_usd` on `PROMPT_END` (`src/runtime/kernel/prompt-usage.ts`).
-
-### Required behavior
-
-- Remove all four. `jaiph usage` is an unknown command with the usual message, `GET /usage` is a 404, and a def named `usage` is served again at `POST /usage`.
-- A prompt that fails on a usage limit fails like any other backend failure: a non-zero numeric `PROMPT_END` status, retried on the configured schedule (`JAIPH_PROMPT_RETRY_DELAYS` / config), with no special case. `PROMPT_END` never carries `"limit"`, `resets_at`, `usage` or `cost_usd`.
-- Keep the security work that came with these features where other code uses it (credential redaction, terminal-control stripping). Move any helper still needed out of the removed modules.
-- docs (cli.md, serve.md, configuration.md on prompt retry, architecture.md contracts, observability.md if it mentions them) and the CHANGELOG say what was removed (breaking, allowed by hard-rewrite rules) and point to the stdlib `usage.jh`.
-
-### Acceptance
-
-- A CLI test that `jaiph usage` is an unknown command; a serve test that `GET /usage` is a 404 and that a def named `usage` is served.
-- A runtime test: a stub claude backend that fails with `Claude AI usage limit reached|1765741800` is retried on the configured schedule (set to short delays in the test), and its `PROMPT_END` events have a numeric status and no `resets_at`.
-- A runtime test that a successful claude prompt's `PROMPT_END` has no `usage` or `cost_usd` key, even when the stream's `result` event carries them.
-- `npm test` passes with the removed modules and their tests gone.
-
 ## Add usage.jh to the jaiphlang stdlib #dev-ready
 
 Reading how much of an agent credential's plan is left belongs in a workflow, beside `git.jh` and `claude.jh` in the stdlib (`.jaiph/libs/jaiphlang/`), not in the core. A program that gates work on usage calls `usage.usage("claude")` and branches on the typed result.

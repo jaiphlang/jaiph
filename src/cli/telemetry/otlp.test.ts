@@ -160,17 +160,6 @@ test("runSummaryToOtlp: prompt span is a child of its step_id with backend/model
   assert.equal(prompt.status.code, 1);
 });
 
-test("runSummaryToOtlp: a usage-limited prompt (status \"limit\") is an ERROR span", () => {
-  const lines = fixtureLines().map((l) =>
-    l.includes('"type":"PROMPT_END"') ? JSON.stringify({ ...JSON.parse(l), status: "limit", resets_at: "2027-01-01T00:00:00Z" }) : l,
-  );
-  const prompt = spansOf(runSummaryToOtlp(lines, META)).find(
-    (s) => s.name === "prompt claude" && s.attributes?.some((a) => a.key === "jaiph.prompt.backend"),
-  )!;
-  assert.equal(prompt.status.code, 2);
-  assert.equal(attrString(prompt, "jaiph.prompt.status"), "limit");
-});
-
 test("runSummaryToOtlp: unmatched STEP_START closes with ERROR at the last event time", () => {
   const hang = spansOf(runSummaryToOtlp(fixtureLines(), META)).find((s) => s.spanId === spanIdFor("R:4"))!;
   assert.equal(hang.status.code, 2, "a crashed (no STEP_END) step is ERROR");

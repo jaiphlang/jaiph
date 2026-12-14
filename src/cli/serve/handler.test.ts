@@ -77,7 +77,6 @@ function makeHandler(overrides?: {
   getBoundPort?: () => number;
   allowedOrigins?: string[];
   allowedHosts?: string[];
-  readUsage?: () => Promise<any>;
 }): ServeHandler {
   let n = 0;
   return new ServeHandler({
@@ -105,7 +104,6 @@ function makeHandler(overrides?: {
     maxArtifactBytes: overrides?.maxArtifactBytes,
     initialRuns: overrides?.initialRuns,
     persistRun: overrides?.persistRun,
-    readUsage: overrides?.readUsage,
   });
 }
 
@@ -205,6 +203,27 @@ test("JAIPH_SERVE_EXPOSE_DOCS=false 404s /docs, /openapi.json, and the embedded 
     assert.equal(res.status, 404, `${path} is hidden when docs are not exposed`);
     assert.equal(bodyJson(res).error.code, "E_NOT_FOUND");
   }
+});
+
+test("GET /usage is a 404: jaiph serve has no usage route", async () => {
+  const res = await makeHandler().handleRequest(req("GET", "/usage"));
+  assert.equal(res.status, 404);
+  assert.equal(bodyJson(res).error.code, "E_NOT_FOUND");
+});
+
+test("a def named usage is served at POST /usage", async () => {
+  const usageTool: McpToolSpec = { ...NOARG_TOOL, name: "usage", def: "usage" };
+  let called = "";
+  const h = makeHandler({
+    tools: [usageTool],
+    callTool: async (spec) => {
+      called = spec.def;
+      return { text: "served", isError: false, exitStatus: 0 };
+    },
+  });
+  const res = await h.handleRequest(req("POST", "/usage?wait=true", { body: "{}" }));
+  assert.equal(res.status, 200);
+  assert.equal(called, "usage");
 });
 
 test("wrong method on a known path is 405", async () => {
@@ -1787,19 +1806,17 @@ test("HTTP MCP: a typed tools/call type error over POST /mcp is an isError resul
 function tokenHeaderHandler(tokenHeader: string | undefined, log?: (line: string) => void): ServeHandler {
   return makeHandler({
     authenticator: createAuthenticator({ token: "hdr-s3cret", tokenHeader }),
-    readUsage: async () => ({ backend: "claude", plan: "stub" }),
     log,
   });
 }
 
 const MCP_TOOLS_LIST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
 
-test("token header: accepted on every authenticated route (REST, /usage, /mcp, invoke)", async () => {
+test("token header: accepted on every authenticated route (REST, /mcp, invoke)", async () => {
   const h = tokenHeaderHandler("X-Jaiph-Token");
   const headers = { "x-jaiph-token": "hdr-s3cret" };
   assert.equal((await h.handleRequest(req("GET", "/defs", { headers }))).status, 200);
   assert.equal((await h.handleRequest(req("GET", "/runs", { headers }))).status, 200);
-  assert.equal((await h.handleRequest(req("GET", "/usage", { headers }))).status, 200);
   const mcp = await h.handleRequest(req("POST", "/mcp", { headers, body: MCP_TOOLS_LIST }));
   assert.equal(mcp.status, 200);
   assert.deepEqual(bodyJson(mcp).result.tools.map((t: { name: string }) => t.name), ["build"]);
@@ -1807,12 +1824,11 @@ test("token header: accepted on every authenticated route (REST, /usage, /mcp, i
   assert.equal(run.status, 200);
 });
 
-test("token header: a wrong token in it is 401 on REST, /usage, and /mcp", async () => {
+test("token header: a wrong token in it is 401 on REST and /mcp", async () => {
   const h = tokenHeaderHandler("X-Jaiph-Token");
   const headers = { "x-jaiph-token": "wrong" };
   for (const r of [
     req("GET", "/defs", { headers }),
-    req("GET", "/usage", { headers }),
     req("POST", "/mcp", { headers, body: MCP_TOOLS_LIST }),
   ]) {
     const res = await h.handleRequest(r);

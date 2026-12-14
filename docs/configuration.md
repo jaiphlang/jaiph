@@ -209,7 +209,7 @@ How the backend is picked:
 
 - With no `agent.backend` and no `JAIPH_AGENT_BACKEND`, prompts use `claude`.
 - Exception: if `agent.command` / `JAIPH_AGENT_COMMAND` is set and no backend is set, the backend is `cursor` (the command backend), so a custom agent command keeps working without naming a backend.
-- An explicit `agent.backend` / `JAIPH_AGENT_BACKEND` always wins. `jaiph usage --backend` defaults the same way: `JAIPH_AGENT_BACKEND`, else `claude` (the [`GET /usage`](cli.md#endpoints) route of `jaiph serve` checks the entry config's `agent.backend` in between).
+- An explicit `agent.backend` / `JAIPH_AGENT_BACKEND` always wins.
 - `agent.command` only applies to the `cursor` backend; its default is `cursor-agent`.
 
 Backend-specific flags come from `agent.cursor_flags` / `agent.claude_flags` (or the matching env vars). There is no per-`prompt` backend override.
@@ -261,23 +261,9 @@ For the Claude backend, when `agent.model` is set and `agent.claude_flags` does 
 
 Total worst-case wall-clock: ~2h41m.
 
-Only transport failures are retried (non-zero exit from cursor/claude, codex HTTP error, spawn failure). Deterministic post-processing failures — invalid JSON, schema validation — fail on the first attempt and return `{ ok: false }`.
+Only transport failures are retried (non-zero exit from cursor/claude, codex HTTP error, spawn failure). A usage or rate limit on the backend's account is a transport failure like any other, so it follows the same schedule, and its `PROMPT_END` `status` is the numeric exit status. Jaiph does not detect usage limits, and it does not record reset times, token counts, or cost. A workflow that needs to check plan usage before it starts work reads it with the stdlib `usage.jh`, which `jaiph install jaiphlang` installs (see [Use & publish a library](libraries.md)). Deterministic post-processing failures — invalid JSON, schema validation — fail on the first attempt and return `{ ok: false }`.
 
-Each attempt emits its own `PROMPT_START` / `PROMPT_END` and `STEP_START` / `STEP_END`. Each failure logs a `LOGERR` line; the final termination logs another. The captured value reflects the successful attempt. The last attempt's `PROMPT_END` carries the token usage and cost summed over all attempts; see [CLI — Live and durable contracts](cli.md#live-and-durable-contracts).
-
-A **usage limit** is not retried. A usage limit means the account behind the backend has used up its plan quota or hit a rate limit, so every retry would fail the same way until the limit resets. A prompt that fails on a usage limit makes one attempt and fails at once. Its `PROMPT_END` record carries `status: "limit"` instead of the numeric exit status. When the backend reported a reset time, the record also carries `resets_at` with that time in ISO 8601 UTC, e.g. `"2027-01-01T00:00:00Z"`. Without a reported time, the record has no `resets_at` field.
-
-The failure that a script or a `catch` / `recover` binding sees is the text `prompt usage limit reached (<backend>)`. When the reset time is known, the text ends with `; resets at <ISO time>`. A workflow can match on this text and branch, e.g. to move the work to another account.
-
-Each backend recognises its own usage limit:
-
-| Backend | Recognised as a usage limit | `resets_at` comes from |
-|---|---|---|
-| `claude` | A failed run (non-zero exit) whose output holds one of these: an error result (`is_error: true`) that names a usage or rate limit, an assistant message flagged `error: "rate_limit"`, a `rate_limit_event` with status `rejected`, or a plain stderr line that names the limit. | The message text, as `limit reached\|<epoch seconds>`, an ISO timestamp, or a clock time such as `resets 3pm (Europe/Warsaw)`. A clock time means the next such time in that zone, or in the host's zone when the message names none. A `rate_limit_event` gives its `resetsAt` epoch. |
-| `codex` | HTTP `429` whose error body has a `code`, `type`, or `message` that names a quota or rate limit, e.g. `insufficient_quota` or `rate_limit_exceeded`. | The `retry-after-ms` header, the `retry-after` header (seconds or an HTTP date), or the later of `x-ratelimit-reset-requests` and `x-ratelimit-reset-tokens`, in that order. |
-| `cursor` and custom commands | Not detected. `cursor-agent` prints no distinct usage-limit message, so every failure follows the retry schedule above. | Not set. |
-
-`JAIPH_PROMPT_RETRY=0` and `JAIPH_PROMPT_RETRY_DELAYS` apply only to the other failures, so they keep their meaning.
+Each attempt emits its own `PROMPT_START` / `PROMPT_END` and `STEP_START` / `STEP_END`. Each failure logs a `LOGERR` line; the final termination logs another. The captured value reflects the successful attempt.
 
 | Variable | Effect |
 |---|---|

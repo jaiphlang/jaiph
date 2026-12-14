@@ -2,8 +2,6 @@ import type { McpToolSpec } from "../shared/mcp-tools";
 import type { DefCallResult, DefCallContext } from "../shared/workflow-call";
 import type { StreamTarget } from "./runfiles";
 import type { Authenticator } from "./auth";
-import type { AgentUsage } from "../shared/agent-usage";
-import type { AgentBackend } from "../../runtime";
 
 /**
  * `interrupted` is a terminal state reserved for a run that was `running` when
@@ -175,13 +173,6 @@ export interface ServeHandlerOptions {
   now: () => string;
   /** Diagnostic line (stderr) for the embedded MCP endpoint. Defaults to a no-op. */
   log?: (line: string) => void;
-  /**
-   * Read the agent credential's usage for `GET /usage`; `undefined` means the
-   * served module's effective backend. Defaults to reading `process.env` with
-   * the `JAIPH_AGENT_BACKEND`-else-default backend; the serve command supplies
-   * one that also honours the entry file's `agent.backend`.
-   */
-  readUsage?: (backend: AgentBackend | undefined) => Promise<AgentUsage>;
   /** Run-id source, injectable for tests. Defaults to `randomUUID`. */
   newRunId?: () => string;
   /**

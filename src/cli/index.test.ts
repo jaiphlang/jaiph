@@ -54,6 +54,21 @@ test(`main dispatches ${WORKFLOW_RUNNER_ARG} to the runner instead of falling th
   assert.doesNotMatch(err.text, /Unknown command/);
 });
 
+test("jaiph usage is an unknown command", async () => {
+  const err = captureStream(process.stderr);
+  const out = captureStream(process.stdout);
+  let code: number;
+  try {
+    code = await main(["node", "cli.js", "usage", "--json"]);
+  } finally {
+    out.restore();
+    err.restore();
+  }
+  assert.equal(code, 1);
+  assert.equal(err.text, "Unknown command: usage\n");
+  assert.doesNotMatch(out.text, /jaiph usage/);
+});
+
 test(`printUsage never mentions the internal ${WORKFLOW_RUNNER_ARG} marker`, () => {
   const out = captureStream(process.stdout);
   try {

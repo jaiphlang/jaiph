@@ -10,7 +10,6 @@ import {
   runInstall,
   runCompile,
   runMcp,
-  runUsage,
 } from "./commands/entries";
 import { runWorkflowRunner, WORKFLOW_RUNNER_ARG, isLeaderTerminationPending } from "../runtime";
 import { VERSION } from "../version";
@@ -75,9 +74,6 @@ export async function main(argv: string[]): Promise<number> {
     // `--mcp` is an ergonomic alias for the `mcp` subcommand (`jaiph --mcp tools.jh`).
     if (cmd === "mcp" || cmd === "--mcp") {
       return await runMcp(rest);
-    }
-    if (cmd === "usage") {
-      return await runUsage(rest);
     }
     if (cmd === "serve") {
       // Lazy import: `serve` pulls in the OIDC/JWT auth stack (`jose`) and HTTP

@@ -333,31 +333,6 @@ export function buildOpenApi(tools: McpToolSpec[], serverInfo: OpenApiServerInfo
     },
   };
 
-  paths["/usage"] = {
-    get: {
-      operationId: "getUsage",
-      summary: "Plan usage of the agent credential this server runs with",
-      security: BEARER_SECURITY,
-      parameters: [
-        {
-          name: "backend",
-          in: "query",
-          required: false,
-          description: "Backend to read; defaults to the served module's effective backend.",
-          schema: { type: "string", enum: ["claude", "cursor", "codex"] },
-        },
-      ],
-      responses: {
-        "200": {
-          description: "One reading. quota values are percent used, null when the backend reports none.",
-          content: { "application/json": { schema: { $ref: "#/components/schemas/Usage" } } },
-        },
-        "400": errorResponse("Unknown backend."),
-        "401": errorResponse("Missing or invalid bearer token."),
-      },
-    },
-  };
-
   return {
     openapi: "3.1.0",
     info: { title: serverInfo.title, version: serverInfo.version },
@@ -385,21 +360,6 @@ export function buildOpenApi(tools: McpToolSpec[], serverInfo: OpenApiServerInfo
             run_dir: { type: ["string", "null"] },
           },
           required: ["run_id", "def", "status", "started_at"],
-        },
-        Usage: {
-          type: "object",
-          properties: {
-            backend: { type: "string", enum: ["claude", "cursor", "codex"] },
-            logged_in: { type: "boolean" },
-            quota: {
-              type: "object",
-              properties: { session: { type: ["integer", "null"] }, week: { type: ["integer", "null"] } },
-              required: ["session", "week"],
-            },
-            resets_at: { type: ["string", "null"] },
-            error: { type: ["string", "null"] },
-          },
-          required: ["backend", "logged_in", "quota", "resets_at", "error"],
         },
         Error: {
           type: "object",

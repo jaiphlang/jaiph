@@ -9,7 +9,6 @@ import {
   type Route,
   type ServeContext,
 } from "./serve-context";
-import { defaultUsageBackend, parseAgentBackend, readAgentUsage } from "../shared/agent-usage";
 import { clampInt, isJsonContentType, safeDecodeSegment } from "./http-util";
 import type { ServeRequest, ServeResponse } from "./types";
 
@@ -33,7 +32,6 @@ export const restRoutes: Route[] = [
   // non-DELETE method falls through to the GET route instead of a 405 there.
   { method: "DELETE", pattern: /^\/runs\/([^/]+)$/, capability: "cancel", strictMethod: false, handle: handleDeleteRun },
   { method: "GET", pattern: /^\/runs\/([^/]+)$/, capability: "inspect", handle: handleGetRun },
-  { method: "GET", pattern: /^\/usage$/, capability: "inspect", handle: handleUsage },
   // REST-prefix 404 fallbacks: an unmatched `/defs/*` or `/runs/*` path still
   // authenticates (as the pre-table `isRestApi` router did — probing an unknown
   // REST subpath without a token is 401, not 404), then answers 404. Any method.
@@ -62,19 +60,6 @@ function handleDefs(ctx: ServeContext): ServeResponse {
     ...(t.outputSchema !== undefined ? { output_schema: t.outputSchema } : {}),
   }));
   return jsonResponse(200, { defs });
-}
-
-/**
- * `GET /usage`: the plan usage of the agent credential this server runs with,
- * for `?backend=` or (absent) the served module's effective backend. Same
- * reading as `jaiph usage --json`; never carries a credential value.
- */
-async function handleUsage(ctx: ServeContext, req: ServeRequest): Promise<ServeResponse> {
-  const raw = req.query.get("backend");
-  const backend = raw === null ? undefined : parseAgentBackend(raw);
-  if (backend === null) return errorResponse(400, "E_BAD_ARGS", "backend must be one of claude, cursor, codex");
-  const read = ctx.opts.readUsage ?? ((b) => readAgentUsage(b ?? defaultUsageBackend(process.env), process.env));
-  return jsonResponse(200, await read(backend));
 }
 
 /**

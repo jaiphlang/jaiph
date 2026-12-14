@@ -158,7 +158,9 @@ export default [
       // args over the test bindings and `evalTestConst` runs a field read as a
       // def-body `const`; the shared `entryRootScope` replaces two copies of the
       // root-scope build, and the bindings layering lives in schema.ts.
-      "max-lines": ["error", { max: 2437, skipBlankLines: true, skipComments: true }],
+      // 2437 -> 2429: usage removal — PROMPT_END drops `"limit"` / `resets_at` /
+      // usage / cost, so the retry loop loses the limit branch and the usage sum.
+      "max-lines": ["error", { max: 2429, skipBlankLines: true, skipComments: true }],
     },
   },
   {
