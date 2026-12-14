@@ -131,7 +131,7 @@ export function parsejaiphWithTrivia(source: string, filePath: string): ParseRes
     }
 
     if (kw === "const") {
-      const { envDecl, next } = parseEnvDecl(cursor, start);
+      const { envDecl, next } = parseEnvDecl(cursor, start, trivia);
       if (pendingTopLevelComments.length > 0) {
         envDecl.comments = [...pendingTopLevelComments];
         pendingTopLevelComments = [];

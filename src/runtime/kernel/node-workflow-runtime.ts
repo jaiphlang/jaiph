@@ -36,7 +36,7 @@ import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, canonicalText
 import { bindRecordConst, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, FIELD_PATH_SRC } from "./record-path";
 import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
-import { buildLiteralValue, buildFieldValue, RECLIT_FIELD_CAPTURE, type LiteralBuildHost, type BuildResult, type FieldResult } from "./build-literal";
+import { buildLiteralValue, buildFieldValue, buildModuleConsts, moduleConstRecords, RECLIT_FIELD_CAPTURE, type LiteralBuildHost, type BuildResult, type FieldResult, type ModuleConsts } from "./build-literal";
 import { runIndexGroup, foldRoundOutcome, comprehensionElementOutcome, type IndexGroupOutcome } from "./run-index-group";
 import { conditionHolds, patternMatches } from "./condition-eval";
 import {
@@ -223,6 +223,8 @@ export class NodeWorkflowRuntime {
   private stepLabelOverride = new AsyncLocalStorage<string | undefined>();
   /** Monotonic branch index for `async` record-literal fields (cosmetic run-tree subscript). */
   private literalAsyncIndex = 0;
+  /** Module record / array literal consts, built once per run by `prepareModuleConsts` (no run-tree step). */
+  private moduleConsts: ModuleConsts | undefined;
   /**
    * Concurrency gate shared by every `async` branch of a record / array literal
    * field and a list comprehension (`run.max_async`, default 8). A branch starts
@@ -783,10 +785,16 @@ export class NodeWorkflowRuntime {
     // A vanished process is not a handleable error: the durable contract is a
     // terminal RUN_END, so emit it in `finally` regardless of how the body exits.
     try {
+      const constErr = await this.prepareModuleConsts();
+      if (constErr !== undefined) {
+        this.emitter.emitLog("LOGERR", constErr);
+        return 1;
+      }
       const rootEnv = this.scrubKernelKeys({ ...this.env });
       const rootScope: Scope = {
         filePath: this.graph.entryFile,
         vars: this.newScopeVars(this.graph.entryFile, undefined, rootEnv),
+        records: moduleConstRecords(this.moduleConsts, this.graph.entryFile),
         env: rootEnv,
       };
       const resolved = resolveDefRef(this.graph, this.graph.entryFile, {
@@ -838,10 +846,13 @@ export class NodeWorkflowRuntime {
     // Stop the heartbeat in `finally` so a throwing def body (or an unknown ref)
     // never leaves the 10s interval timer running — matching `runRoot`.
     try {
+      const constErr = await this.prepareModuleConsts();
+      if (constErr !== undefined) return { status: 1, output: "", error: constErr };
       const rootEnv = this.scrubKernelKeys({ ...this.env });
       const rootScope: Scope = {
         filePath: this.graph.entryFile,
         vars: this.newScopeVars(this.graph.entryFile, undefined, rootEnv),
+        records: moduleConstRecords(this.moduleConsts, this.graph.entryFile),
         env: rootEnv,
       };
       const resolved = resolveDefRef(this.graph, this.graph.entryFile, {
@@ -902,6 +913,8 @@ export class NodeWorkflowRuntime {
       // equals the marker is data, not an omission (it cannot forge an absent argument).
       const absentParams = new Set<string>();
       const defaults = resolved.def.paramDefaults;
+      // The callee module's record consts, minus any a parameter shadows.
+      const calleeRecords = moduleConstRecords(this.moduleConsts, resolved.filePath, resolved.def.params);
       for (let i = 0; i < resolved.def.params.length; i += 1) {
         const name = resolved.def.params[i]!;
         const absent = i >= args.length || absentArgs?.has(i) || (!inheritCallerMetadataScope && args[i] === ABSENT_ARG);
@@ -916,7 +929,7 @@ export class NodeWorkflowRuntime {
         const d = defaults?.[name];
         if (d !== undefined) {
           const resolvedDefault = await this.resolveCoalesceDefault(
-            { filePath: resolved.filePath, vars: metadataVars, env: scope.env, records: scope.records },
+            { filePath: resolved.filePath, vars: metadataVars, env: scope.env, records: calleeRecords },
             d,
           );
           if (!resolvedDefault.ok) return resolvedDefault.result;
@@ -948,6 +961,7 @@ export class NodeWorkflowRuntime {
         filePath: resolved.filePath,
         vars: metadataVars,
         handles: cloneHandles(scope),
+        records: calleeRecords,
         env: scope.env,
         declaredParamNames: resolved.def.params,
         ...(absentParams.size > 0 ? { absent: absentParams } : {}),
@@ -2612,15 +2626,17 @@ export class NodeWorkflowRuntime {
     // Definition-site scope: only the prompt's params + its module `const`s are
     // visible in the body (caller locals are not), mirroring a def call.
     const childVars = this.newScopeVars(resolved.filePath, undefined, scope.env);
+    const childRecords = moduleConstRecords(this.moduleConsts, resolved.filePath, resolved.prompt.params);
     const bindErr = await this.bindPromptParams(resolved.prompt, argValues, absentArgs, childVars, {
       filePath: resolved.filePath,
       vars: childVars,
       env: scope.env,
+      records: childRecords,
     });
     if (bindErr) return { ok: false, result: bindErr };
     // A module named prompt is a definition-site scope: caller locals (and so
-    // caller handles) are not visible — drop them rather than inherit via spread.
-    const promptScope: Scope = { ...scope, filePath: resolved.filePath, vars: childVars, handles: undefined };
+    // caller handles and records) are not visible — drop them rather than inherit via spread.
+    const promptScope: Scope = { ...scope, filePath: resolved.filePath, vars: childVars, handles: undefined, records: childRecords };
     return {
       ok: true,
       promptScope,
@@ -3063,9 +3079,22 @@ export class NodeWorkflowRuntime {
     const node = this.graph.modules.get(filePath);
     if (!node) return vars;
     for (const envDecl of node.ast.envDecls ?? []) {
+      // A record / array const is a record binding (`moduleConstRecords`), not text.
+      if (envDecl.literal !== undefined) continue;
       vars.set(envDecl.name, interpolate(envDecl.value, vars, env ?? this.env));
     }
     return vars;
+  }
+
+  /** Build every module's record / array literal consts once per run; an error message on failure. */
+  private async prepareModuleConsts(): Promise<string | undefined> {
+    if (this.moduleConsts !== undefined) return undefined;
+    const built = await buildModuleConsts(this.graph.modules, (filePath, records, literal) =>
+      this.buildLiteralValue({ filePath, vars: this.newScopeVars(filePath, undefined, this.env), records, env: this.env }, literal, undefined),
+    );
+    if (!built.ok) return built.error;
+    this.moduleConsts = built.consts;
+    return undefined;
   }
 
   private resolveConfigAgentModel(scope: Scope, filePath: string): string | undefined {

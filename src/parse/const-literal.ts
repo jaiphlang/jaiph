@@ -6,6 +6,7 @@
 import type { Expr, SourceLoc, StepDef } from "../types";
 import type { Trivia } from "./trivia";
 import type { BodyCursor } from "./body-cursor";
+import type { Token } from "./lexer";
 import { parseTypeExpr } from "../prompt-schema";
 import { CONST_DECL_SHAPE_MESSAGE, fail, failTypeParse, isReservedBuiltinName } from "./core";
 import { isPunct } from "./body-cursor";
@@ -75,10 +76,10 @@ export function parseConstValue(
  * annotation from its value, or -1. Brace / bracket / paren groups inside the
  * type are skipped so the `=` is the binding's, never one inside the type.
  */
-function annotationEqIndex(c: BlockCtx, from: number): number {
+export function annotationEqIndex(tokens: readonly Token[], from: number): number {
   let depth = 0;
-  for (let i = from; i < c.tokens.length; i += 1) {
-    const t = c.tokens[i]!;
+  for (let i = from; i < tokens.length; i += 1) {
+    const t = tokens[i]!;
     if (t.kind !== "punct") continue;
     if (t.text === "{" || t.text === "[" || t.text === "(") depth += 1;
     else if (t.text === "}" || t.text === "]" || t.text === ")") depth -= 1;
@@ -95,7 +96,7 @@ function annotationEqIndex(c: BlockCtx, from: number): number {
 export function tryParseAnnotatedConst(c: BlockCtx): BlockResult | null {
   const [constTok, nameTok, colonTok] = c.tokens;
   if (constTok!.kind !== "ident" || nameTok?.kind !== "ident" || !isPunct(colonTok, ":")) return null;
-  const eqIdx = annotationEqIndex(c, 3);
+  const eqIdx = annotationEqIndex(c.tokens, 3);
   if (eqIdx < 0) {
     fail(c.filePath, CONST_DECL_SHAPE_MESSAGE, c.innerNo, colonTok!.col);
   }

@@ -1,13 +1,16 @@
 import type { Def, StepDef, Expr } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import { expandType, expandErrorMessage } from "../type-world";
-import { checkLiteralAgainst, inferExprType, inferLiteralType, toTypeExpr, type LiteralTypeCtx } from "./validate-literal";
+import type { LiteralTypeCtx } from "./validate-literal";
 import { validatePromptDefBody } from "./validate-prompt-def";
 import { defReturnRecordType, returnsType, validateScriptReturns } from "./validate-types";
 import { constRecordType, isBooleanType, optionalUseMessage, resolveForSource, resolveSourceInfo, wholeInterpolationPath } from "./validate-field-path";
 import { checkFoldInit, checkFoldReturn, expandFoldAccType, foldElementType, rejectAsyncInFold } from "./validate-fold";
 import { checkParamDefault } from "./validate-param-default";
 import { validateDefConfig } from "./validate-config";
+import { annotationName, checkTypedReturn, constLiteralType } from "./validate-const-type";
+// Re-exported so `validate.ts` reaches it through an already-imported module (fan-out cap).
+export { moduleConstTypes } from "./validate-const-type";
 import {
   DEF_SCOPE,
   localDeclName,
@@ -45,6 +48,8 @@ export type BaseDefCtx = Omit<
 export interface DefScopeModuleCtx {
   baseCtx: BaseDefCtx;
   moduleScripts: Set<string>;
+  /** Module-level record / array literal consts (name → type), visible in every def. */
+  moduleConstTypes: Map<string, TypeExpr>;
   resolvePromptReturnType: (ref: string) => TypeExpr | undefined;
   resolveScriptReturnType: (ref: string) => TypeExpr | undefined;
   resolveDefReturnType: (ref: string) => TypeExpr | undefined;
@@ -169,7 +174,7 @@ export function validateDef(
   inheritedKnownVars: Set<string>,
   inheritedLocals: Map<string, LocalSym>,
 ): void {
-  const { baseCtx, moduleScripts, resolvePromptReturnType, resolveScriptReturnType, resolveDefReturnType, resolveDefReturnOptional } = mod;
+  const { baseCtx, moduleScripts, moduleConstTypes, resolvePromptReturnType, resolveScriptReturnType, resolveDefReturnType, resolveDefReturnOptional } = mod;
   const diag = baseCtx.diag;
   const filePath = baseCtx.ast.filePath;
   const typeWorld = baseCtx.typeWorld;
@@ -351,29 +356,15 @@ export function validateDef(
             }
           });
         }
-        const litCtx = (): LiteralTypeCtx => litCtxFor(scope);
-        if (s.annotation !== undefined) {
-          // `const r: T = value` — assignability check; the binding gets type T.
-          // Wrapped so an `E_VALIDATE` here is collected, not a fatal bailout.
+        if (s.annotation !== undefined || s.value.kind === "record_lit" || s.value.kind === "array_lit" || s.value.kind === "comprehension") {
+          // `const r: T = value` (assignability; the binding gets type T) or an
+          // unannotated literal / comprehension (its own anonymous type). Wrapped so
+          // an `E_VALIDATE` here is collected, not a fatal bailout.
           diag.capture(() => {
-            const bound = checkAnnotatedConst(diag, filePath, s, litCtx(), typeWorld);
+            const bound = constLiteralType(diag, filePath, s, litCtxFor(scope), typeWorld);
             if (bound !== undefined) scope.recordTypes.set(s.name, bound);
             // `const n: number = …` is a valid index name (array indexing / length).
             if (isDefiniteNumber(bound)) scope.numberVars.add(s.name);
-          });
-        } else if (s.value.kind === "record_lit" || s.value.kind === "array_lit" || s.value.kind === "comprehension") {
-          // An unannotated literal / comprehension gets its own anonymous type (`[T]`).
-          diag.capture(() => {
-            const inferred = inferLiteralType(s.value, litCtx());
-            if (!inferred.ok) {
-              const loc = inferred.loc ?? s.loc;
-              diag.error(filePath, loc.line, loc.col, "E_VALIDATE", inferred.message);
-            } else if (inferred.type.kind === "empty_array") {
-              // An unannotated `[]` has no element type to infer.
-              diag.error(filePath, s.loc.line, s.loc.col, "E_VALIDATE", `annotate it: const ${s.name}: [string] = []`);
-            } else {
-              scope.recordTypes.set(s.name, toTypeExpr(inferred.type));
-            }
           });
         } else if (s.value.kind === "prompt") {
           const recType = promptRecordType(s.value, scope);
@@ -592,7 +583,11 @@ export function validateDef(
   // definite type seeds `optionalTypes` (any kind), so a bare use in the body needs
   // `??` and the optional-value helpers treat it exactly like an optional capture.
   const optionalParams = new Set(def.paramOptional ?? []);
-  const paramRecordTypes = new Map<string, TypeExpr>();
+  // Module record / array consts are record bindings in every def, unless a
+  // parameter of the same name shadows them.
+  const paramRecordTypes = new Map<string, TypeExpr>(
+    [...moduleConstTypes].filter(([name]) => !def.params.includes(name)),
+  );
   const paramOptionalTypes = new Map<string, TypeExpr>();
   const paramNumberVars = new Set<string>();
   for (const [p, t] of Object.entries(def.paramTypes ?? {})) {
@@ -658,34 +653,6 @@ export function validateDef(
   }
 }
 
-/**
- * Check one typed-def `return` against the declared type `target`. A plain-string
- * return for a record type gets the "text becomes a record only through a prompt
- * or script" hint; a wrong-shape record names the first differing field (through
- * the shared assignability message).
- */
-function checkTypedReturn(
-  diag: import("../diagnostics").Diagnostics,
-  filePath: string,
-  defName: string,
-  typeName: string,
-  s: Extract<StepDef, { type: "return" }>,
-  target: TypeExpr,
-  litCtx: LiteralTypeCtx,
-): void {
-  const res = checkLiteralAgainst(s.value, target, litCtx);
-  if (res.ok) return;
-  const topInfer = inferExprType(s.value, litCtx);
-  const isString =
-    topInfer.ok &&
-    ((topInfer.type.kind === "scalar" && topInfer.type.type === "string") || topInfer.type.kind === "string_lit");
-  const message =
-    isString && target.kind === "record"
-      ? `def "${defName}" returns ${typeName}, got string; text becomes a record only through a prompt or script that declares returns ${typeName}`
-      : `def "${defName}" returns ${typeName}: ${res.message}`;
-  const loc = s.value.kind === "record_lit" || s.value.kind === "array_lit" ? s.value.loc : s.loc;
-  diag.error(filePath, loc.line, loc.col, "E_VALIDATE", message);
-}
 
 /**
  * Does a step list definitely return (or `fail`) on every path? True when it
@@ -702,50 +669,6 @@ function definitelyReturns(steps: StepDef[]): boolean {
     }
   }
   return false;
-}
-
-/** Display name of an annotation type (`Review`, `lib.Review`, or its shape). */
-function annotationName(t: TypeExpr): string {
-  if (t.kind === "type_ref") return t.alias !== undefined ? `${t.alias}.${t.name}` : t.name;
-  if (t.kind === "scalar") return t.type;
-  if (t.kind === "array") return `[${annotationName(t.element)}]`;
-  if (t.kind === "enum") return t.values.map((v) => `"${v}"`).join(" | ");
-  return "the declared type";
-}
-
-/**
- * Check a `const name: T = value` against its declared type and return the
- * resolved type to bind under `name`, or `undefined` on an error (already
- * reported). A string value for a record type carries the "text becomes a record
- * only through a prompt or script" hint from the design doc.
- */
-function checkAnnotatedConst(
-  diag: import("../diagnostics").Diagnostics,
-  filePath: string,
-  s: Extract<Def["steps"][number], { type: "const" }>,
-  litCtx: LiteralTypeCtx,
-  typeWorld: import("../type-world").TypeWorld,
-): TypeExpr | undefined {
-  const annotation = s.annotation!;
-  const expanded = expandType(annotation, filePath, typeWorld);
-  if (!expanded.ok) {
-    diag.error(filePath, s.loc.line, s.loc.col, "E_VALIDATE", expandErrorMessage(expanded.error, annotationName(annotation)));
-    return undefined;
-  }
-  const expandedType = expanded.type;
-  const res = checkLiteralAgainst(s.value, expandedType, litCtx);
-  if (!res.ok) {
-    const name = annotationName(annotation);
-    // A plain-string value for a record type gets the "text becomes a record …" hint.
-    const topInfer = inferExprType(s.value, litCtx);
-    const isString =
-      topInfer.ok && ((topInfer.type.kind === "scalar" && topInfer.type.type === "string") || topInfer.type.kind === "string_lit");
-    const message = isString && expandedType.kind === "record"
-      ? `"${s.name}" is ${name}, got string; text becomes a record only through a prompt or script that declares returns ${name}`
-      : `"${s.name}" is not assignable to ${name}: ${res.message}`;
-    diag.error(filePath, s.loc.line, s.loc.col, "E_VALIDATE", message);
-  }
-  return expandedType;
 }
 
 /** Best-effort location for an exec body — used to attribute capture-binding errors. */

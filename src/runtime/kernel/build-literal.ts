@@ -10,7 +10,7 @@
 // its path prefixed to the error (`responses.agent2: …`). The finished value is
 // canonical: fields in declared order, data fields keeping their JS type.
 
-import type { Expr } from "../../types";
+import type { EnvDeclDef, Expr } from "../../types";
 import { classifyLiteralField } from "../../literal-field";
 import { parseFieldPath, resolveIndexNames } from "../../field-path";
 import { readRecordValue } from "./record-path";
@@ -252,4 +252,44 @@ export async function buildFieldValue<S extends LiteralScope>(
     return { ok: true, value, output: r.output };
   }
   return { ok: true, value: r.record !== undefined ? r.record : r.value, output: r.output };
+}
+
+/** Module file → its record / array literal consts (`const roster: [Tier] = [ … ]`), name → value. */
+export type ModuleConsts = Map<string, Map<string, RecordValue>>;
+
+/**
+ * Build every module's record / array literal consts in declaration order, so a
+ * literal may reference an earlier one (`build` sees the records built so far).
+ * The literals are data only, so no step runs. Fails with the first const that
+ * cannot be built (an unchecked `--raw` run).
+ */
+export async function buildModuleConsts(
+  modules: Iterable<[string, { ast: { envDecls?: EnvDeclDef[] } }]>,
+  build: (filePath: string, records: Map<string, RecordValue>, literal: NonNullable<EnvDeclDef["literal"]>) => Promise<BuildResult>,
+): Promise<{ ok: true; consts: ModuleConsts } | { ok: false; error: string }> {
+  const consts: ModuleConsts = new Map();
+  for (const [filePath, node] of modules) {
+    const records = new Map<string, RecordValue>();
+    for (const decl of node.ast.envDecls ?? []) {
+      if (decl.literal === undefined) continue;
+      const built = await build(filePath, records, decl.literal);
+      if (!built.ok) return { ok: false, error: `const ${decl.name}: ${built.result.error ?? "could not be built"}` };
+      records.set(decl.name, built.value);
+    }
+    if (records.size > 0) consts.set(filePath, records);
+  }
+  return { ok: true, consts };
+}
+
+/** A fresh copy of a module's record consts minus `shadowed` names, or undefined when it has none. */
+export function moduleConstRecords(
+  consts: ModuleConsts | undefined,
+  filePath: string,
+  shadowed: readonly string[] = [],
+): Map<string, RecordValue> | undefined {
+  const own = consts?.get(filePath);
+  if (own === undefined) return undefined;
+  const out = new Map(own);
+  for (const name of shadowed) out.delete(name);
+  return out;
 }

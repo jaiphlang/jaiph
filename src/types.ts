@@ -600,6 +600,13 @@ export interface EnvDeclDef {
   wasQuoted?: boolean;
   /** Source used a `"""` block (formatter keeps that form). `value` is the text either way: `\"` is already decoded. */
   tripleQuoted?: boolean;
+  /**
+   * Set when the value is a data-only record / array literal (`const roster: [Tier] = [ … ]`).
+   * `value` is then `""`; the binding is a record / array, evaluated once per run.
+   */
+  literal?: Extract<Expr, { kind: "record_lit" | "array_lit" }>;
+  /** The optional `: T` annotation of a record / array literal const (assignability-checked). */
+  annotation?: TypeExpr;
 }
 
 /** Source order of definitions below imports / config / channels (formatter and round-trip). */

@@ -38,6 +38,8 @@ export interface LiteralResult {
 export interface LiteralOpts {
   /** Producing field values (call / prompt / inline script / match) are allowed. */
   allowProducing: boolean;
+  /** The `E_PARSE` message for a producing value when `allowProducing` is off. */
+  dataOnlyMessage?: string;
 }
 
 const PRODUCING_IN_DATA_MSG = "bind the call to a const first; calls cannot be nested inside call arguments";
@@ -93,7 +95,7 @@ function repositionAfter(r: Reader, next: number, rest: string): void {
 }
 
 function rejectProducing(r: Reader): never {
-  fail(r.cursor.filePath, PRODUCING_IN_DATA_MSG, lineNo(r), col(r));
+  fail(r.cursor.filePath, r.opts.dataOnlyMessage ?? PRODUCING_IN_DATA_MSG, lineNo(r), col(r));
 }
 
 /**
