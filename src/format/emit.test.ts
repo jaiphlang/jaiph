@@ -9,6 +9,31 @@ function roundTrip(source: string, filePath = "test.jh"): string {
 }
 
 describe("emitModule", () => {
+  it("round-trips module-level record / array literal consts", () => {
+    const source = [
+      'type Tier = { name: "deep" | "quick", model: string }',
+      "",
+      "const roster: [Tier] = [",
+      '  { name: "deep", model: "claude-opus-5-5-with-a-long-model-name-suffix" },',
+      '  { name: "quick", model: "claude-sonnet-5-5-with-a-long-model-name-suffix" },',
+      "]",
+      "",
+      "const limits = [1, 2, 3]",
+      "",
+      'const cfg = { owner: "me", retries: 2 }',
+      "",
+      "export def main() {",
+      '  log "${roster}"',
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+    // A one-line source that overflows the width is laid out one element per line.
+    const oneLine = source.replace(/\[\n  \{ name: "deep"[^\]]*\n\]/, (m) => m.replace(/\n\s*/g, " ").replace(", ]", "]"));
+    assert.notEqual(oneLine, source);
+    assert.equal(roundTrip(oneLine), source);
+  });
+
   it("formats a minimal workflow", () => {
     const source = [
       "export def main() {",

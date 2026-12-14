@@ -56,11 +56,11 @@ top_level = config_block
 ### Top-level `const`
 
 ```ebnf
-env_decl  = "const" IDENT "=" env_value ;
+env_decl  = "const" IDENT "=" env_value | "const" IDENT [ ":" type_expr ] "=" ( record_lit | array_lit ) ;  (* literal: data only *)
 env_value = double_quoted_string | triple_quoted_block | bare_value ;
 ```
 
-Values: double-quoted string (single-line; multi-line double-quoted is `E_PARSE`), triple-quoted multiline, or a bare token (e.g. `const N = 42` stores the string `"42"`). The name must be followed by exactly one `=`, so another operator there, such as `==` in `const x == y`, is `E_PARSE` (`invalid declaration — expected: const NAME = VALUE`) at the operator's column. Top-level `local` is `E_PARSE` — use `const`. Top-level `const` shares the unified per-module namespace with channels, defs, scripts, and script-import aliases.
+Values: double-quoted string (single-line; multi-line double-quoted is `E_PARSE`), triple-quoted multiline, a bare token (e.g. `const N = 42` stores the string `"42"`), or a data-only record / array literal, optionally annotated (see [Language — Module-level `const`](language.md#module-level-const)). The name must be followed by exactly one `=`, so another operator there, such as `==` in `const x == y`, is `E_PARSE` (`invalid declaration — expected: const NAME = VALUE`) at the operator's column. Top-level `local` is `E_PARSE` — use `const`. Top-level `const` shares the unified per-module namespace with channels, defs, scripts, and script-import aliases.
 
 ## Imports and exports
 

@@ -150,7 +150,11 @@ export default [
       // private `readOptionalSource` (and `Scope`) for config interpolation.
       // 2421 -> 2415: boolean conditions — the pure `patternMatches` match-arm
       // predicate moves to condition-eval.ts next to the `if` comparison it mirrors.
-      "max-lines": ["error", { max: 2415, skipBlankLines: true, skipComments: true }],
+      // 2415 -> 2439: module-level record / array consts — every scope that sees a
+      // module's consts (run root, def call, parameter default, named prompt) gets
+      // that module's records, which needs the private `Scope`; the once-per-run
+      // builder and the shadow-aware copy live in build-literal.ts, not here.
+      "max-lines": ["error", { max: 2439, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -209,7 +213,10 @@ export default [
       // non-const-name check, run against the def's module-const scope and litCtx.
       // 548 -> 550: def-level config references — the `validateDefConfig` call on
       // the root scope (the checker itself lives in validate-config.ts).
-      "max-lines": ["error", { max: 550, skipBlankLines: true, skipComments: true }],
+      // 550 -> 486: module-level record / array consts — the annotated / literal
+      // const typing (`constLiteralType`, shared with module consts), the annotation
+      // check, and the typed-return check move to the validate-const-type.ts sibling.
+      "max-lines": ["error", { max: 486, skipBlankLines: true, skipComments: true }],
     },
   },
   {

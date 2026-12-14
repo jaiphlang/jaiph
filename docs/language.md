@@ -26,7 +26,7 @@ For the formal grammar (EBNF, lexical rules, and the validation catalog) see [Gr
 | `string` | Text. Literals, params, slurped handles. | `${…}` interpolation, call arguments, `const`, `prompt` body, `send` payload, `return`. |
 | `script` | The declaration. | Invocable with a bare call `name(args)`. |
 | output handle | The result of a script / def / prompt call, and of a `recover` / `catch` binding. Its bytes live on disk (or in a pipe) until a force site slurps them. | `stdin h -> script()` and a `prompt h` / `prompt ${h}` body stream it; a force site slurps it to a `string`. |
-| `record` | A typed-prompt or [typed-script](#script) capture (`returns T`), a [record literal](#record-literals) (`const r = { … }`, annotated or not), a `const r2 = r` copy, or a required record / array field of one. Held as the parsed, canonical value; reads never re-parse JSON. | Deep field access `r.a.b.c`, array indexing `xs[i]` (optional) and length `xs.length`, and enum-field comparison in `if` / `match` ([Dot notation](#prompt-agent-interaction)); widens to **canonical JSON** wherever a `string` is expected (`${r}`, a call argument, `send`, `return`). |
+| `record` | A typed-prompt or [typed-script](#script) capture (`returns T`), a [record literal](#record-literals) (`const r = { … }`, annotated or not, in a def or at [module level](#module-level-const)), a `const r2 = r` copy, or a required record / array field of one. Held as the parsed, canonical value; reads never re-parse JSON. | Deep field access `r.a.b.c`, array indexing `xs[i]` (optional) and length `xs.length`, and enum-field comparison in `if` / `match` ([Dot notation](#prompt-agent-interaction)); widens to **canonical JSON** wherever a `string` is expected (`${r}`, a call argument, `send`, `return`). |
 
 A call **always runs at the call site** — this is lazy *slurp*, not lazy execution. The result is an output handle, not a string; the bytes are read into memory only at a force site. A huge slurp may exhaust memory — that is you asking for the bytes.
 
@@ -54,7 +54,7 @@ Crossings: interpolating, an `if` subject, or a call argument on a handle **is**
 | `import script "path" as name [use KEY …] [returns T]` | Loads an external script file (no `.jh` appended). Path is relative-only. Treated as a `script` symbol. The optional `use` clause requests host env keys for the script's spawns, same as on a named `script`; an optional [`returns T`](#script) declares the record type its stdout parses into. |
 | `export def` / `export script` | Marks a definition public. Names are private by default: same-file code can call any name; `import` can only call names listed in `mod.exports`. Zero exports means nothing is public. |
 | `channel name [: T] [-> target [, target …]]` | Declares a named queue. Inline routes target defs with 1 to 3 parameters (message, channel, sender). An optional [`: T` payload type](#send-channel-message) checks `send` and the route targets at compile time. |
-| `const NAME = value` | Module-scoped immutable string. The value is a double-quoted or triple-quoted string, or a single bare token (an identifier or a number). An expression is rejected. See [`const`](#const-bind-a-value). |
+| `const NAME [: T] = value` | Module-scoped immutable binding: a double-quoted or triple-quoted string, a single bare token (an identifier or a number), or a data-only record / array literal. See [Module-level `const`](#module-level-const). |
 | `config { … }` | Module-level configuration block (`agent.*`, `run.*`, and `module.*`). See [Configuration](configuration.md). |
 | `script name [use KEY …] = … [returns T]` | Executable definition. Invoked with a bare call `name(args)`. The optional `use` clause requests host env keys for this script's subprocess; each key must be granted with `--env KEY[=VALUE]` (see [Subprocess environment](#subprocess-environment)). An optional [`returns T`](#script) declares the record type its stdout parses into. |
 | `prompt name([params]) [use KEY …] = …` | Named, parameterised [prompt](#named-prompts). Invoked with `prompt name(args)`, never a bare call `name(args)`. The optional `use` clause requests host env keys for this prompt's agent subprocess (same `--env` grant as a script). |
@@ -455,6 +455,32 @@ All bindings — parameters, `const`, captures, `script` names — are immutable
 
 A `const` is sequential, not hoisted: naming it before its declaration is `E_VALIDATE` (unknown identifier) in a `${…}` interpolation, a call or `prompt` argument, and an `if` / `match` subject, not only in a call or `prompt` target.
 
+### Module-level `const`
+
+A top-level `const` holds either a string (double-quoted, triple-quoted, or a bare token) or a [record / array literal](#record-literals). A literal suits configuration that is structured data, e.g. an ordered list of agents per tier. The data then stays in one place, with no script that parses a string and no def that returns the literal:
+
+```jaiph
+type Agent = { backend: "claude" | "cursor", model: string }
+type Tier = { name: "deep" | "quick", agents: [Agent] }
+
+const roster: [Tier] = [
+  { name: "deep", agents: [{ backend: "claude", model: "opus" }] },
+  { name: "quick", agents: [{ backend: "claude", model: "sonnet" }] },
+]
+
+def pick(tiers: [Tier] = roster): string {
+  return tiers[0].agents[0].model ?? "sonnet"
+}
+```
+
+| Aspect | Rule |
+|---|---|
+| Literal | The same grammar as a def-level literal, single- or multi-line, but **data only**: a call, `prompt`, inline script, comprehension, `??`, or `${call()}` capture anywhere inside is `E_PARSE` (`a module-level const holds data only; compute the value inside a def`). A reference (a bare name, a dotted path, or a `${…}` in a string) must name a module `const` declared before it (`E_VALIDATE` otherwise). |
+| Type | `const name: T = …` checks the literal is assignable to `T`, with the same rules and messages as an [annotated const](#record-literals), and binds type `T`. Without an annotation the binding has the literal's inferred type, so an unannotated `[]` is `E_VALIDATE`. An annotation on a string value is `E_PARSE`. |
+| Use | In every def and named prompt of the module the name is a record / array binding: field access, indexing, `.length`, `.join`, `for`, comprehensions, typed call arguments (checked like any record), `${…}` (canonical JSON), a `??` default, and a [parameter default](#typed-parameters). A parameter of the same name shadows it. |
+| Visibility | Like every module `const`, it is not importable: `lib.roster` from another module is `E_VALIDATE`. |
+| Runtime | Each module's literal consts are built once per run, before the entry def, in declaration order. Building one runs no step, so it adds nothing to the run tree, however many defs read it. |
+
 ## `return` — managed return value
 
 ```jaiph
@@ -725,7 +751,7 @@ export def main() {
 | Array source | `<source>` must be statically an array (`[T]`) — a record field (`r.changes`), a `const` bound to an array literal or a typed result, a typed parameter, or a typed `Handle<[T]>`. The loop binds each element in order. The source is a bare identifier or a dotted field reference (deep access allowed). |
 | Element type | The iterator has the element's static type: a record element is a record binding (its field access is checked statically in the body); a scalar or enum element reads as its text, and an enum element keeps its enum type for `if` / `match` literal checks; an array-of-array element is an array binding a nested `for` can iterate. |
 | Empty array | Runs zero iterations. |
-| String source | `E_VALIDATE` (`for iterates arrays only; "<name>" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that`), reported at the source token. Untyped parameters, untyped call captures, `const` strings, `${…}` strings, and module-level consts all count as strings. |
+| String source | `E_VALIDATE` (`for iterates arrays only; "<name>" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that`), reported at the source token. Untyped parameters, untyped call captures, `const` strings, `${…}` strings, and module-level string consts all count as strings. A [module-level array literal const](#module-level-const) is an array. |
 | Not iterable | `for` over a whole record is `E_VALIDATE` (`"r" is a record; iterate one of its array fields`); `for` over an optional array field is `E_VALIDATE` (`"<source>" is optional; write <source> ?? <default>`) — iterate `source ?? []`. An unknown name is `E_VALIDATE`. |
 | Indexing vs `for` | `for` binds every element in order; to reach a single element by position, index it (`r.list[0] ?? "none"`), and for the element count use `xs.length` — see [Dot notation](#prompt-agent-interaction). To iterate an indexed element, bind it to a `const` first. `${r.list}` reads the whole array as canonical JSON. |
 | Async handles | A typed `Handle<[T]>` source is resolved first, then iterated. A bare untyped (string) handle is a string, so iterating it is `E_VALIDATE`. |

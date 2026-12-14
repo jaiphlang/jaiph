@@ -118,7 +118,14 @@ export function emitModule(
       if (env.comments?.length) {
         envLines.push(...emitComments(env.comments));
       }
-      envLines.push(...emitEnvDecl(env));
+      if (env.literal !== undefined) {
+        // A record / array literal const lays out exactly like a def-level `const`.
+        const annotation = env.annotation !== undefined ? { annotation: env.annotation } : {};
+        const step = { type: "const" as const, name: env.name, value: env.literal, ...annotation, loc: env.loc };
+        envLines.push(...emitSteps([step], pad, "", trivia));
+      } else {
+        envLines.push(...emitEnvDecl(env));
+      }
       sections.push(envLines.join("\n"));
       continue;
     }

@@ -12,7 +12,7 @@ import {
   resolveScriptDef,
   validateRef,
 } from "./validate-step";
-import { validateDef, type DefScopeModuleCtx } from "./validate-def-scope";
+import { validateDef, moduleConstTypes, type DefScopeModuleCtx } from "./validate-def-scope";
 import { validateConfigInto } from "./validate-config";
 import { validateTestBlocks } from "./validate-tests";
 import {
@@ -257,6 +257,7 @@ export function validateModuleInto(
   const modCtx: DefScopeModuleCtx = {
     baseCtx,
     moduleScripts: localScripts,
+    moduleConstTypes: moduleConstTypes(diag, ast, typeWorld),
     resolvePromptReturnType,
     resolveScriptReturnType,
     resolveDefReturnType,

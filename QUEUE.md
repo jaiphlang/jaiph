@@ -23,38 +23,6 @@ Process rules:
 
 Superseded, not to be implemented: Jaiph does not detect usage limits or parse reset times (see "Remove jaiph usage and GET /usage from Jaiph"). Reset times are read by the stdlib usage.jh (task "Add usage.jh to the jaiphlang stdlib").
 
-## Allow typed record and array literals in module-level const #dev-ready
-
-A module-level `const` can only be a string, a bare identifier or a number. Programs whose configuration is structured data (an ordered roster of `{backend, model}` per tier, a list of limits) have to keep it in a string and parse it in a script, or wrap it in a def that returns a literal.
-
-### Current behavior
-
-```jaiph
-type Agent = { backend: "claude" | "cursor", model: string }
-type Tier = { name: "deep" | "quick", agents: [Agent] }
-
-const roster: [Tier] = [
-  { name: "deep", agents: [{ backend: "claude", model: "opus" }] },
-  { name: "quick", agents: [{ backend: "claude", model: "sonnet" }] },
-]
-```
-
-`E_PARSE unsupported top-level statement` on the first element line. The single-line form fails as well. The workaround is `def roster(): [Tier] { return [ … ] }`, called before every use, which adds a step to every run tree.
-
-### Required behavior
-
-- A module-level `const` may be a record or array literal, single- or multi-line, with the same literal grammar as a def-level `const` (data only: no calls, prompts or inline scripts inside; `E_PARSE` otherwise). It may carry an annotation (`const roster: [Tier] = …`), checked for assignability (`E_VALIDATE` naming the first differing field). Without an annotation it has the literal's inferred type.
-- Such a const is a record/array binding everywhere a module const is visible: field access, indexing, `.length`, `.join`, `for`, comprehensions, call arguments to typed parameters (checked like any record), `${…}` interpolation (canonical JSON), and as a `??` default or a parameter default (`def pick(tiers: [Tier] = roster)`).
-- `export const` is not added by this task: visibility across `import` stays as it is today for module consts. If module consts are not importable today, a typed one is not importable either.
-- A typed module const is evaluated once per run, not per use, and does not appear as a step in the run tree.
-- The formatter round-trips it. `jaiph graph` shows it like other consts.
-
-### Acceptance
-
-- Parser, validator and runtime tests for the example above (multi-line, trailing comma, annotation), an unannotated literal, a mismatching annotation (`E_VALIDATE`), a call inside the literal (`E_PARSE`), and use as a parameter default and a `??` default.
-- A test that using the const in two defs produces no extra run-tree steps.
-- docs/language.md (Module surface table, `const`) updated. The string-only sentence is removed.
-
 ## Report per-model weekly quota in jaiph usage
 
 Superseded, not to be implemented: reading plan usage moves out of Jaiph into Jaiph Factory (`flows/lib/usage.jh`), and the task "Remove jaiph usage and GET /usage from Jaiph" removes the command. Per-model weekly figures are read in the factory's usage.jh.

@@ -138,3 +138,60 @@ test("parseEnvDecl: `==`/`=>`/`=~` are shape errors at the operator's column", (
     );
   }
 });
+
+// Module-level record / array literal consts: the def-level literal grammar,
+// data only, single- or multi-line, with an optional `: T` annotation.
+
+const ROSTER = [
+  "const roster: [Tier] = [",
+  '  { name: "deep", agents: [{ backend: "claude", model: "opus" }] },',
+  '  { name: "quick", agents: [{ backend: "claude", model: "sonnet" }] },',
+  "]",
+];
+
+test("parseEnvDecl: multi-line annotated array literal with a trailing comma", () => {
+  const { envDecl, next } = parseEnvDecl(...src(ROSTER, 0));
+  assert.equal(envDecl.name, "roster");
+  assert.equal(envDecl.value, "");
+  assert.deepEqual(envDecl.annotation, { kind: "array", element: { kind: "type_ref", name: "Tier" } });
+  assert.equal(envDecl.literal?.kind, "array_lit");
+  const elements = (envDecl.literal as { elements: { kind: string }[] }).elements;
+  assert.deepEqual(elements.map((e) => e.kind), ["record_lit", "record_lit"]);
+  assert.equal(next, src(ROSTER, 4)[1]);
+});
+
+test("parseEnvDecl: single-line unannotated record literal", () => {
+  const { envDecl } = parseEnvDecl(...src(['const cfg = { name: "x", limit: 3, on: true }'], 0));
+  assert.equal(envDecl.annotation, undefined);
+  assert.deepEqual(envDecl.literal, {
+    kind: "record_lit",
+    loc: { line: 1, col: 13 },
+    fields: [
+      { name: "name", value: { kind: "literal", raw: '"x"' }, loc: { line: 1, col: 15 } },
+      { name: "limit", value: { kind: "literal", raw: "3" }, loc: { line: 1, col: 26 } },
+      { name: "on", value: { kind: "literal", raw: "true" }, loc: { line: 1, col: 36 } },
+    ],
+  });
+});
+
+test("parseEnvDecl: a call, prompt, inline script, capture or comprehension in a module literal is E_PARSE", () => {
+  const cases: [string, RegExp][] = [
+    ["const x = { a: foo() }", /:1:16 E_PARSE a module-level const holds data only/],
+    ['const x = { a: prompt "hi" }', /:1:16 E_PARSE a module-level const holds data only/],
+    ["const x = ['echo hi'()]", /:1:12 E_PARSE a module-level const holds data only/],
+    ['const x = { a: "v=${foo()}" }', /:1:13 E_PARSE a module-level const holds data only/],
+    ["const x = [a for a in b]", /:1:11 E_PARSE a module-level const holds data only/],
+    ["const x: [string] = [f()]", /:1:22 E_PARSE a module-level const holds data only/],
+  ];
+  for (const [line, re] of cases) {
+    assert.throws(() => parseEnvDecl(...src([line], 0)), re, line);
+  }
+});
+
+test("parseEnvDecl: a module const annotation needs a literal value; trailing text is rejected", () => {
+  assert.throws(
+    () => parseEnvDecl(...src(['const x: string = "s"'], 0)),
+    /:1:19 E_PARSE a module-level const annotation needs a record or array literal value/,
+  );
+  assert.throws(() => parseEnvDecl(...src(["const x = { a: 1 } extra"], 0)), /E_PARSE unexpected content after literal/);
+});
