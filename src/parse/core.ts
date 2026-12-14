@@ -84,7 +84,19 @@ export function literalText(raw: string): string {
 
 /** Inverse of `decodeQuotedInner`: wrap a value as a single-line `"…"` string. */
 export function encodeQuoted(value: string): string {
-  return `"${value.replace(/"/g, '\\"')}"`;
+  // A `"` inside a `${…}` interpolation (a `?? "default"` / `.join("…")`) stays
+  // bare: the lexer skips the whole interpolation, so escaping it would not parse.
+  let out = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const skip = value[i] === "$" && value[i + 1] === "{" && value[i - 1] !== "\\" ? interpolationSkipLength(value, i, value.length) : 0;
+    if (skip > 0) {
+      out += value.slice(i, i + skip);
+      i += skip - 1;
+      continue;
+    }
+    out += value[i] === '"' ? '\\"' : value[i];
+  }
+  return `"${out}"`;
 }
 
 /** Escapes some contexts used to decode (config, match patterns, test DSL). */

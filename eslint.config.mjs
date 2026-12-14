@@ -144,7 +144,11 @@ export default [
       // 2402 -> 2407: PROMPT_END usage / cost — the retry loop keeps the running
       // sum of attempts' usage (`sumPromptUsage`, parsing lives in prompt-usage.ts)
       // because only it knows which attempt is the last.
-      "max-lines": ["error", { max: 2407, skipBlankLines: true, skipComments: true }],
+      // 2407 -> 2421: def-level config references — `executeDef` materializes typed
+      // params before layering config (so `${p.a.b}` reads the record) and turns an
+      // unknown interpolated backend into a def failure; `configRefReader` adapts the
+      // private `readOptionalSource` (and `Scope`) for config interpolation.
+      "max-lines": ["error", { max: 2421, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -186,7 +190,9 @@ export default [
       // per-`return`-against-`T` check); the body scoping / descent stays here.
       // 7 -> 8: parameter defaults add the validate-param-default.ts sibling (default
       // assignability + the module-const name check), checked at the def header.
-      "import/max-dependencies": ["error", { max: 8, ignoreTypeImports: true }],
+      // 8 -> 9: def-level config references add validate-config.ts, checked against
+      // the def's root scope (typed params, optional values) built here.
+      "import/max-dependencies": ["error", { max: 9, ignoreTypeImports: true }],
       // 454 -> 459: optional parameters (`name: T?`) seed the def's optional-value
       // map so a bare body use needs `??` (rule 3).
       // 459 -> 483: array indexing / length — the `numberVars` tracking (flat helper,
@@ -199,7 +205,9 @@ export default [
       // here rather than in the validate-fold.ts sibling.
       // 538 -> 548: parameter defaults — the per-defaulted-param assignability /
       // non-const-name check, run against the def's module-const scope and litCtx.
-      "max-lines": ["error", { max: 548, skipBlankLines: true, skipComments: true }],
+      // 548 -> 550: def-level config references — the `validateDefConfig` call on
+      // the root scope (the checker itself lives in validate-config.ts).
+      "max-lines": ["error", { max: 550, skipBlankLines: true, skipComments: true }],
     },
   },
   {

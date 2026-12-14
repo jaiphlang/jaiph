@@ -7,6 +7,7 @@ import { defReturnRecordType, returnsType, validateScriptReturns } from "./valid
 import { constRecordType, optionalUseMessage, resolveForSource, resolveSourceInfo, wholeInterpolationPath } from "./validate-field-path";
 import { checkFoldInit, checkFoldReturn, expandFoldAccType, foldElementType, rejectAsyncInFold } from "./validate-fold";
 import { checkParamDefault } from "./validate-param-default";
+import { validateDefConfig } from "./validate-config";
 import {
   DEF_SCOPE,
   localDeclName,
@@ -634,6 +635,10 @@ export function validateDef(
       diag.capture(() => checkParamDefault(diag, filePath, p, d, paramType, knownConsts, defaultLitCtx, def.loc));
     }
   }
+
+  // A def-level `config { }` resolves against the def's root scope: its typed
+  // parameters (with field paths), module consts, and enclosing bindings.
+  validateDefConfig(def.metadata, def.loc, stepCtx(root, undefined));
 
   descend(def.steps, root, undefined);
 

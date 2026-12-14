@@ -1,7 +1,11 @@
-import type { jaiphModule, DefMetadata } from "../types";
+import type { jaiphModule, DefMetadata, SourceLoc } from "../types";
 import { configValueHasInterpolation } from "../parser";
 import { Diagnostics } from "../diagnostics";
+import { FIELD_PATH_SRC, parseFieldPath } from "../field-path";
 import { validateSimpleInterpolationIdentifiers } from "./validate-string";
+import { validateFieldAccess } from "./validate-field-path";
+import { validateStringOptionals } from "./validate-coalesce";
+import type { ValidatorCtx } from "./validate-step-ctx";
 
 type StringField = {
   key: string;
@@ -47,6 +51,7 @@ function validateMetadataInterpolation(
   }
 }
 
+/** Module-level `config { }`: references resolve against module `const`s (and env at run time). */
 export function validateConfigInto(ast: jaiphModule, diag: Diagnostics): void {
   const moduleVars = new Set<string>();
   if (ast.envDecls) {
@@ -56,12 +61,37 @@ export function validateConfigInto(ast: jaiphModule, diag: Diagnostics): void {
   diag.capture(() => {
     validateMetadataInterpolation(diag, ast.filePath, ast.metadata, moduleVars, "def", 1);
   });
+}
 
-  for (const workflow of ast.defs) {
-    const wfVars = new Set(moduleVars);
-    for (const param of workflow.params) wfVars.add(param);
-    diag.capture(() => {
-      validateMetadataInterpolation(diag, ast.filePath, workflow.metadata, wfVars, "def", workflow.loc.line);
-    });
+/** `${path}` / `${path ?? default}` in a config value (an escaped `\${` is literal). */
+const CONFIG_REF_RE = new RegExp(`(?<!\\\\)\\$\\{(${FIELD_PATH_SRC})( \\?\\? (?:"(?:[^"\\\\]|\\\\.)*"|[^}]+))?\\}`, "g");
+
+/**
+ * Def-level `config { }`: every `${…}` reference resolves exactly like one in an
+ * orchestration string of the def's root scope (`ctx`): a typed parameter's field
+ * path must exist in its type, an optional value needs `??`, and an unknown name
+ * is `E_VALIDATE` at the reference's line and column.
+ */
+export function validateDefConfig(meta: DefMetadata | undefined, defLoc: SourceLoc, ctx: ValidatorCtx): void {
+  if (!meta) return;
+  for (const field of STRING_FIELDS) {
+    const value = field.read(meta);
+    if (value === undefined || !configValueHasInterpolation(value)) continue;
+    const at = meta.loc?.[field.key] ?? { line: defLoc.line, col: 1 };
+    for (const m of value.matchAll(CONFIG_REF_RE)) {
+      const loc = { line: at.line, col: at.col + m.index! };
+      ctx.diag.capture(() => {
+        if (m[2] !== undefined) {
+          validateStringOptionals(m[0], loc, ctx);
+          return;
+        }
+        if (parseFieldPath(m[1]!).hops.length > 0) {
+          validateFieldAccess(m[1]!, loc, ctx, "use");
+          return;
+        }
+        validateSimpleInterpolationIdentifiers(m[0], ctx.ast.filePath, loc.line, loc.col, `config ${field.key}`, ctx.knownVars, "def");
+        validateStringOptionals(m[0], loc, ctx);
+      });
+    }
   }
 }

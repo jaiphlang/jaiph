@@ -1,6 +1,6 @@
 import type { EnvDeclDef, DefMetadata } from "./types";
 import { configValueHasInterpolation } from "./parser";
-import { FIELD_PATH_SRC, parseFieldPath, resolveIndexNames, type PathHop } from "./field-path";
+import { FIELD_PATH_SRC, IDENT_SRC, parseFieldPath, resolveIndexNames, type PathHop } from "./field-path";
 
 /**
  * Substitute `${var}` / `${var.field}` references with their resolved values.
@@ -165,12 +165,41 @@ export function resolveModuleMetadata(
   return interpolateDefMetadata(mod.metadata, vars, env);
 }
 
+/**
+ * Runtime reader for a def-level config reference (`${p}`, `${p.a.b}`): the
+ * reference's text (a record field's canonical text, a scalar / enum parameter's
+ * value, a module const, an env var), or `undefined` when the value is absent.
+ * Supplied by the runtime, which holds the def's parameter records.
+ */
+export type ConfigRefReader = (path: string) => string | undefined;
+
+/** `\$`, `${path}`, or `${path ?? default}` (quoted, number / boolean, or name default) in a config value. */
+const CONFIG_REF_RE = new RegExp(
+  `\\\\\\$|(?<!\\\\)\\$\\{(${FIELD_PATH_SRC})(?: \\?\\? (?:"((?:[^"\\\\]|\\\\.)*)"|(-?[0-9]+(?:\\.[0-9]+)?|${IDENT_SRC})))?\\}`,
+  "g",
+);
+
+/** Resolve every config reference through `readRef`; an absent value takes its `??` default. */
+function interpolateConfigRefs(value: string, readRef: ConfigRefReader): string {
+  return value.replace(CONFIG_REF_RE, (m, path: string, strInner: string | undefined, bare: string | undefined) => {
+    if (m === "\\$") return "$";
+    const v = readRef(path);
+    if (v !== undefined) return v;
+    if (strInner !== undefined) return interpolateConfigRefs(strInner.replace(/\\"/g, '"'), readRef);
+    if (bare === undefined) return "";
+    if (bare === "true" || bare === "false" || /^-?[0-9]/.test(bare)) return bare;
+    return readRef(bare) ?? "";
+  });
+}
+
 function interpolateStringField(
   value: string,
   vars: Map<string, string>,
   env?: NodeJS.ProcessEnv,
+  readRef?: ConfigRefReader,
 ): string {
-  return configValueHasInterpolation(value) ? interpolate(value, vars, env) : value;
+  if (!configValueHasInterpolation(value)) return value;
+  return readRef ? interpolateConfigRefs(value, readRef) : interpolate(value, vars, env);
 }
 
 /** Build a variable map from module-level `const` declarations (with chained interpolation). */
@@ -187,53 +216,59 @@ export function buildConstVars(
   return vars;
 }
 
-/** Resolve `${…}` references in workflow/module metadata string fields. */
+/**
+ * Resolve `${…}` references in workflow/module metadata string fields. With
+ * `readRef` (def-level config at run time) every reference, including a typed
+ * parameter's field path and a `??` coalesce, resolves through it; without it
+ * (module config) references read `vars` / `env`.
+ */
 export function interpolateDefMetadata(
   metadata: DefMetadata,
   vars: Map<string, string>,
   env?: NodeJS.ProcessEnv,
+  readRef?: ConfigRefReader,
 ): DefMetadata {
   const out: DefMetadata = {};
   if (metadata.agent) {
     out.agent = {};
     if (metadata.agent.model !== undefined) {
-      out.agent.model = interpolateStringField(metadata.agent.model, vars, env);
+      out.agent.model = interpolateStringField(metadata.agent.model, vars, env, readRef);
     }
     if (metadata.agent.command !== undefined) {
-      out.agent.command = interpolateStringField(metadata.agent.command, vars, env);
+      out.agent.command = interpolateStringField(metadata.agent.command, vars, env, readRef);
     }
     if (metadata.agent.backend !== undefined) {
-      out.agent.backend = interpolateStringField(metadata.agent.backend, vars, env) as
+      out.agent.backend = interpolateStringField(metadata.agent.backend, vars, env, readRef) as
         | "cursor"
         | "claude"
         | "codex";
     }
     if (metadata.agent.trustedWorkspace !== undefined) {
-      out.agent.trustedWorkspace = interpolateStringField(metadata.agent.trustedWorkspace, vars, env);
+      out.agent.trustedWorkspace = interpolateStringField(metadata.agent.trustedWorkspace, vars, env, readRef);
     }
     if (metadata.agent.cursorFlags !== undefined) {
-      out.agent.cursorFlags = interpolateStringField(metadata.agent.cursorFlags, vars, env);
+      out.agent.cursorFlags = interpolateStringField(metadata.agent.cursorFlags, vars, env, readRef);
     }
     if (metadata.agent.claudeFlags !== undefined) {
-      out.agent.claudeFlags = interpolateStringField(metadata.agent.claudeFlags, vars, env);
+      out.agent.claudeFlags = interpolateStringField(metadata.agent.claudeFlags, vars, env, readRef);
     }
   }
   if (metadata.run) {
     out.run = { ...metadata.run };
     if (metadata.run.logsDir !== undefined) {
-      out.run.logsDir = interpolateStringField(metadata.run.logsDir, vars, env);
+      out.run.logsDir = interpolateStringField(metadata.run.logsDir, vars, env, readRef);
     }
   }
   if (metadata.module) {
     out.module = {};
     if (metadata.module.name !== undefined) {
-      out.module.name = interpolateStringField(metadata.module.name, vars, env);
+      out.module.name = interpolateStringField(metadata.module.name, vars, env, readRef);
     }
     if (metadata.module.version !== undefined) {
-      out.module.version = interpolateStringField(metadata.module.version, vars, env);
+      out.module.version = interpolateStringField(metadata.module.version, vars, env, readRef);
     }
     if (metadata.module.description !== undefined) {
-      out.module.description = interpolateStringField(metadata.module.description, vars, env);
+      out.module.description = interpolateStringField(metadata.module.description, vars, env, readRef);
     }
   }
   return out;

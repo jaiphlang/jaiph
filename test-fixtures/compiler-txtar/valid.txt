@@ -1672,3 +1672,19 @@ export def main() {
   log "one ${one}"
   log "two ${r.mid.inner.name ?? "anon"}"
 }
+
+=== def config: typed parameter field paths, enum, and optional with ??
+# @expect ok
+--- input.jh
+type Agent = { backend: "claude" | "cursor" | "codex", model: string, flags: string? }
+type Stage = { agent: Agent }
+const DIR = "logs"
+def on(p: Stage, mode: "fast" | "slow", tag: string?) {
+  config {
+    agent.backend = "${p.agent.backend}"
+    agent.model = "${p.agent.model}"
+    agent.claude_flags = "${p.agent.flags ?? "--verbose"}"
+    run.logs_dir = "${DIR}/${mode}/${tag ?? "none"}"
+  }
+  log "x"
+}

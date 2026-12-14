@@ -639,6 +639,12 @@ export interface DefMetadata {
   };
   run?: { debug?: boolean; logsDir?: string; recoverLimit?: number; maxAsync?: number };
   module?: { name?: string; version?: string; description?: string };
+  /**
+   * Source position of each interpolated string value, keyed by config key
+   * (`agent.model`): the line and the column of the value's first content
+   * character, so the validator can report a `${…}` reference at its column.
+   */
+  loc?: Record<string, SourceLoc>;
 }
 
 /** Step inside a test block. Only present when module is a test file (*.test.jh). */

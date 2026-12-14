@@ -2930,3 +2930,47 @@ Context: jaiph-factory runs `jaiph serve` inside hosted sandboxes (Temps). Temps
 ### Acceptance criteria
 
 - Tests: token in the custom header accepted; wrong token in it refused with 401; Authorization still works when the header is set; header ignored when unset; startup errors for OIDC mode, missing token, and a forbidden or invalid name; the value never appears in logs.
+
+## Resolve record field paths in def-level config, and refuse unresolved config references
+
+Completed: 2026-12-14
+
+A def-level `config` block that interpolates a field of a record-typed parameter silently resolves to an empty string, so the prompt runs on the backend's default model with no error. Programs that choose their agent at run time (Jaiph Factory picks `{backend, model}` per stage from usage readings) get the wrong model and cannot tell.
+
+### Current behavior
+
+```jaiph
+type Agent = { backend: "claude" | "cursor" | "codex", model: string }
+
+def on(who: Agent) {
+  config {
+    agent.backend = "${who.backend}"
+    agent.model = "${who.model}"
+  }
+  const said = prompt "say hi"
+  return said
+}
+
+export def main() {
+  return on({ backend: "claude", model: "opus" })
+}
+```
+
+`jaiph compile` accepts this. At run time the `PROMPT_START` event has `model: null, model_reason: "backend-default"`, and `claude` is spawned without `--model`. The same def written with two plain string parameters (`def on(backend, model)` with `"${backend}"` / `"${model}"`) passes `--model opus` (`model_reason: "explicit"`).
+
+Cause: config-time interpolation (`interpolateDefMetadata` / `interpolateStringField` in `src/config.ts`, called from `src/runtime/kernel/node-workflow-runtime.ts` around the `agent.model` layering) calls `interpolate` without the `recordPath` resolver, so `${who.model}` is looked up in `vars`, finds nothing, and becomes `""`. `agent.backend` goes through the same path.
+
+### Required behavior
+
+- In a def-level `config` block, `${p}` and `${p.a.b}` where `p` is a typed parameter of that def resolve exactly as they do in an orchestration string: a record field path yields the field's canonical text, a scalar or enum parameter yields its value. This applies to every interpolated config key (`agent.model`, `agent.backend`, `agent.command`, `agent.claude_flags`, `agent.cursor_flags`, `agent.trusted_workspace`, `run.logs_dir`, `module.*`).
+- An optional field or optional parameter used in a config value needs `?? <default>`, as everywhere else (`E_VALIDATE` otherwise).
+- A config reference that cannot resolve is a compile error, not `""`: an unknown name, a field that is not in the parameter's type, or a field path on an untyped (string) parameter is `E_VALIDATE` at the reference's line and column. A module-level config block keeps its current scope (module `const`s and environment variables).
+- An interpolated `agent.backend` that resolves at run time to something other than `claude`, `cursor` or `codex` fails the def before its first step, naming the value, instead of falling back.
+
+### Acceptance
+
+- A runtime test runs the program above with a stub `claude` on `PATH` and asserts the stub received `--model opus` and that `PROMPT_START` has `model: "opus"`, `model_reason: "explicit"`. The test fails on 0.17.0.
+- Tests cover `${who.backend}` on `agent.backend`, a nested path (`${p.agent.model}`), an enum parameter, and an optional field with `??`.
+- Compile tests: `${who.nope}` (unknown field), `${missing}` (unknown name), `${s.x}` on an untyped parameter, and a bare optional field each give `E_VALIDATE` at the reference.
+- A test that a resolved backend of `"gpt"` fails the def before its first step with a message naming the value.
+- docs/configuration.md (interpolation scope table) says typed parameters and their field paths are available in def-level config, and that an unresolved reference is a compile error.

@@ -1142,6 +1142,51 @@
       "message": "?? default must be a literal or a name"
     }
   ],
+  "validate-errors.txt > def config: unknown field on a typed parameter": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 20,
+      "code": "E_VALIDATE",
+      "message": "${who.nope}: field \"nope\" is not defined on Agent for \"who\"; available fields: backend, model"
+    }
+  ],
+  "validate-errors.txt > def config: unknown name": [
+    {
+      "file": "input.jh",
+      "line": 3,
+      "col": 22,
+      "code": "E_VALIDATE",
+      "message": "unknown identifier \"missing\" in config agent.model; declare it with `const`, use a capture, or add a def parameter"
+    }
+  ],
+  "validate-errors.txt > def config: field path on an untyped parameter": [
+    {
+      "file": "input.jh",
+      "line": 3,
+      "col": 20,
+      "code": "E_VALIDATE",
+      "message": "${s.x}: \"s\" is not a typed prompt capture; dot notation requires a prompt with \"returns\" schema"
+    }
+  ],
+  "validate-errors.txt > def config: bare optional field needs ??": [
+    {
+      "file": "input.jh",
+      "line": 4,
+      "col": 20,
+      "code": "E_VALIDATE",
+      "message": "\"who.model\" is optional; write who.model ?? <default>"
+    }
+  ],
+  "validate-errors.txt > def config: bare optional parameter needs ??": [
+    {
+      "file": "input.jh",
+      "line": 3,
+      "col": 26,
+      "code": "E_VALIDATE",
+      "message": "\"m\" is optional; write m ?? <default>"
+    }
+  ],
   "validate-errors-multi-module.txt > duplicate import alias": [
     {
       "file": "main.jh",
