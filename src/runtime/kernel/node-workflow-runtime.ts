@@ -32,7 +32,7 @@ import {
 import { buildStepDisplayParamPairs } from "./format-params";
 import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import { interpolateDefMetadata, resolveModuleMetadata, type ConfigRefReader } from "../../config";
-import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, ABSENT_ARG, type RecordValue, type TypeWorld } from "./schema";
+import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, withTestBindings, ABSENT_ARG, type RecordValue, type TestBindings, type TestCallResult, type TestReadResult, type TypeWorld } from "./schema";
 import { bindRecordConst, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, FIELD_PATH_SRC } from "./record-path";
 import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
@@ -790,13 +790,7 @@ export class NodeWorkflowRuntime {
         this.emitter.emitLog("LOGERR", constErr);
         return 1;
       }
-      const rootEnv = this.scrubKernelKeys({ ...this.env });
-      const rootScope: Scope = {
-        filePath: this.graph.entryFile,
-        vars: this.newScopeVars(this.graph.entryFile, undefined, rootEnv),
-        records: moduleConstRecords(this.moduleConsts, this.graph.entryFile),
-        env: rootEnv,
-      };
+      const rootScope = this.entryRootScope();
       const resolved = resolveDefRef(this.graph, this.graph.entryFile, {
         value: defName,
         loc: { line: 1, col: 1 },
@@ -842,35 +836,48 @@ export class NodeWorkflowRuntime {
     }
   }
 
-  async runNamedDef(ref: string, args: string[]): Promise<{ status: number; output: string; error?: string; returnValue?: string }> {
+  /**
+   * Run one def by ref outside a `run` tree (the `jaiph test` call path). Typed
+   * `Arg[]` resolve against the test block's `bindings` like def-body call
+   * arguments. `beforeFirstStep` marks an argument that failed to resolve or bind.
+   */
+  async runNamedDef(ref: string, args: string[] | Arg[], bindings?: TestBindings): Promise<TestCallResult> {
     // Stop the heartbeat in `finally` so a throwing def body (or an unknown ref)
     // never leaves the 10s interval timer running — matching `runRoot`.
     try {
       const constErr = await this.prepareModuleConsts();
-      if (constErr !== undefined) return { status: 1, output: "", error: constErr };
-      const rootEnv = this.scrubKernelKeys({ ...this.env });
-      const rootScope: Scope = {
-        filePath: this.graph.entryFile,
-        vars: this.newScopeVars(this.graph.entryFile, undefined, rootEnv),
-        records: moduleConstRecords(this.moduleConsts, this.graph.entryFile),
-        env: rootEnv,
-      };
-      const resolved = resolveDefRef(this.graph, this.graph.entryFile, {
-        value: ref,
-        loc: { line: 1, col: 1 },
-      });
-      if (!resolved) {
-        return { status: 1, output: `Unknown def: ${ref}` };
-      }
+      if (constErr !== undefined) return { status: 1, output: "", error: constErr, beforeFirstStep: true };
+      const rootScope = this.entryRootScope();
+      const resolved = resolveDefRef(this.graph, this.graph.entryFile, { value: ref, loc: { line: 1, col: 1 } });
+      if (!resolved) return { status: 1, output: `Unknown def: ${ref}` };
+      const argv = await this.resolveArgs(withTestBindings(rootScope, bindings), args);
+      if (!Array.isArray(argv)) return { status: argv.status || 1, output: argv.output, error: argv.error, beforeFirstStep: true };
       // Bind args to declared parameter names by position; a typed parameter is
       // parsed and checked from text before any step runs.
-      const bound = bindEntryArgs(rootScope, resolved.def, resolved.filePath, args, this.typeWorld());
-      if (!bound.ok) return { status: 1, output: "", error: bound.error };
-      const result = await this.executeDef(resolved.filePath, resolved.def.name, rootScope, args, false);
-      return { status: result.status, output: result.output, error: result.error, returnValue: result.returnValue };
+      const bound = bindEntryArgs(rootScope, resolved.def, resolved.filePath, argv, this.typeWorld());
+      if (!bound.ok) return { status: 1, output: "", error: bound.error, beforeFirstStep: true };
+      const { status, output, error, returnValue, returnRecord } = await this.executeDef(resolved.filePath, resolved.def.name, rootScope, argv, false);
+      return { status, output, error, returnValue, returnRecord };
     } finally {
       this.stopHeartbeat();
     }
+  }
+
+  /** A `jaiph test` field read: run the def-body `const` step over the test bindings; its value. */
+  async evalTestConst(bindings: TestBindings, step: Extract<StepDef, { type: "const" }>): Promise<TestReadResult> {
+    const constErr = await this.prepareModuleConsts();
+    if (constErr !== undefined) return { ok: false, error: constErr };
+    const scope = withTestBindings(this.entryRootScope(), bindings);
+    const r = await this.executeSteps(scope, [step]);
+    if (r.status !== 0) return { ok: false, error: r.error || r.output };
+    const record = scope.records?.get(step.name);
+    return { ok: true, text: record !== undefined ? canonicalText(record) : (scope.vars.get(step.name) ?? ""), record };
+  }
+
+  /** A root scope over the entry module: its consts and record consts, the scrubbed env. */
+  private entryRootScope(): Scope {
+    const [filePath, env] = [this.graph.entryFile, this.scrubKernelKeys({ ...this.env })];
+    return { filePath, vars: this.newScopeVars(filePath, undefined, env), records: moduleConstRecords(this.moduleConsts, filePath), env };
   }
 
   private resolveRunsRoot(): string {

@@ -1,6 +1,6 @@
 import type { TestBlockDef, TestStepDef } from "../types";
 import { encodeQuoted, type Trivia } from "../parser";
-import { emitComments, tn } from "./emit-shared";
+import { emitCoalesce, emitComments, formatArgs, tn } from "./emit-shared";
 import { emitMatchArm, emitSteps } from "./emit-steps";
 
 // `test "…" { … }` block emitters. Split from `emit-steps.ts` so both stay
@@ -56,9 +56,14 @@ function emitTestStep(step: TestStepDef, pad: string, trivia: Trivia): string[] 
     }
     case "test_run_def": {
       const capture = step.captureName ? `const ${step.captureName} = ` : "";
-      const args = step.args && step.args.length > 0 ? step.args.map((a) => encodeQuoted(a)).join(", ") : "";
+      const args = formatArgs(step.args, pad, pad + pad);
       const allow = step.allowFailure ? " allow_failure" : "";
       return [`${pad}${capture}${step.defRef}(${args})${allow}`];
+    }
+    case "test_read": {
+      const v = step.value;
+      // A field read is stored as the def-body const form `"${path}"`; write the bare path back.
+      return [`${pad}const ${step.name} = ${v.kind === "coalesce" ? emitCoalesce(v.coalesce) : v.raw.slice(3, -2)}`];
     }
     case "test_expect_contain":
       return step.substringVar

@@ -27,39 +27,6 @@ Superseded, not to be implemented: Jaiph does not detect usage limits or parse r
 
 Superseded, not to be implemented: reading plan usage moves out of Jaiph into Jaiph Factory (`flows/lib/usage.jh`), and the task "Remove jaiph usage and GET /usage from Jaiph" removes the command. Per-model weekly figures are read in the factory's usage.jh.
 
-## Typed values in test steps: record arguments, field reads and canonical captures #dev-ready
-
-A `*.test.jh` file cannot test a typed def the way the program calls it. Record and array literals compile as call arguments but fail at run time, a captured record cannot be read by field, and a captured record is printed in a different JSON form from the one `${r}` gives, so expectations depend on whitespace.
-
-### Current behavior
-
-With `export def has_capacity(readings: [Reading]): Choice` in `agents.jh`:
-
-- `const out = agents.has_capacity([{ provider: "claude", logged_in: true }])` in a test block compiles, and the test fails with `def exited with status 1` and no other message. The same call with JSON text, `agents.has_capacity("[{\"provider\":\"claude\",\"logged_in\":true}]")`, passes, although a string argument to a typed parameter is `E_VALIDATE` in a def body.
-- A call whose literal argument spans several lines is `E_PARSE unrecognized test step`.
-- `const deep = out.tiers.deep` is `E_PARSE unrecognized test step`.
-- A double-quoted argument containing parentheses, such as `usage.claude_from_text("Current week (all models): 1% used")`, is `E_PARSE unrecognized test step`, although the language docs say a quoted argument keeps its exact text, `)` included.
-- A bare identifier naming a module-level `const` of the test file (`const sample = """…"""` at top level, then `usage.claude_from_text(sample)` in a test) compiles and passes the text `sample`, not the const's value.
-- The captured `out` is `{"ok": true, "why": "", …}` (spaces after `:` and `,`), while `${out}` in a def body is the canonical `{"ok":true,"why":"",…}`. `expect_equal a b` between two captures of the same record shape fails with an empty message.
-
-### Required behavior
-
-- Test-step call arguments take the same forms as a call in a def body: record and array literals (data only), on one or several lines, checked against typed parameters at compile time with the same rules and messages. A string argument to a typed parameter is `E_VALIDATE`, as in a def body.
-- A test step may bind `const name = <capture>.<field path>`, with indexing and `.length`, typed like in a def body. An optional path needs `?? <default>`.
-- A captured typed result is a record in the test scope. When it is compared as text (`expect_*`), it is its canonical JSON, the same text `${r}` gives.
-- `expect_equal` between two names compares their canonical JSON, and on failure prints both values (shortened like the other expectation messages).
-- A quoted argument keeps its exact text, parentheses included, as in a def body.
-- A bare identifier argument resolves to a test-block `const` or a module-level `const` of the test file, and an unknown name is `E_VALIDATE`. It is never passed as its own name.
-- When a test step's call fails before its first step (an argument that does not match), the failure message says why, not only the exit status.
-
-### Acceptance
-
-- Tests over a typed def with record, nested-record and array parameters: a one-line literal, a multi-line literal, a mismatching literal (`E_VALIDATE` at compile time), and a string argument (`E_VALIDATE`).
-- Tests for field-path bindings (nested, indexed, `.length`, optional with `??`) and their compile errors.
-- A test that a captured record's text equals the def body's `${r}` for the same value, and that `expect_equal` between two equal captures passes and between two different ones prints both.
-- Parser tests for a quoted argument with `(`, `)` and `,` inside, and a runtime test that a module-level const argument passes its value (and that an unknown name is `E_VALIDATE`).
-- docs/testing.md describes typed arguments, field reads and canonical captures.
-
 ## Remove jaiph usage and GET /usage from Jaiph #dev-ready
 
 Jaiph calls prompts; it does not know about plan usage, limits or spend. Everything 0.17.0 added for that moves out of the core. A program that gates on usage reads it in a workflow with the stdlib `usage.jh` (task "Add usage.jh to the jaiphlang stdlib"), and a program that tracks limits or spend reads its own agents' output.

@@ -6,11 +6,11 @@ test "researcher sends findings to inbox" {
 }
 
 test "analyst receives message as first argument" {
-  const out = inbox.analyst("test input")
+  const out = inbox.analyst("test input", "findings", "researcher")
   expect_contain out "Summary of findings"
 }
 
 test "reviewer prefixes message with reviewed tag" {
-  const out = inbox.reviewer("some summary")
+  const out = inbox.reviewer("some summary", "summary", "analyst")
   expect_contain out "[reviewed] some summary"
 }

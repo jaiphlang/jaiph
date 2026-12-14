@@ -205,7 +205,7 @@ test "no implicit response" {
       {
         description: "no implicit response", loc,
         steps: [
-          { type: "test_run_def" as const, defRef: "greet", args: ["world"], loc },
+          { type: "test_run_def" as const, defRef: "greet", args: [{ kind: "literal" as const, raw: "\"world\"" }], loc },
           { type: "test_expect_equal" as const, variable: "response", expected: "hello world", loc },
         ],
       },

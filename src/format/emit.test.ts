@@ -488,6 +488,22 @@ describe("emitModule", () => {
     assert.equal(roundTrip(roundTrip(multiLine, "t.test.jh"), "t.test.jh"), multiLine);
   });
 
+  it("round-trips typed test-step arguments and field reads", () => {
+    const source = [
+      'test "typed" {',
+      '  const out = a.f([{ provider: "claude", ok: true }], sample, "x (y), z") allow_failure',
+      "  const deep = out.tiers.deep",
+      '  const first = out.picks[0] ?? "none"',
+      "  const n = out.picks.length",
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source, "t.test.jh"), source);
+    // A multi-line literal argument is written on one line, as in a def body.
+    const multi = ['test "m" {', "  a.f([", "    { k: 1 },", "  ])", "}", ""].join("\n");
+    assert.equal(roundTrip(multi, "t.test.jh"), ['test "m" {', "  a.f([{ k: 1 }])", "}", ""].join("\n"));
+  });
+
   it("keeps a call arm with a comma inside a one-line mock prompt block", () => {
     const source = [
       'test "call" {',

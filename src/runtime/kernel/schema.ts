@@ -317,6 +317,50 @@ export interface EntryBindScope {
   records?: Map<string, RecordValue>;
 }
 
+// --- `jaiph test` bindings: a test block's consts, captures, and field reads,
+// layered onto a runtime root scope so test-step arguments and field reads
+// resolve the way they do in a def body.
+
+/**
+ * A test block's bindings: every name's text in `vars` (what `expect_*`
+ * compares), and a record / array value (a typed capture or field read) also in
+ * `records`.
+ */
+export type TestBindings = { vars: Map<string, string>; records: Map<string, RecordValue> };
+
+/**
+ * `scope` with a test block's bindings layered on top. A record name binds only
+ * in `records` and a text name only in `vars`, as the runtime scope requires.
+ */
+export function withTestBindings<S extends EntryBindScope>(scope: S, b: TestBindings | undefined): S {
+  if (!b) return scope;
+  const vars = new Map(scope.vars);
+  const records = new Map(scope.records ?? []);
+  for (const [name, text] of b.vars) {
+    if (b.records.has(name)) continue;
+    vars.set(name, text);
+    records.delete(name);
+  }
+  for (const [name, value] of b.records) {
+    records.set(name, value);
+    vars.delete(name);
+  }
+  return { ...scope, vars, records };
+}
+
+/** A `jaiph test` call's outcome; `beforeFirstStep` marks an argument that failed to resolve or bind. */
+export type TestCallResult = {
+  status: number;
+  output: string;
+  error?: string;
+  returnValue?: string;
+  returnRecord?: RecordValue;
+  beforeFirstStep?: boolean;
+};
+
+/** A `jaiph test` field read's value: a record / array as `record` plus its canonical text. */
+export type TestReadResult = { ok: true; text: string; record?: RecordValue } | { ok: false; error: string };
+
 /** Bind one checked typed parameter: a record / array into `records`, a scalar into `vars`. */
 function bindCheckedParam(scope: EntryBindScope, name: string, value: RecordValue, type: TypeExpr): void {
   if (type.kind === "record") {
