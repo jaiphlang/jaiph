@@ -249,12 +249,14 @@ test("runUse: an npm-managed install prints the npm command and exits non-zero",
   });
 });
 
-test("runUse: an npm-managed install maps 'nightly' to jaiph@nightly", () => {
+test("runUse: an npm-managed install says nightly is binary-only, not on npm", () => {
   const cap = captureStreams();
   withEnv({ JAIPH_INSTALL_COMMAND: undefined, npm_config_prefix: dirname(__filename) }, () => {
     try {
       assert.equal(runUse(["nightly"]), 1);
-      assert.match(cap.stderr(), /npm i -g jaiph@nightly/);
+      assert.match(cap.stderr(), /Nightly builds are not published to npm/);
+      assert.doesNotMatch(cap.stderr(), /npm i -g/);
+      assert.match(cap.stderr(), /--force/);
     } finally {
       cap.restore();
     }

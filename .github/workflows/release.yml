@@ -407,7 +407,8 @@ jobs:
     # (binaries, SHA256SUMS) failed to upload.
     needs: [build, sanity-windows, release]
     # Never publish from a fork or a pull request — only the canonical repo.
-    if: github.repository == 'jaiphlang/jaiph'
+    # Only release tags publish; nightly ships as binaries and an image only.
+    if: github.repository == 'jaiphlang/jaiph' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       # OIDC token for npm trusted publishing (no stored npm auth token);
@@ -451,26 +452,11 @@ jobs:
               echo "channel=stable" >> "${GITHUB_OUTPUT}"
               echo "version=${pkg_version}" >> "${GITHUB_OUTPUT}"
               ;;
-            refs/heads/nightly)
-              short="${GITHUB_SHA::7}"
-              date="$(date -u +%Y%m%d)"
-              prerelease="${pkg_version}-nightly.${date}.${short}"
-              # Set the prerelease version in place; --no-git-tag-version makes no
-              # commit or tag, so nothing is written back to the repository.
-              npm version "${prerelease}" --no-git-tag-version --allow-same-version >/dev/null
-              echo "channel=nightly" >> "${GITHUB_OUTPUT}"
-              echo "version=${prerelease}" >> "${GITHUB_OUTPUT}"
-              ;;
             *)
               echo "Unsupported ref for npm publish: ${GITHUB_REF}" >&2
               exit 1
               ;;
           esac
 
-      - name: Publish stable to npm (latest)
-        if: steps.meta.outputs.channel == 'stable'
+      - name: Publish to npm (latest)
         run: npm publish --provenance --access public
-
-      - name: Publish nightly to npm (--tag nightly, never latest)
-        if: steps.meta.outputs.channel == 'nightly'
-        run: npm publish --provenance --access public --tag nightly

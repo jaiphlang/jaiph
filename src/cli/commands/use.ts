@@ -11,7 +11,8 @@ const USE_USAGE =
   "  --force         install the standalone binary even from an npm install\n" +
   "  -h, --help      show this help\n\n" +
   "When jaiph was installed from npm, this prints the matching\n" +
-  "`npm i -g jaiph@<version>` command instead of downloading a binary.\n\n" +
+  "`npm i -g jaiph@<version>` command instead of downloading a binary\n" +
+  "(nightly is not on npm; use --force for the nightly binary).\n\n" +
   "Example:\n" +
   "  jaiph use nightly\n";
 
@@ -53,11 +54,6 @@ function runningCliRealPath(): string {
   }
 }
 
-/** The `jaiph@<spec>` an npm user should install for this `use` argument. */
-function npmInstallSpec(version: string): string {
-  const v = version.trim();
-  return v === "nightly" ? "jaiph@nightly" : `jaiph@${v}`;
-}
 
 function toInstallRef(version: string): string | undefined {
   const trimmed = version.trim();
@@ -144,10 +140,14 @@ export function runUse(rest: string[]): number {
   // `jaiph` onto PATH that shadows the npm copy, so refuse and point at npm
   // instead. `--force` or JAIPH_INSTALL_COMMAND opts back into the installer.
   if (!force && !installCommand && isNpmManagedCli(runningCliRealPath(), process.env.npm_config_prefix)) {
+    const howTo =
+      ref === "nightly"
+        ? "Nightly builds are not published to npm; they ship as standalone binaries only.\n\n"
+        : `Reinstall with npm instead:\n\n  npm i -g jaiph@${version.trim()}\n\n`;
     process.stderr.write(
       "jaiph was installed from npm, so `jaiph use` will not download a standalone binary\n" +
-        "(it would shadow the npm-managed `jaiph` on PATH). Reinstall with npm instead:\n\n" +
-        `  npm i -g ${npmInstallSpec(version)}\n\n` +
+        "(it would shadow the npm-managed `jaiph` on PATH). " +
+        howTo +
         "Re-run with --force to install the standalone binary anyway, or set\n" +
         "JAIPH_INSTALL_COMMAND to run a custom installer.\n",
     );
