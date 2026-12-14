@@ -11,10 +11,11 @@ import {
   rejectRemovedEscapes,
 } from "./core";
 import { validateInterpolation } from "./interpolation-check";
+import { FIELD_PATH_SRC } from "../field-path";
 
-const CONFIG_INTERPOLATION_RE = /\$\{[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?\}/;
+const CONFIG_INTERPOLATION_RE = new RegExp(`\\$\\{${FIELD_PATH_SRC}(?:\\}| \\?\\? )`);
 
-/** True when a config string value contains `${name}` or `${name.field}` interpolation. */
+/** True when a config string value contains a `${path}` or `${path ?? default}` interpolation. */
 export function configValueHasInterpolation(value: string): boolean {
   return CONFIG_INTERPOLATION_RE.test(value);
 }
@@ -229,6 +230,10 @@ export function parseConfigBlock(
     const bareSource = typeof value === "string" && !text.startsWith('"') ? text : undefined;
     bodySequence.push({ kind: "assign", key, ...(bareSource !== undefined ? { bareSource } : {}) });
     assignConfigKey(filePath, out, key, value, lineNo, head.col);
+    if (typeof value === "string" && configValueHasInterpolation(value)) {
+      const valueCol = valueToks[0]?.col ?? head.col;
+      (out.loc ??= {})[key] = { line: lineNo, col: text.startsWith('"') ? valueCol + 1 : valueCol };
+    }
   }
 
   return fail(filePath, "config block not closed with '}'", openNo, 1);

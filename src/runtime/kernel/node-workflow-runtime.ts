@@ -31,7 +31,7 @@ import {
 } from "./prompt";
 import { buildStepDisplayParamPairs } from "./format-params";
 import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
-import { interpolateDefMetadata, resolveModuleMetadata } from "../../config";
+import { interpolateDefMetadata, resolveModuleMetadata, type ConfigRefReader } from "../../config";
 import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, ABSENT_ARG, type RecordValue, type TypeWorld } from "./schema";
 import { bindRecordConst, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, FIELD_PATH_SRC } from "./record-path";
 import type { PathHop } from "../../field-path";
@@ -952,25 +952,33 @@ export class NodeWorkflowRuntime {
         inheritCallerMetadataScope && !crossModuleNested
           ? undefined
           : this.graph.modules.get(resolved.filePath)?.ast.metadata;
-      const workflowEnv = applyMetadataScope(
-        scope.env,
-        moduleMeta,
-        resolved.def.metadata,
-        metadataVars,
-        fromEntryModule,
-      );
       const childScope: Scope = {
         filePath: resolved.filePath,
         vars: metadataVars,
         handles: cloneHandles(scope),
-        env: this.scrubKernelKeys(workflowEnv),
+        env: scope.env,
         declaredParamNames: resolved.def.params,
         ...(absentParams.size > 0 ? { absent: absentParams } : {}),
       };
       // Typed parameters arrive as canonical-JSON argv; re-materialize them as
       // records so `r.field` reads the record inside the callee (an absent parameter
-      // carries no text and is skipped).
+      // carries no text and is skipped). Done before the config layering so a
+      // def-level `config` reads `${p.a.b}` off the parameter's record.
       materializeTypedParams(childScope, resolved.def, resolved.filePath, this.typeWorld());
+      let workflowEnv: NodeJS.ProcessEnv;
+      try {
+        workflowEnv = applyMetadataScope(
+          scope.env,
+          moduleMeta,
+          resolved.def.metadata,
+          metadataVars,
+          fromEntryModule,
+          this.configRefReader(childScope),
+        );
+      } catch (err) {
+        return { status: 1, output: "", error: errText(err) };
+      }
+      childScope.env = this.scrubKernelKeys(workflowEnv);
       const ctx: WorkflowContext = {
         defName,
         routes: new Map(),
@@ -3081,7 +3089,16 @@ export class NodeWorkflowRuntime {
       (layered.agent ??= {}).model = defMeta.agent.model;
     }
     if (layered.agent?.model === undefined) return undefined;
-    return interpolateDefMetadata(layered, scope.vars, scope.env).agent?.model;
+    return interpolateDefMetadata(layered, scope.vars, scope.env, defMeta?.agent?.model !== undefined ? this.configRefReader(scope) : undefined).agent?.model;
+  }
+
+  /** Def-level config reference reader: a present value's text, `undefined` when absent. */
+  private configRefReader(scope: Scope): ConfigRefReader {
+    return (path) => {
+      const p = this.readOptionalSource(scope, path);
+      if (!p.present) return undefined;
+      return p.record !== undefined ? canonicalText(p.record) : (p.text ?? "");
+    };
   }
 
   /**

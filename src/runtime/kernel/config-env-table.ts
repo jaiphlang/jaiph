@@ -1,5 +1,5 @@
 import type { DefMetadata } from "../../types";
-import type { JaiphConfig } from "../../config";
+import type { ConfigRefReader, JaiphConfig } from "../../config";
 import { interpolateDefMetadata } from "../../config";
 
 // The single source of truth for the in-file config key ↔ `JAIPH_*` env-var
@@ -63,7 +63,10 @@ export function readMetaPath(
  *    matching `${envKey}_IMPORT_UNLOCK` is `"1"` (advanced opt-in). `_LOCKED`
  *    still wins over unlock.
  *  - a boolean value (`run.debug`) renders as the literal `"true"` / `"false"`.
- * `vars` interpolates `${…}` references in the metadata before applying it.
+ * `vars` interpolates `${…}` references in the metadata before applying it;
+ * `defRef` (the def's parameter reader) resolves the def-level metadata's
+ * references instead, so `${p.a.b}` reads a typed parameter's field. An
+ * interpolated `agent.backend` that is not a known backend throws, naming it.
  *
  * The lock / unlock reads are computed from each row's `envKey`. Spelled out,
  * the loop reads: parentEnv.JAIPH_AGENT_COMMAND_LOCKED,
@@ -82,11 +85,16 @@ export function applyMetadataScope(
   defMeta: DefMetadata | undefined,
   vars: Map<string, string> | undefined,
   fromEntryModule: boolean,
+  defRef?: ConfigRefReader,
 ): NodeJS.ProcessEnv {
   const nextEnv: NodeJS.ProcessEnv = { ...parentEnv };
-  const apply = (meta?: DefMetadata): void => {
+  const apply = (meta: DefMetadata | undefined, readRef?: ConfigRefReader): void => {
     if (!meta) return;
-    const resolved = vars ? interpolateDefMetadata(meta, vars, parentEnv) : meta;
+    const resolved = vars ? interpolateDefMetadata(meta, vars, parentEnv, readRef) : meta;
+    const backend = resolved.agent?.backend;
+    if (backend !== undefined && backend !== "claude" && backend !== "cursor" && backend !== "codex") {
+      throw new Error(`agent.backend resolved to "${backend}"; expected "claude", "cursor", or "codex"`);
+    }
     for (const m of CONFIG_ENV_TABLE) {
       if (parentEnv[`${m.envKey}_LOCKED`] === "1") continue;
       const value = readMetaPath(resolved, m.metaPath);
@@ -96,6 +104,6 @@ export function applyMetadataScope(
     }
   };
   apply(moduleMeta);
-  apply(defMeta);
+  apply(defMeta, defRef);
   return nextEnv;
 }

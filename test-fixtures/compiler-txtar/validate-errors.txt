@@ -1418,3 +1418,55 @@ export def main() {
   const r = prompt "x" returns R
   const d = r.name ?? g()
 }
+
+=== def config: unknown field on a typed parameter
+# @expect error E_VALIDATE "${who.nope}: field "nope" is not defined on Agent" @4:20
+--- input.jh
+type Agent = { backend: string, model: string }
+def on(who: Agent) {
+  config {
+    agent.model = "${who.nope}"
+  }
+  log "x"
+}
+
+=== def config: unknown name
+# @expect error E_VALIDATE "unknown identifier "missing" in config agent.model" @3:22
+--- input.jh
+def on(who) {
+  config {
+    agent.model = "x-${missing}"
+  }
+  log "x"
+}
+
+=== def config: field path on an untyped parameter
+# @expect error E_VALIDATE "${s.x}: "s" is not a typed prompt capture" @3:20
+--- input.jh
+def on(s) {
+  config {
+    agent.model = "${s.x}"
+  }
+  log "x"
+}
+
+=== def config: bare optional field needs ??
+# @expect error E_VALIDATE ""who.model" is optional; write who.model ?? <default>" @4:20
+--- input.jh
+type Agent = { model: string? }
+def on(who: Agent) {
+  config {
+    agent.model = "${who.model}"
+  }
+  log "x"
+}
+
+=== def config: bare optional parameter needs ??
+# @expect error E_VALIDATE ""m" is optional; write m ?? <default>" @3:26
+--- input.jh
+def on(m: string?) {
+  config {
+    run.logs_dir = "logs/${m}"
+  }
+  log "x"
+}
