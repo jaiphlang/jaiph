@@ -1218,7 +1218,7 @@ export class NodeWorkflowRuntime {
   private async evaluateMatch(
     scope: Scope,
     expr: MatchExprDef,
-  ): Promise<{ ok: true; value: string } | { ok: false; result: StepResult }> {
+  ): Promise<{ ok: true; value: string; record?: RecordValue } | { ok: false; result: StepResult }> {
     // `match subject ?? default { … }`: the coalesced definite value is matched.
     const resolved = expr.coalesce
       ? await this.resolveCoalesce(scope, expr.coalesce).then((r) =>
@@ -1243,7 +1243,8 @@ export class NodeWorkflowRuntime {
       if (body.kind === "call") {
         const result = await this.executeRunRef(scope, body.callee.value, body.args);
         if (result.status !== 0) return { ok: false, result };
-        return { ok: true, value: forceValue(result) };
+        // A typed arm carries its record, so the match value is that record.
+        return { ok: true, value: forceValue(result), record: result.returnRecord };
       }
 
       // Bare in-scope identifier (e.g. `=> name_arg`) — sugar for `=> "${name_arg}"`.
@@ -1254,6 +1255,8 @@ export class NodeWorkflowRuntime {
         // async handle returns its opaque token (the handle id, held out of
         // band in `handles`) — matching how the value was stored before
         // handles moved out of `vars`.
+        const rec = scope.records?.get(name);
+        if (rec !== undefined) return { ok: true, value: canonicalText(rec), record: rec };
         if (scope.vars.has(name) || scope.handles?.has(name) || scope.env?.[name] !== undefined) {
           return { ok: true, value: scope.vars.get(name) ?? scope.handles?.get(name) ?? scope.env?.[name] ?? "" };
         }
@@ -1268,7 +1271,8 @@ export class NodeWorkflowRuntime {
       const raw = body.tripleQuoted ? canonicalizeTripleQuotedString(body.raw) : body.raw;
       const bodyIr = await this.interpolateWithCaptures(literalText(raw), scope);
       if (!bodyIr.ok) return bodyIr;
-      return { ok: true, value: bodyIr.value };
+      // `=> r.meta` / `=> "${r}"`: a whole record path carries its record.
+      return { ok: true, value: bodyIr.value, record: this.recordForWholeInterp(scope, literalText(raw)) };
     }
     // Should not reach here if validation ensures a wildcard arm exists.
     return { ok: false, result: { status: 1, output: "", error: "match: no arm matched" } };
@@ -1558,7 +1562,7 @@ export class NodeWorkflowRuntime {
     if (expr.kind === "match") {
       const mr = await this.evaluateMatch(scope, expr.match);
       if (!mr.ok) return { ok: false, result: mr.result, output: "" };
-      return { ok: true, value: mr.value, output: "" };
+      return { ok: true, value: mr.value, output: "", record: mr.record };
     }
     if (expr.kind === "record_lit" || expr.kind === "array_lit") {
       const built = await this.buildLiteralValue(scope, expr, io);
@@ -2009,7 +2013,7 @@ export class NodeWorkflowRuntime {
         if (body.kind === "match") {
           const matchResult = await this.evaluateMatch(scope, body.match);
           if (!matchResult.ok) return this.mergeStepResult(accOut, accErr, matchResult.result);
-          if (step.captureName) scope.vars.set(step.captureName, matchResult.value);
+          if (step.captureName) this.bindCapture(scope, step.captureName, matchResult.record, matchResult.value);
           continue;
         }
         return this.mergeStepResult(accOut, accErr, {

@@ -13,7 +13,13 @@ import {
   validateSimpleInterpolationIdentifiers,
 } from "./validate-string";
 import { validateMatchExpr } from "./validate-match";
-import { validateComprehension, validateLiteralRefs, validateStringComprehensions, validateTypedCallArgs } from "./validate-literal-refs";
+import {
+  validateComprehension,
+  validateLiteralRefs,
+  validateMatchArmTypes,
+  validateStringComprehensions,
+  validateTypedCallArgs,
+} from "./validate-literal-refs";
 export { validateStringComprehensions, validateTypedChannelSend } from "./validate-literal-refs";
 import {
   calleeOptionalSlots,
@@ -84,6 +90,7 @@ export function validateExpr(
         validateCallable({ kind: "call", callee: arm.body.callee, args: arm.body.args }, ctx);
       }
     }
+    validateMatchArmTypes(expr.match, ctx);
     const matchProbe = {
       kind: "match" as const,
       literals: expr.match.arms.flatMap((arm) => stringLiteralPatterns(arm.pattern)),

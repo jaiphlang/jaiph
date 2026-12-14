@@ -13,7 +13,7 @@
  * import cycle).
  */
 
-import type { Expr } from "../types";
+import type { Expr, MatchArmDef, MatchExprDef, MatchPatternDef, SourceLoc } from "../types";
 import type { ScalarType, TypeExpr } from "../prompt-schema";
 import { assignable, type AssignResult, type InferType, type InferField } from "./type-assign";
 import { walkFieldPath } from "./validate-field-path";
@@ -71,7 +71,8 @@ export function inferExprType(expr: Expr, ctx: LiteralTypeCtx): InferResult {
     const t = ctx.resolvePromptType(expr);
     return { ok: true, type: t ? widen(t) : STRING };
   }
-  if (expr.kind === "inline_script" || expr.kind === "match" || expr.kind === "shell" || expr.kind === "bare_ref") {
+  if (expr.kind === "match") return { ok: true, type: matchArmsType(expr.match, ctx).type };
+  if (expr.kind === "inline_script" || expr.kind === "shell" || expr.kind === "bare_ref") {
     return { ok: true, type: STRING };
   }
   if (expr.kind === "coalesce") {
@@ -94,6 +95,65 @@ export function inferExprType(expr: Expr, ctx: LiteralTypeCtx): InferResult {
   if (cls.kind === "number") return { ok: true, type: { kind: "scalar", type: "number" as ScalarType } };
   if (cls.kind === "boolean") return { ok: true, type: { kind: "scalar", type: "boolean" as ScalarType } };
   return { ok: true, type: refType(cls.path, ctx) };
+}
+
+/** The static type of one non-`fail` match arm body (a call, a name, a field path or a string). */
+function armBodyType(arm: MatchArmDef, ctx: LiteralTypeCtx): InferType {
+  const body = arm.body;
+  if (body.kind === "call") {
+    const t = ctx.resolveCallType(body.callee.value);
+    return t ? widen(t) : STRING;
+  }
+  if (body.kind === "var") return refType(body.name, ctx);
+  if (body.kind === "literal" && !body.tripleQuoted) {
+    const t = inferExprType({ kind: "literal", raw: body.raw }, ctx);
+    if (t.ok) return t.type;
+  }
+  return STRING;
+}
+
+/** Source text of a match arm for an error message (`_ => read_cursor()`). */
+function armLabel(arm: MatchArmDef): string {
+  const pat = (p: MatchPatternDef): string => {
+    if (p.kind === "string_literal") return JSON.stringify(p.value);
+    if (p.kind === "regex") return `/${p.source}/`;
+    if (p.kind === "boolean") return String(p.value);
+    if (p.kind === "wildcard") return "_";
+    return p.patterns.map(pat).join(" | ");
+  };
+  const b = arm.body;
+  const body = b.kind === "call" ? `${b.callee.value}(${b.args?.length ? "…" : ""})` : b.kind === "var" ? b.name : b.kind === "literal" ? b.raw : "fail";
+  return `${pat(arm.pattern)} => ${body}`;
+}
+
+/**
+ * The static type of a `match` used as a value: the common type of its arms.
+ * A `fail` arm does not count. When no arm is a record / array the match is a
+ * string (as before). Otherwise the type is the first arm type every other arm
+ * is assignable to; when there is none, `mismatch` names the first arm that does
+ * not fit the first arm's type, and `type` falls back to that first arm's type
+ * (so a single error is reported, by the match validator).
+ */
+export function matchArmsType(
+  m: MatchExprDef,
+  ctx: LiteralTypeCtx,
+): { type: InferType; mismatch?: { message: string; loc: SourceLoc } } {
+  const arms = m.arms.filter((a) => a.body.kind !== "fail").map((arm) => ({ arm, type: armBodyType(arm, ctx) }));
+  if (!arms.some((a) => a.type.kind === "record" || a.type.kind === "array")) return { type: STRING };
+  for (const cand of arms) {
+    const target = toTypeExpr(cand.type);
+    if (arms.every((a) => assignable(a.type, target).ok)) return { type: cand.type };
+  }
+  const first = arms[0]!;
+  const firstTarget = toTypeExpr(first.type);
+  for (const a of arms.slice(1)) {
+    const res = assignable(a.type, firstTarget);
+    if (res.ok) continue;
+    const loc = a.arm.body.kind === "call" ? a.arm.body.callee.loc : m.loc;
+    const message = `match arms have no common type: arm \`${armLabel(a.arm)}\` does not fit the type of arm \`${armLabel(first.arm)}\`: ${res.message}`;
+    return { type: first.type, mismatch: { message, loc } };
+  }
+  return { type: first.type };
 }
 
 /**

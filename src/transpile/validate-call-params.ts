@@ -12,7 +12,7 @@
  */
 
 import type { Diagnostics } from "../diagnostics";
-import type { Arg, ChannelDef, Def, Expr, jaiphModule } from "../types";
+import type { Arg, ChannelDef, Def, Expr, jaiphModule, MatchExprDef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import { expandType, type TypeWorld } from "../type-world";
 import { parseNestedCallArg } from "../parser";
@@ -21,6 +21,7 @@ import {
   checkLiteralAgainst,
   inferExprType,
   inferLiteralType,
+  matchArmsType,
   type InferResult,
   type LiteralTypeCtx,
 } from "./validate-literal";
@@ -253,4 +254,21 @@ export function validateChannelRoutePayloads(
       `route target "${route.value}" first parameter "${firstParam}" is ${typeName(declared)}, but channel "${ch.name}" carries ${payloadName}`,
     );
   }
+}
+
+/**
+ * A `match` used as a value has the common type of its arms (`fail` arms aside):
+ * arms of records with different shapes, or a record next to a string, are
+ * `E_VALIDATE` naming the first arm that does not fit.
+ */
+export function validateMatchArmTypes(m: MatchExprDef, ctx: ValidatorCtx): void {
+  if (ctx.resolveCallType === undefined || ctx.resolvePromptType === undefined) return;
+  const litCtx: LiteralTypeCtx = {
+    recordTypes: ctx.recordTypes,
+    optionalTypes: ctx.optionalTypes,
+    resolveCallType: ctx.resolveCallType,
+    resolvePromptType: ctx.resolvePromptType,
+  };
+  const mismatch = matchArmsType(m, litCtx).mismatch;
+  if (mismatch) ctx.diag.error(ctx.ast.filePath, mismatch.loc.line, mismatch.loc.col, "E_VALIDATE", mismatch.message);
 }

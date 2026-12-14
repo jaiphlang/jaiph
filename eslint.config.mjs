@@ -160,7 +160,9 @@ export default [
       // root-scope build, and the bindings layering lives in schema.ts.
       // 2437 -> 2429: usage removal — PROMPT_END drops `"limit"` / `resets_at` /
       // usage / cost, so the retry loop loses the limit branch and the usage sum.
-      "max-lines": ["error", { max: 2429, skipBlankLines: true, skipComments: true }],
+      // 2429 -> 2431: typed match values — `evaluateMatch` carries the matching
+      // arm's record (a typed call, a record binding, or a whole record path).
+      "max-lines": ["error", { max: 2431, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -224,7 +226,9 @@ export default [
       // check, and the typed-return check move to the validate-const-type.ts sibling.
       // 486 -> 483: typed test steps — a test block's optional field read must
       // coalesce (`definiteConsts`); the two scope-chain type-map walkers share one body.
-      "max-lines": ["error", { max: 483, skipBlankLines: true, skipComments: true }],
+      // 483 -> 486: typed match values — `const r = match …` binds the arms' common
+      // record / array type (computed by `matchRecordType` in validate-const-type.ts).
+      "max-lines": ["error", { max: 486, skipBlankLines: true, skipComments: true }],
     },
   },
   {

@@ -8,7 +8,7 @@ import { constRecordType, isBooleanType, optionalUseMessage, resolveForSource, r
 import { checkFoldInit, checkFoldReturn, expandFoldAccType, foldElementType, rejectAsyncInFold } from "./validate-fold";
 import { checkParamDefault } from "./validate-param-default";
 import { validateDefConfig } from "./validate-config";
-import { annotationName, checkTypedReturn, constLiteralType } from "./validate-const-type";
+import { annotationName, checkTypedReturn, constLiteralType, matchRecordType } from "./validate-const-type";
 // Re-exported so `validate.ts` reaches it through an already-imported module (fan-out cap).
 export { moduleConstTypes } from "./validate-const-type";
 import {
@@ -364,6 +364,10 @@ export function validateDef(
             // `const n: number = …` is a valid index name (array indexing / length).
             if (isDefiniteNumber(bound)) scope.numberVars.add(s.name);
           });
+        } else if (s.value.kind === "match") {
+          // `const r = match … { … }` whose arms all produce one record / array type.
+          const t = matchRecordType(s.value.match, litCtxFor(scope));
+          if (t !== undefined) scope.recordTypes.set(s.name, t);
         } else if (s.value.kind === "prompt") {
           const recType = promptRecordType(s.value, scope);
           if (recType !== undefined) scope.recordTypes.set(s.name, recType);
