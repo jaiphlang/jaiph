@@ -135,8 +135,17 @@ export function buildOpenApi(tools: McpToolSpec[], serverInfo: OpenApiServerInfo
                         name: { type: "string" },
                         description: { type: "string" },
                         params: { type: "array", items: { type: "string" } },
+                        input_schema: {
+                          type: "object",
+                          description: "JSON Schema for the def's arguments; the same object as the MCP `inputSchema`.",
+                        },
+                        output_schema: {
+                          type: "object",
+                          description:
+                            "JSON Schema for the def's record return; the same object as the MCP `outputSchema`. Absent when the def has none.",
+                        },
                       },
-                      required: ["name", "description", "params"],
+                      required: ["name", "description", "params", "input_schema"],
                     },
                   },
                 },

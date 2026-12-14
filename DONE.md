@@ -3039,3 +3039,25 @@ const roster: [Tier] = [
 - Parser, validator and runtime tests for the example above (multi-line, trailing comma, annotation), an unannotated literal, a mismatching annotation (`E_VALIDATE`), a call inside the literal (`E_PARSE`), and use as a parameter default and a `??` default.
 - A test that using the const in two defs produces no extra run-tree steps.
 - docs/language.md (Module surface table, `const`) updated. The string-only sentence is removed.
+
+## Return parameter and result schemas from GET /defs
+
+Completed: 2026-12-14
+
+A `jaiph serve` client cannot learn a def's parameter types when the server hides its docs. Jaiph Factory runs its workers with `JAIPH_SERVE_EXPOSE_DOCS=false`, so `/openapi.json` is a 404, and `GET /defs` lists parameter names only. A client that talks to workflow sets of different ages has to send each parameter in the shape that def declares: a typed `readings: [Reading]?` takes a JSON array and may be omitted, an untyped `readings` takes text. It cannot tell them apart today without speaking MCP (`tools/list`).
+
+### Current behavior
+
+`GET /defs` (`handleDefs` in `src/cli/serve/routes-rest.ts`) returns `{defs: [{name, description, params}]}`, with `params` a list of names. The JSON Schemas exist on each tool spec (`inputSchema`, and `outputSchema` for a def with a definite record return, in `src/cli/shared/mcp-tools.ts`), but only `tools/list` and `/openapi.json` expose them.
+
+### Required behavior
+
+- Each entry of `GET /defs` also carries `input_schema`: the same object as the MCP `inputSchema` for that def (properties per parameter with their JSON Schema, `required` for the required ones, `default` for a defaulted one, the `# param:` descriptions). It also carries `output_schema` when the def has one, the same object as MCP's `outputSchema`, and the key is absent otherwise. `params` stays as it is.
+- The response is the same whether docs are exposed or hidden, and needs the same `inspect` capability as today.
+- The OpenAPI document's schema for `/defs` describes the two new fields.
+
+### Acceptance
+
+- A serve test with docs hidden: a def with an untyped parameter, an optional typed array of records, a defaulted string, and a typed return. `GET /defs` returns `input_schema` equal to what `tools/list` returns for it (same object, compared deeply) and `output_schema` for the typed return only.
+- A test that an untyped def's `input_schema` lists every parameter as a required string.
+- docs/cli.md (endpoint table) and docs/serve.md describe the fields.
