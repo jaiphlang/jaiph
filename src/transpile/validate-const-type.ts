@@ -6,12 +6,12 @@
 // one implementation.
 
 import type { Diagnostics } from "../diagnostics";
-import type { Expr, jaiphModule, SourceLoc, StepDef } from "../types";
+import type { Expr, jaiphModule, MatchExprDef, SourceLoc, StepDef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import { expandType, expandErrorMessage, type TypeWorld } from "../type-world";
 import { classifyLiteralField } from "../literal-field";
 import { parseFieldPath } from "../field-path";
-import { checkLiteralAgainst, inferExprType, inferLiteralType, toTypeExpr, type LiteralTypeCtx } from "./validate-literal";
+import { checkLiteralAgainst, inferExprType, inferLiteralType, matchArmsType, toTypeExpr, type LiteralTypeCtx } from "./validate-literal";
 import { validateSimpleInterpolationIdentifiers } from "./validate-string";
 
 /** The fields of a `const` the annotation check reads (a def-level step or a module const). */
@@ -92,6 +92,12 @@ export function constLiteralType(
     return undefined;
   }
   return toTypeExpr(inferred.type);
+}
+
+/** The record / array type a `const r = match … { … }` binds (its arms' common type), else undefined. */
+export function matchRecordType(m: MatchExprDef, litCtx: LiteralTypeCtx): TypeExpr | undefined {
+  const t = toTypeExpr(matchArmsType(m, litCtx).type);
+  return t.kind === "record" || t.kind === "array" ? t : undefined;
 }
 
 /**

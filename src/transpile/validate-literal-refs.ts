@@ -15,7 +15,7 @@ import { validateSimpleInterpolationIdentifiers } from "./validate-string";
 import { validateComprehension } from "./validate-comprehension";
 import type { ValidatorCtx } from "./validate-step-ctx";
 
-export { validateTypedCallArgs, validateTypedChannelSend } from "./validate-call-params";
+export { validateMatchArmTypes, validateTypedCallArgs, validateTypedChannelSend } from "./validate-call-params";
 export { validateComprehension };
 
 type ValidateValue = (v: Expr, loc: { line: number; col: number }, ctx: ValidatorCtx) => void;
