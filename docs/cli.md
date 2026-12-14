@@ -221,7 +221,9 @@ Creates the following under the target workspace:
 | `.jaiph/bootstrap.jh` | Canonical bootstrap file, made executable. The body is a triple-quoted multiline `prompt` that asks the agent to scaffold `.jh` files. Like `.gitignore`, if the file already exists and does not match the canonical template, the command exits non-zero. |
 | `.jaiph/SKILL.md` | Copy of the skill markdown shipped with this `jaiph` build (see [`JAIPH_SKILL_PATH`](env-vars.md)). |
 
-SKILL.md resolution order: `JAIPH_SKILL_PATH` (if set and the path exists) → install-relative paths (`jaiph-skill.md` next to the package tree, then `docs/jaiph-skill.md` next to the package) → `docs/jaiph-skill.md` under the current working directory → the embedded copy baked into the binary. There is no "skip and warn" path; the file is always written.
+SKILL.md resolution order: `JAIPH_SKILL_PATH` (if set and the path exists) → install-relative paths (`jaiph-skill.md` next to the package tree, then `docs/jaiph-skill.md` next to the package) → the embedded copy baked into the binary. The current working directory is never consulted, so a cloned repository cannot supply the SKILL.md text. There is no "skip and warn" path; the file is always written.
+
+`.jaiph` must be a real directory, and each existing target must be a regular file. If `.jaiph` is a symlink (to a directory or dangling) or any of the three targets is a symlink or other non-regular file, init exits non-zero (`jaiph init: .jaiph is not a real directory …` or `jaiph init: <file> is not a regular file …`) and writes nothing. Files are created and truncated without following symlinks.
 
 ## `jaiph install`
 

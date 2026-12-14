@@ -184,6 +184,11 @@ export function detectWorkspaceRoot(
   }
 }
 
+/**
+ * Disk location of the skill markdown: `JAIPH_SKILL_PATH`, then the install
+ * tree. The current directory is never consulted: a cloned repository must not
+ * be able to supply the text `jaiph init` writes as `.jaiph/SKILL.md`.
+ */
 export function resolveInstalledSkillPath(): string | undefined {
   if (process.env.JAIPH_SKILL_PATH && existsSync(process.env.JAIPH_SKILL_PATH)) {
     return process.env.JAIPH_SKILL_PATH;
@@ -191,7 +196,6 @@ export function resolveInstalledSkillPath(): string | undefined {
   const candidates = [
     join(__dirname, "..", "..", "..", "jaiph-skill.md"),
     join(__dirname, "..", "..", "..", "..", "docs", "jaiph-skill.md"),
-    join(process.cwd(), "docs", "jaiph-skill.md"),
   ];
   return candidates.find((path) => existsSync(path));
 }
@@ -200,7 +204,7 @@ export function resolveInstalledSkillPath(): string | undefined {
  * Resolve the SKILL.md body that `jaiph init` should write.
  *
  * Disk lookup wins (so a contributor overriding `JAIPH_SKILL_PATH` or running
- * from a checkout still gets the live source), and the embedded copy is the
+ * the CLI built from a checkout still gets the live source), and the embedded copy is the
  * fallback for the bun-compiled standalone binary, which has no sibling files.
  */
 export function loadInstalledSkillContent(): string {

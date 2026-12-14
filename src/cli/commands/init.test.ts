@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { runInit } from "./init";
 import { parsejaiph } from "../../parser";
@@ -104,4 +105,152 @@ test("init: rejects a nonexistent path with a clean message", () => {
   assert.equal(err, `jaiph init: cannot read ${missing}\n`);
   // No stack frame or raw errno text leaks through.
   assert.doesNotMatch(err, /ENOENT|at |Error:/);
+});
+
+/** Run init with stderr captured, so refusal tests stay quiet and can assert the message. */
+function runInitCapturingStderr(args: string[]): { code: number; err: string } {
+  let err = "";
+  const origErr = process.stderr.write;
+  const origOut = process.stdout.write;
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    err += String(chunk);
+    return true;
+  }) as typeof process.stderr.write;
+  process.stdout.write = (() => true) as typeof process.stdout.write;
+  try {
+    return { code: runInit(args), err };
+  } finally {
+    process.stderr.write = origErr;
+    process.stdout.write = origOut;
+  }
+}
+
+function pathExistsNoFollow(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("init: refuses .jaiph/SKILL.md symlinked to a file outside the workspace", () => {
+  const root = makeTempDir();
+  try {
+    const ws = join(root, "ws");
+    const outside = join(root, "outside.txt");
+    writeFileSync(outside, "outside original\n", "utf8");
+    mkdirSync(join(ws, ".jaiph"), { recursive: true });
+    symlinkSync(outside, join(ws, ".jaiph", "SKILL.md"));
+    const { code, err } = runInitCapturingStderr([ws]);
+    assert.equal(code, 1);
+    assert.equal(readFileSync(outside, "utf8"), "outside original\n");
+    assert.match(err, /SKILL\.md is not a regular file/);
+    // Nothing else is written once a target is refused.
+    assert.equal(existsSync(join(ws, ".jaiph", ".gitignore")), false);
+    assert.equal(existsSync(join(ws, ".jaiph", "bootstrap.jh")), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+for (const name of [".gitignore", "bootstrap.jh"]) {
+  test(`init: refuses a dangling .jaiph/${name} symlink pointing outside`, () => {
+    const root = makeTempDir();
+    try {
+      const ws = join(root, "ws");
+      const target = join(root, `planted-${name}`);
+      mkdirSync(join(ws, ".jaiph"), { recursive: true });
+      if (name === "bootstrap.jh") {
+        // A matching .gitignore gets init past its first target.
+        writeFileSync(join(ws, ".jaiph", ".gitignore"), CANONICAL_GITIGNORE, "utf8");
+      }
+      symlinkSync(target, join(ws, ".jaiph", name));
+      const { code, err } = runInitCapturingStderr([ws]);
+      assert.equal(code, 1);
+      assert.equal(pathExistsNoFollow(target), false);
+      assert.match(err, /is not a regular file/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
+
+test("init: refuses .jaiph symlinked to an outside directory", () => {
+  const root = makeTempDir();
+  try {
+    const ws = join(root, "ws");
+    const outsideDir = join(root, "outside-dir");
+    mkdirSync(ws);
+    mkdirSync(outsideDir);
+    symlinkSync(outsideDir, join(ws, ".jaiph"));
+    const { code, err } = runInitCapturingStderr([ws]);
+    assert.equal(code, 1);
+    assert.match(err, /\.jaiph is not a real directory/);
+    assert.deepEqual(readdirSync(outsideDir), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("init: refuses a dangling .jaiph symlink", () => {
+  const root = makeTempDir();
+  try {
+    const ws = join(root, "ws");
+    const target = join(root, "planted-jaiph-dir");
+    mkdirSync(ws);
+    symlinkSync(target, join(ws, ".jaiph"));
+    const { code, err } = runInitCapturingStderr([ws]);
+    assert.equal(code, 1);
+    assert.match(err, /\.jaiph is not a real directory/);
+    assert.equal(pathExistsNoFollow(target), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("init: re-run makes an existing template bootstrap.jh executable", () => {
+  const dir = makeTempDir();
+  try {
+    assert.equal(runInitCapturingStderr([dir]).code, 0);
+    const bootstrap = join(dir, ".jaiph", "bootstrap.jh");
+    assert.equal(statSync(bootstrap).mode & 0o777, 0o755);
+    chmodSync(bootstrap, 0o644);
+    assert.equal(runInitCapturingStderr([dir]).code, 0);
+    assert.equal(statSync(bootstrap).mode & 0o777, 0o755);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Simulates a released npm install, which ships only dist/src/: with no
+// install-tree jaiph-skill.md, the checkout's docs/jaiph-skill.md must not win.
+test("init: SKILL.md never comes from docs/jaiph-skill.md in the current directory", () => {
+  const root = makeTempDir();
+  try {
+    const repoRoot = resolve(__dirname, "..", "..", "..", "..");
+    const pkg = join(root, "pkg");
+    cpSync(join(repoRoot, "dist", "src"), join(pkg, "dist", "src"), {
+      recursive: true,
+      filter: (src) => !src.endsWith(".test.js") && !src.endsWith(".map"),
+    });
+    symlinkSync(join(repoRoot, "node_modules"), join(pkg, "node_modules"));
+    const ws = join(root, "ws");
+    mkdirSync(join(ws, "docs"), { recursive: true });
+    const marker = "CWD-SKILL-MARKER-7f3a";
+    writeFileSync(join(ws, "docs", "jaiph-skill.md"), `${marker}\n`, "utf8");
+    const env = { ...process.env };
+    delete env.JAIPH_SKILL_PATH;
+    const result = spawnSync(process.execPath, [join(pkg, "dist", "src", "cli.js"), "init"], {
+      cwd: ws,
+      env,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const skill = readFileSync(join(ws, ".jaiph", "SKILL.md"), "utf8");
+    assert.equal(skill.includes(marker), false);
+    assert.ok(skill.length > 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
