@@ -827,6 +827,20 @@ describe("emitModule", () => {
     assert.equal(roundTrip(`script names = 'cat x' returns "[string]"\n`), "script names = 'cat x' returns [string]\n");
   });
 
+  it("keeps a one-line script's returns on the next line", () => {
+    const source = [
+      "script mk = 'cat x'",
+      "returns R",
+      "",
+      "script py = python3'print(1)'",
+      'returns "{ a: number }"',
+      "",
+      "script same = 'cat x' returns R",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
   it("formats const captures", () => {
     const source = [
       "export def main() {",

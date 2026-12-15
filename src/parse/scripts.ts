@@ -122,6 +122,19 @@ function failScriptHeader(filePath: string, toks: Token[], lineNo: number): neve
 }
 
 /**
+ * An optional `returns T` line at `at` (the line after a script body): the
+ * parsed clause and the position after it, or no clause and `at` when absent.
+ */
+function nextLineReturns(
+  cursor: BodyCursor,
+  at: number,
+): { ret: { returns?: string; returnsRef?: TypeRef }; next: number } {
+  const line = cursor.atEnd(at) ? "" : cursor.text(at).trim();
+  if (!/^returns\b/.test(line)) return { ret: {}, next: at };
+  return { ret: parseScriptReturnsClause(cursor.filePath, cursor.lineNo(at), 1, line), next: cursor.next(at) };
+}
+
+/**
  * `[export] script name [use KEY …] = <body>` on line `startIndex` (module
  * level, or nested in a def body). The body is one `'…'` script token or a
  * `'''` block, either with an optional interpreter tag (`python3'…'`).
@@ -194,24 +207,24 @@ export function parseScriptBlock(
       }
       fail(filePath, `unexpected content after closing fence: '${afterClose.trim()}'`, lineNo);
     }
-    let ret: Returns = {};
-    let consumeEnd = next;
-    const afterLine = cursor.atEnd(next) ? "" : cursor.text(next).trim();
-    if (/^returns\b/.test(afterLine)) {
-      ret = parseScriptReturnsClause(filePath, cursor.lineNo(next), 1, afterLine);
-      consumeEnd = cursor.next(next);
-    }
-    return { scriptDef: make(body, lang, "fenced", ret), next: consumeEnd, exported: isExported };
+    const after = nextLineReturns(cursor, next);
+    return { scriptDef: make(body, lang, "fenced", after.ret), next: after.next, exported: isExported };
   }
 
   // Case 2: One-line single-quote script body, with an optional `returns`
-  // clause on the same line after the closing quote.
+  // clause on the same line after the closing quote or on the next line (as
+  // after a ''' block).
   if (first?.kind === "script_oneline") {
     const quote = first.text.indexOf("'");
     const body = first.text.slice(quote + 1, -1);
     const trailing = raw.slice(first.col - 1 + first.text.length).trim();
     let ret: Returns = {};
-    if (trailing) {
+    let consumeEnd = cursor.next(at);
+    if (!trailing) {
+      const after = nextLineReturns(cursor, consumeEnd);
+      ret = after.ret;
+      consumeEnd = after.next;
+    } else {
       if (!/^returns\b/.test(trailing)) {
         fail(filePath, `unexpected content after script body: '${trailing}'`, lineNo);
       }
@@ -220,7 +233,9 @@ export function parseScriptBlock(
     }
     validateScriptBodyNoInterpolation(body, filePath, lineNo, 1);
     const lang = quote > 0 ? first.text.slice(0, quote) : undefined;
-    return { scriptDef: make(body, lang, "oneline", ret), next: cursor.next(at), exported: isExported };
+    const scriptDef = make(body, lang, "oneline", ret);
+    if (consumeEnd !== cursor.next(at)) trivia.setNode(scriptDef, { returnsOnNextLine: true });
+    return { scriptDef, next: consumeEnd, exported: isExported };
   }
   if (first?.kind === "other" && /^(?:[A-Za-z_][A-Za-z0-9_.-]*)?'$/.test(first.text)) {
     fail(filePath, "unterminated one-line script — missing closing '", lineNo, 1);
