@@ -5,12 +5,15 @@
  * mock's parameter names exposed as env vars. Steps-kind mocks dispatch back
  * into the runtime via `executeStepsBack` so that the mock body runs against
  * the runtime's full step interpreter.
+ * Also holds the live typed-def return check (`checkDefReturn`), the sibling of
+ * the typed def-mock check.
  */
 import { spawnSync } from "node:child_process";
-import type { StepDef, TypeRef } from "../../types";
+import type { Def, StepDef, TypeRef } from "../../types";
 import type { TypeExpr } from "../../prompt-schema";
 import { expandType, expandErrorMessage } from "../../type-world";
 import {
+  canonicalText,
   checkValue,
   parseScriptResult,
   resolveReturnsSchema,
@@ -228,4 +231,57 @@ export function executeMockShellBody(deps: {
     error: r.stderr ?? "",
     ...(status === 0 ? { returnValue: output.trim() } : {}),
   };
+}
+
+// ── Live typed-def return check ─────────────────────────────────────────────
+// The compiler checks every `return` of a `def name(…): T` statically; this is
+// the runtime backstop so a value of the wrong JSON type (a string where `T`
+// says `boolean` / `number`) fails the def instead of reaching the caller. A
+// scalar-typed return is text on the wire and is not checked here; neither is an
+// absent `: T?` return.
+
+/**
+ * A scalar the runtime holds as text (a `number` / `boolean` parameter, loop
+ * variable, or call result bound by name) reads back as its JSON value where `T`
+ * declares that scalar: `"3"` → `3`, `"true"` → `true`. Only the exact canonical
+ * text converts, so any other string stays a string and fails the check.
+ */
+function textScalarsToJson(v: RecordValue, type: TypeExpr): RecordValue {
+  if (typeof v === "string" && type.kind === "scalar") {
+    if (type.type === "boolean" && (v === "true" || v === "false")) return v === "true";
+    if (type.type === "number" && v.trim() !== "" && String(Number(v)) === v) return Number(v);
+    return v;
+  }
+  if (Array.isArray(v) && type.kind === "array") return v.map((el) => textScalarsToJson(el, type.element));
+  if (v !== null && typeof v === "object" && !Array.isArray(v) && type.kind === "record") {
+    const out: { [key: string]: RecordValue } = {};
+    for (const key of Object.keys(v)) {
+      const field = type.fields.find((f) => f.name === key);
+      const value = field ? textScalarsToJson(v[key]!, field.type) : v[key]!;
+      Object.defineProperty(out, key, { value, writable: true, enumerable: true, configurable: true });
+    }
+    return out;
+  }
+  return v;
+}
+
+/**
+ * Check a completed typed def's `returnRecord` against its declared type. On a
+ * match the record (with text-held scalars read as JSON) rides on; a mismatch
+ * fails the def naming the field: `def "copy" returns C: ok expected boolean, got string`.
+ */
+export function checkDefReturn(world: TypeWorld, def: Def, filePath: string, r: StepResult): StepResult {
+  if (r.status !== 0 || def.returnType === undefined || r.returnRecord === undefined) return r;
+  const expanded = expandType(def.returnType, filePath, world);
+  // An unresolvable type is a compile-time error; an unchecked `--raw` run passes through.
+  if (!expanded.ok) return r;
+  const value = textScalarsToJson(r.returnRecord, expanded.type);
+  const checked = checkValue(value, expanded.type, "script");
+  if (checked.ok) {
+    // A converted text scalar changes the canonical JSON the return value carries.
+    const text = canonicalText(value);
+    return text === canonicalText(r.returnRecord) ? r : { ...r, returnRecord: value, returnValue: text };
+  }
+  const typeName = def.returnType.kind === "type_ref" ? def.returnType.name : "its declared type";
+  return { ...r, status: 1, error: `def "${def.name}" returns ${typeName}: ${checked.message}` };
 }
