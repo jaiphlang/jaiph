@@ -97,9 +97,18 @@ test("publish-npm checks the tag matches package.json and publishes stable to la
   assert.match(job, /does not match tag/, "fails when version != tag");
   assert.match(
     job,
-    /npm publish --provenance --access public\n/,
-    "stable publishes with provenance to the default (latest) tag",
+    /npm publish --provenance --access public --tag latest\n/,
+    "publishes with provenance, always as latest",
   );
+  assert.equal((job.match(/npm publish/g) ?? []).length, 1, "exactly one publish step");
+});
+
+test("publish-npm skips prereleases and versions not newer than npm latest", () => {
+  const job = sliceBetween(RELEASE_YML, "\n  publish-npm:", null);
+  assert.match(job, /\^\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$/, "only a stable X.Y.Z publishes");
+  assert.match(job, /npm view jaiph version/, "reads the current npm latest");
+  assert.match(job, /sort -V/, "compares versions");
+  assert.match(job, /if: steps\.decide\.outputs\.publish == 'true'\n\s+run: npm publish/, "publish is gated on the decision");
 });
 
 test("publish-npm runs only on release tags, never on nightly", () => {
