@@ -9,7 +9,7 @@ import "./usage_types.jh" as types
 # Usage:
 #   import "jaiphlang/usage" as usage
 #   const u = usage.usage("claude")
-#   if u.logged_in { … }
+#   if u.logged_in == true { … }
 #
 # claude: with a stored `claude` login, the text of `claude -p "/usage"`
 # (session, week, per-model weeks and their reset times). With an API key or

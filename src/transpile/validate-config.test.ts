@@ -93,6 +93,34 @@ test("validateConfig: accepts module const in module config", () => {
   }
 });
 
+test("validateConfig: rejects a record / array const in module config", () => {
+  const root = mkdtempSync(join(tmpdir(), "jaiph-validate-config-"));
+  try {
+    writeFileSync(
+      join(root, "test.jh"),
+      [
+        "type Tier = { name: string }",
+        'const roster: [Tier] = [{ name: "a" }]',
+        "",
+        "config {",
+        '  agent.model = "${roster}"',
+        "}",
+        "",
+        "export def main() {",
+        '  log "ok"',
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const graph = loadModuleGraph(join(root, "test.jh"));
+    const diag = collectDiagnostics(graph);
+    assert.equal(diag.errors.length, 1);
+    assert.match(diag.errors[0]!.message, /cannot use record \/ array const "roster"/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("interpolateDefMetadata: resolves workflow parameter", () => {
   const vars = new Map([["model", "claude-sonnet-5"]]);
   const resolved = interpolateDefMetadata({ agent: { model: "${model}" } }, vars);

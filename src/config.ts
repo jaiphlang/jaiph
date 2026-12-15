@@ -199,7 +199,12 @@ function interpolateStringField(
   readRef?: ConfigRefReader,
 ): string {
   if (!configValueHasInterpolation(value)) return value;
-  return readRef ? interpolateConfigRefs(value, readRef) : interpolate(value, vars, env);
+  // Module config has no def scope: references read `vars` / `env`, and a `??`
+  // default applies when the name is unbound (plain `interpolate` rejects `??`).
+  const read: ConfigRefReader =
+    readRef ??
+    ((path) => (parseFieldPath(path).hops.length > 0 ? interpolate(`\${${path}}`, vars, env) : (vars.get(path) ?? env?.[path])));
+  return interpolateConfigRefs(value, read);
 }
 
 /** Build a variable map from module-level `const` declarations (with chained interpolation). */

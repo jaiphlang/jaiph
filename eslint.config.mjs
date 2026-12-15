@@ -162,7 +162,10 @@ export default [
       // usage / cost, so the retry loop loses the limit branch and the usage sum.
       // 2429 -> 2431: typed match values — `evaluateMatch` carries the matching
       // arm's record (a typed call, a record binding, or a whole record path).
-      "max-lines": ["error", { max: 2431, skipBlankLines: true, skipComments: true }],
+      // 2431 -> 2436: review fixes — `evalTestConst` stops the constructor-started
+      // heartbeat in `finally`, and `newScopeVars` lets a string const interpolate
+      // an earlier record const (dropping an inherited same-named var).
+      "max-lines": ["error", { max: 2436, skipBlankLines: true, skipComments: true }],
     },
   },
   {

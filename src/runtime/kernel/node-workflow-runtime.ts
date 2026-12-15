@@ -862,13 +862,18 @@ export class NodeWorkflowRuntime {
 
   /** A `jaiph test` field read: run the def-body `const` step over the test bindings; its value. */
   async evalTestConst(bindings: TestBindings, step: Extract<StepDef, { type: "const" }>): Promise<TestReadResult> {
-    const constErr = await this.prepareModuleConsts();
-    if (constErr !== undefined) return { ok: false, error: constErr };
-    const scope = withTestBindings(this.entryRootScope(), bindings);
-    const r = await this.executeSteps(scope, [step]);
-    if (r.status !== 0) return { ok: false, error: r.error || r.output };
-    const record = scope.records?.get(step.name);
-    return { ok: true, text: record !== undefined ? canonicalText(record) : (scope.vars.get(step.name) ?? ""), record };
+    // Stop the constructor-started heartbeat, as `runNamedDef` does.
+    try {
+      const constErr = await this.prepareModuleConsts();
+      if (constErr !== undefined) return { ok: false, error: constErr };
+      const scope = withTestBindings(this.entryRootScope(), bindings);
+      const r = await this.executeSteps(scope, [step]);
+      if (r.status !== 0) return { ok: false, error: r.error || r.output };
+      const record = scope.records?.get(step.name);
+      return { ok: true, text: record !== undefined ? canonicalText(record) : (scope.vars.get(step.name) ?? ""), record };
+    } finally {
+      this.stopHeartbeat();
+    }
   }
 
   /** A root scope over the entry module: its consts and record consts, the scrubbed env. */
@@ -3078,10 +3083,13 @@ export class NodeWorkflowRuntime {
     const vars = new Map<string, string>(parent ? Array.from(parent.entries()) : []);
     const node = this.graph.modules.get(filePath);
     if (!node) return vars;
+    // A string const may interpolate an earlier record / array const (`"hi ${roster}"`).
+    const readRecord = recordPathResolver(this.moduleConsts?.get(filePath));
     for (const envDecl of node.ast.envDecls ?? []) {
-      // A record / array const is a record binding (`moduleConstRecords`), not text.
-      if (envDecl.literal !== undefined) continue;
-      vars.set(envDecl.name, interpolate(envDecl.value, vars, env ?? this.env));
+      // A record / array const is a record binding (`moduleConstRecords`), not text:
+      // drop an inherited same-named var so the name is bound in one place only.
+      if (envDecl.literal !== undefined) vars.delete(envDecl.name);
+      else vars.set(envDecl.name, interpolate(envDecl.value, vars, env ?? this.env, undefined, undefined, readRecord));
     }
     return vars;
   }
