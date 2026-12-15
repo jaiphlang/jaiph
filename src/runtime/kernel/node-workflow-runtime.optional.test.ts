@@ -88,6 +88,19 @@ test("string default: absent yields default, present yields the stored value", a
   });
 });
 
+test("negative number default: `?? -1` binds -1 when absent; `n: number = -1` binds -1 when omitted", async () => {
+  await withTempDir(async (root) => {
+    const absent = await runProgram(root, typedScriptProgram("number?", "{}", "r.f ?? -1"));
+    assert.equal(absent.returned, "-1");
+    const present = await runProgram(root, typedScriptProgram("number?", '{"f":0}', "r.f ?? -1"));
+    assert.equal(present.returned, "0");
+    const src = ["def f(n: number = -1) {", '  return "${n}"', "}", "export def main() {", "  return f()", "}", ""].join("\n");
+    const param = await runProgram(root, src);
+    assert.equal(param.status, 0, param.err);
+    assert.equal(param.returned, "-1");
+  });
+});
+
 test("present-empty string is the stored value, never the default", async () => {
   await withTempDir(async (root) => {
     const r = await runProgram(root, typedScriptProgram("string?", '{"f":""}', 'r.f ?? "D"'));

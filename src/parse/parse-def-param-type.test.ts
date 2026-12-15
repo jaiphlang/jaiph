@@ -106,6 +106,14 @@ test("number, boolean, const-name, record, and array defaults", () => {
   assert.equal(d.xs!.kind, "data_lit");
 });
 
+test("a negative number default (-1, -0.5) is a number literal", () => {
+  const mod = parsejaiph('def f(n: number = -1, x: number = -0.5) {\n  log "x"\n}', "test.jh");
+  assert.deepEqual(mod.defs[0].paramDefaults, {
+    n: { kind: "literal", raw: "-1" },
+    x: { kind: "literal", raw: "-0.5" },
+  });
+});
+
 test("a defaulted parameter after a required one is allowed", () => {
   const mod = parsejaiph('def f(a, b: string = "x") {\n  log "x"\n}', "test.jh");
   assert.deepEqual(mod.defs[0].params, ["a", "b"]);

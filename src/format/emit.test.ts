@@ -129,6 +129,20 @@ describe("emitModule", () => {
     assert.equal(roundTrip(source), source);
   });
 
+  it("round-trips a negative number ?? default and parameter default", () => {
+    const source = [
+      "type R = { count: number? }",
+      "",
+      "def f(r: R, n: number = -1) {",
+      "  const a = r.count ?? -1",
+      "  const b = r.count ?? -0.5",
+      '  return "${a} ${b} ${n}"',
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
   it("round-trips a ?? coalesce in record / array literal values and a comprehension row (optional values)", () => {
     const source = [
       "export def main(r, files) {",
