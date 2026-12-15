@@ -216,3 +216,10 @@ test("start + startAt: lexes from an offset without recounting lines; positions 
   assert.deepEqual(given, counted);
   assert.deepEqual(given[0], { kind: "ident", text: "log", line: 3, col: 3, offset: start });
 });
+
+test("lexer: a negative or decimal number is one token; a - after a value stays binary", () => {
+  assert.deepEqual(sig("r.n ?? -1"), [["ident", "r"], ["punct", "."], ["ident", "n"], ["punct", "??"], ["number", "-1"]]);
+  assert.deepEqual(sig("x = -0.5"), [["ident", "x"], ["punct", "="], ["number", "-0.5"]]);
+  assert.deepEqual(sig("f(0.5)"), [["ident", "f"], ["punct", "("], ["number", "0.5"], ["punct", ")"]]);
+  assert.deepEqual(tokenize("a-1", "t.jh", { lenient: true }).map((t) => [t.kind, t.text]), [["ident", "a"], ["other", "-"], ["number", "1"]]);
+});

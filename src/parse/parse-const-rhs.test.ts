@@ -106,6 +106,16 @@ test("parseConstRhs: parses literal expression", () => {
   assert.equal(result.next, src(['const x = "hello"'], 1)[1]);
 });
 
+test("parseConstRhs: a ?? default may be a negative number literal", () => {
+  for (const [rhs, raw] of [["r.count ?? -1", "-1"], ["r.count ?? -0.5", "-0.5"]]) {
+    const result = parseConstRhs(...src([`const n = ${rhs}`], 0), rhs, 1, 1, "n");
+    assert.equal(result.value.kind, "coalesce");
+    if (result.value.kind === "coalesce") {
+      assert.deepEqual(result.value.coalesce.default, { kind: "literal", raw });
+    }
+  }
+});
+
 test("parseConstRhs: bare identifier is sugar for interpolated literal", () => {
   const result = parseConstRhs(...src(["const x = response"], 0), "response", 1, 1, "x");
   assert.equal(result.value.kind, "literal");

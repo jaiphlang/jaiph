@@ -135,6 +135,12 @@ export function* lex(source: string, filePath: string, options: LexOptions = {})
     return undefined;
   };
 
+  /** The previous token ends a value (`a`, `1`, `)`, `]`), so a `-` after it is binary. */
+  const followsValue = (): boolean => {
+    const p = prev();
+    return !!p && (p.kind === "ident" || p.kind === "number" || (p.kind === "punct" && (p.text === ")" || p.text === "]")));
+  };
+
   /**
    * A `/` starts a regex in match-pattern position (first token of an arm in a
    * `match` block, or after the pattern-alternation bar) and as the right-hand
@@ -297,9 +303,15 @@ export function* lex(source: string, filePath: string, options: LexOptions = {})
       push("ident", pos, end, startLine, startCol);
       continue;
     }
-    if (DIGIT.test(ch)) {
+    // A number literal: an integer or decimal, optionally negative (`7`, `0.5`, `-1`).
+    // A `-` right after a value (`a-1`) stays an operator for the arithmetic diagnostic.
+    if (DIGIT.test(ch) || (ch === "-" && DIGIT.test(source[pos + 1] ?? "") && !followsValue())) {
       let end = pos + 1;
       while (end < source.length && DIGIT.test(source[end]!)) end += 1;
+      if (source[end] === "." && DIGIT.test(source[end + 1] ?? "")) {
+        end += 1;
+        while (end < source.length && DIGIT.test(source[end]!)) end += 1;
+      }
       push("number", pos, end, startLine, startCol);
       continue;
     }

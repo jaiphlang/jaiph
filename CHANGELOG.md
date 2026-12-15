@@ -3,9 +3,11 @@
 ## Summary
 
 - **CI fixer skips runner errors:** `gh_ci_passes` re-runs a CI job that the runner cut short (never started, lost, cancelled or stale) instead of asking an agent to fix code that isn't broken.
+- **Negative number defaults:** `r.count ?? -1` and `def f(n: number = -1)` now parse, so a number that can be 0 can use a negative "missing" value.
 
 ## All changes
 
+- **Language — a negative or decimal number literal works as a default.** `const n = r.count ?? -1`, `?? -0.5`, `?? 0.5` and `def f(n: number = -1)` failed with `E_PARSE unexpected character "-"` (or `?? default must be a literal or a name`), in def bodies and `*.test.jh` steps alike, because the lexer read only unsigned integers as numbers. A number token is now an integer or decimal, optionally negative, as [Grammar](docs/grammar.md) already described. A `-` right after a value (`a-1`) is still an operator, so arithmetic in a condition keeps its `E_PARSE` message.
 - **Tooling — `gh_ci_passes` re-runs CI that the runner cut short.** A run that failed with no failed step (job never acquired, runner lost, run cancelled or stale) has no code to fix, yet `.jaiph/gh_ci_passes.jh` handed it to the agent, which could do nothing and could not re-run the job. `check-ci` in `.jaiph/libs/jaiphlang/gh_actions.sh` now re-runs such a run's failed jobs and waits for the new attempt, up to `GH_ACTIONS_INFRA_RERUNS` times (default 3), before reporting a failure. A run with a failed step is reported at once, as before. The `gh_actions` e2e tests now run in the suite.
 
 # 0.17.0

@@ -12,7 +12,7 @@ import type { TestBlockDef } from "../../types";
 
 const AGENTS = `type Reading = { provider: string, logged_in: boolean }
 type Tiers = { deep: string, fast: string }
-type Choice = { ok: boolean, why: string, tiers: Tiers, picks: [string], note: string? }
+type Choice = { ok: boolean, why: string, tiers: Tiers, picks: [string], note: string?, count: number? }
 type Plan = { owner: Reading, tiers: Tiers }
 
 export def has_capacity(readings: [Reading]): Choice {
@@ -159,6 +159,21 @@ test "field reads" {
 }
 `);
   assert.equal(out, "testing t.test.jh\n  ▸ field reads\n  ✓ <time>\n✓ 1 test(s) passed\n");
+  assert.equal(code, 0);
+});
+
+test("field-path bindings: a negative number ?? default binds when the field is absent", async () => {
+  const { code, out } = await run(`import "agents.jh" as agents
+
+test "negative default" {
+  const out = agents.has_capacity([{ provider: "claude", logged_in: true }])
+  const count = out.count ?? -1
+  expect_equal count "-1"
+  const frac = out.count ?? -0.5
+  expect_equal frac "-0.5"
+}
+`);
+  assert.equal(out, "testing t.test.jh\n  ▸ negative default\n  ✓ <time>\n✓ 1 test(s) passed\n");
   assert.equal(code, 0);
 });
 

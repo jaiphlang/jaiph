@@ -3199,3 +3199,22 @@ export def usage(backend: "claude" | "cursor"): Usage {
 - Validator tests: the example above compiles; arms of two different record types are `E_VALIDATE` naming the arm; a `fail` arm next to typed arms is allowed; string arms stay a string.
 - A runtime test: the example returns the matching record, and `const r = match …` then `r.backend` reads the field.
 - docs/language.md (`match`) says what type a match has.
+
+## Accept a negative number literal as a `??` default
+
+Completed: 2026-12-15
+
+Context: the factory's `flows/lib/usage.test.jh` (jaiph-factory branch `jaiph-0.17`) reads optional number fields in a test step.
+
+### Problem
+
+`const session = out.quota.session ?? -1` is `E_PARSE unexpected character "-"` (seen in a `*.test.jh` test step on v0.17.0, 2155cb97). The language docs list `-1` as a number operand in conditions, and a "missing" sentinel for a number that can be 0 is naturally negative. The factory now uses `?? 999` instead.
+
+### Required behavior
+
+- A `??` default, a parameter default and a test-step `const` accept a negative number literal (`-1`, `-0.5`) wherever they accept a number literal, in def bodies and in test steps alike.
+
+### Acceptance criteria
+
+- Parser and runtime tests: `const n = r.count ?? -1` binds `-1` when `count` is absent, in a def and in a test step; `def f(n: number = -1)` works.
+- `jaiph format` round-trips the form.
