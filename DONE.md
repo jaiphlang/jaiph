@@ -3341,3 +3341,33 @@ Either way, the test must never fail with only "def exited with status 1" and no
 
 - A test covers the example above, with a plain script and with a `returns R` script, and checks the chosen behavior.
 - When a step fails at run time, the failure output includes the step's stderr or error message.
+
+## Let an optional enum's `??` default be any text in an interpolation
+
+Completed: 2026-12-15
+
+Context: the factory types `effort` as `"low" | "medium" | "high" | ""` and `tier` as `"deep" | "quick"` (jaiph-factory branch `jaiph-0.17`, `flows/lib/agents.jh`). Logging an optional enum parameter is common.
+
+### Problem
+
+On v0.17.0 (2155cb97):
+
+```jh
+type E = "a" | "b"
+def f(e: E?) {
+  log "e is ${e ?? ""}"
+  return "${e ?? "none"}"
+}
+```
+
+Both lines fail with `E_VALIDATE default for "e": "" is not one of "a" | "b"`, and with `"none"` for the second line. Inside `${…}` the result is text, so any string default is safe there. The check is right for `const x: E = e ?? "c"` and for an argument passed to an `E` parameter. It is wrong when the value only becomes part of a string.
+
+### Required behavior
+
+- In a string interpolation, `${e ?? "text"}` accepts any string default for an optional enum (and any default for other optional types whose value is printed).
+- Where the result keeps the enum type (a `const` used as `E`, an argument to an `E` parameter, a record field of type `E`), a default outside the enum is still `E_VALIDATE`.
+
+### Acceptance criteria
+
+- Compiler tests: the example above compiles. `f()` returns `none`, and the log shows `e is `.
+- Compiler test: `g(e ?? "c")` where `g(x: E)` is still `E_VALIDATE` and names `"c"`.

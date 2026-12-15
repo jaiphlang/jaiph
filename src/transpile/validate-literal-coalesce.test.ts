@@ -71,3 +71,40 @@ test("a target field declared T? takes either a coalesced or a bare optional val
   ].join("\n");
   assert.deepEqual(diagnose(src), []);
 });
+
+// An optional enum's `??` default inside `${…}` only becomes text, so any string is
+// accepted; where the result keeps the enum type the default must still fit it.
+const ENUM_SRC = [
+  'type E = "a" | "b"',
+  "def f(e: E?) {",
+  '  log "e is ${e ?? ""}"',
+  '  return "${e ?? "none"}"',
+  "}",
+].join("\n");
+
+test("an optional enum's default inside a string interpolation may be any text", () => {
+  assert.deepEqual(diagnose(ENUM_SRC), []);
+});
+
+test("an optional enum's default passed to an enum parameter is E_VALIDATE", () => {
+  const src = [
+    'type E = "a" | "b"',
+    "def g(x: E) {",
+    "  return x",
+    "}",
+    "export def main(e: E?) {",
+    '  return g(e ?? "c")',
+    "}",
+  ].join("\n");
+  const errs = diagnose(src);
+  assert.equal(errs.length, 1);
+  assert.equal(errs[0]!.code, "E_VALIDATE");
+  assert.match(errs[0]!.message, /default for "e": "c" is not one of "a" \| "b"/);
+});
+
+test("an optional enum's default assigned to an enum const is E_VALIDATE", () => {
+  const src = ['type E = "a" | "b"', "export def main(e: E?) {", '  const x: E = e ?? "c"', "  return x", "}"].join("\n");
+  const errs = diagnose(src);
+  assert.equal(errs.length, 1);
+  assert.match(errs[0]!.message, /"c" is not one of "a" \| "b"/);
+});
