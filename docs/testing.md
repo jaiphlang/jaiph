@@ -88,13 +88,13 @@ const response = w.main("first", "second")     # 0+ comma-separated arguments
 const response = w.main() allow_failure        # accept non-zero exit
 ```
 
-The call captures the def's return value when the exit code is 0 and the return value is not empty. When the exit code is non-zero, it captures the runtime error string instead. In any other case, it captures the def's `*.out` files, read in sorted order and joined together. A step may call a script too (`const xs = w.names()`): a [typed script](language.md#script) binds its checked record or list, which a later step can pass to a typed parameter.
+The call captures the def's return value when the exit code is 0 and the return value is not empty. When the exit code is non-zero, it captures the runtime error string instead. In any other case, it captures the def's `*.out` files, read in sorted order and joined together. A step may call a script too, whether the test file declares it (`const r = mk()`) or imports it (`const xs = w.names()`). The call gets the same argument checks and result as a call in a def body. A [typed script](language.md#script) binds its checked record or list, which a later step can pass to a typed parameter.
 
 ### Pass arguments
 
 A test step takes the same arguments as a [call in a def body](language.md#run-execute-a-def-or-script), and the compiler checks them with the same rules and error messages. A quoted argument keeps its exact text, including `(`, `)` and `,`. A bare identifier names a `const` from the test block or a module-level `const` of the test file. An unknown name is `E_VALIDATE`, and Jaiph never passes the name itself as text. A [record or array literal](language.md#record-literals) can fill a [typed parameter](language.md#typed-parameters), and the literal may span several lines. A literal that does not match the parameter type is `E_VALIDATE`. A string passed to a typed parameter is `E_VALIDATE`, even when the string holds valid JSON, so write a record or array literal instead.
 
-When an argument fails to bind at run time, before the def runs its first step, the test fails with the reason after the exit status.
+When a call fails at run time, the test fails with `def exited with status N` or `script exited with status N`, followed by the reason. The reason is the runtime error, such as the script's stderr, a `fail` message, a failed typed-result check, or an argument that did not bind. When there is no error, the reason is the step's output. A one-line reason follows the status on the same line. A longer reason is printed on the indented lines below it. Only its last 20 lines are kept, and a first line says how many earlier lines were left out.
 
 ### Read fields of a typed result
 
