@@ -154,3 +154,23 @@ test("fenced script and import script: returns [R] for a record type R", () => {
   assert.equal(mod.scripts[0].returns, "[R]");
   assert.equal(mod.scriptImports?.[0].returns, "[R]");
 });
+
+test("one-line script: returns on the next line, as after a fenced block", () => {
+  const src = ["type R = { tag: string }", String.raw`script mk = 'printf "%s" "{\"tag\":\"x\"}"'`, "returns R", ""].join("\n");
+  const mod = parsejaiph(src, "test.jh");
+  assert.equal(mod.scripts[0].body, String.raw`printf "%s" "{\"tag\":\"x\"}"`);
+  assert.deepEqual(mod.scripts[0].returnsRef, { name: "R" });
+});
+
+test("tagged one-line script: returns on the next line", () => {
+  const mod = parsejaiph(["script mk = python3'print(1)'", 'returns "{ a: number }"', ""].join("\n"), "test.jh");
+  assert.equal(mod.scripts[0].lang, "python3");
+  assert.equal(mod.scripts[0].returns, "{ a: number }");
+});
+
+test("nested one-line script: returns on the next line", () => {
+  const src = ["type R = { tag: string }", "export def main() {", "  script mk = 'cat x'", "  returns R", "  mk()", "}", ""].join("\n");
+  const mod = parsejaiph(src, "test.jh");
+  const nested = JSON.stringify(mod);
+  assert.match(nested, /"returnsRef":\{"name":"R"\}/);
+});

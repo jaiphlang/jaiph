@@ -215,16 +215,14 @@ async function runTyped(
   typeDecl: string,
   scriptBody: string,
   mainLines: string[],
+  scriptDecl: string[] = ["script load = '''", ...scriptBody.split("\n").map((l) => `  ${l}`), "'''", "returns T"],
 ): Promise<{ status: number; err: string; returned: string }> {
   const jh = join(root, "m.jh");
   writeFileSync(
     jh,
     [
       typeDecl,
-      "script load = '''",
-      ...scriptBody.split("\n").map((l) => `  ${l}`),
-      "'''",
-      "returns T",
+      ...scriptDecl,
       "export def main() {",
       ...mainLines.map((l) => `  ${l}`),
       "}",
@@ -274,5 +272,30 @@ test("a NUL byte in a typed script value fails at the script step with the NUL m
     );
     assert.notEqual(r.status, 0);
     assert.match(r.err, /script "load" returns T: a contains a NUL character/);
+  });
+});
+
+test("one-line script with returns on the next line binds a record", async () => {
+  await withTempDir(async (root) => {
+    const r = await runTyped(root, "type T = { tag: string }", "", ['const c = load()', 'return "${c.tag}"'], [
+      String.raw`script load = 'printf "%s" "{\"tag\":\"x\"}"'`,
+      "returns T",
+    ]);
+    assert.equal(r.status, 0, r.err);
+    assert.equal(r.returned, "x");
+  });
+});
+
+test("one-line script with returns on the next line fails on non-JSON like the block form", async () => {
+  await withTempDir(async (root) => {
+    const main = ["const c = load()", "return c"];
+    const block = await runTyped(root, "type T = { tag: string }", "printf '%s' 'not json'", main);
+    const oneline = await runTyped(root, "type T = { tag: string }", "", main, [
+      "script load = 'printf \"%s\" \"not json\"'",
+      "returns T",
+    ]);
+    assert.notEqual(oneline.status, 0);
+    assert.match(oneline.err, /script "load" returns T: not valid JSON: /);
+    assert.equal(oneline.err, block.err);
   });
 });

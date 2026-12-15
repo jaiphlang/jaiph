@@ -31,6 +31,8 @@ export type ConfigBodyPart =
  * - `bodyKind` (prompt): `"string" | "identifier" | "triple_quoted"`.
  * - `bodyIdentifier` (prompt): identifier name when `bodyKind === "identifier"`.
  * - `scriptBodyKind` (script, inline_script expr): `"oneline" | "fenced"`.
+ * - `returnsOnNextLine` (one-line script): `returns T` was written on the
+ *   line after the body; the formatter keeps it there.
  * - `leadingComments`: `#` lines immediately before an import / channel /
  *   test block / env decl.
  * - `trailingComment`: a `# …` comment written after a def-body step on the
@@ -44,6 +46,7 @@ export interface NodeTrivia {
   bodyKind?: "string" | "identifier" | "triple_quoted";
   bodyIdentifier?: string;
   scriptBodyKind?: "oneline" | "fenced";
+  returnsOnNextLine?: boolean;
   leadingComments?: string[];
   trailingComment?: string;
   /** Order and comment lines inside `config { … }`; keyed on the metadata object. */

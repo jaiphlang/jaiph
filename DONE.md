@@ -3281,3 +3281,29 @@ A def can return `[string]` and `[R]`, and a script's stdout is already parsed a
 - Parser tests: each of the four forms above parses. A runtime test shows that `returns [string]` with stdout `["a","b"]` binds a list of length 2.
 - Runtime tests: stdout `["a", 1]` for `returns [string]` fails, naming `[1]`. Stdout `{"a":1}` for `returns [R]` fails.
 - A test step and a def can pass the result straight to a `[T]` parameter.
+
+## Let a one-line script declare `returns`
+
+Completed: 2026-12-15
+
+Context: found while typing the factory's workflows on v0.17.0 (2155cb97).
+
+### Problem
+
+```jh
+type R = { tag: string }
+script mk = 'printf "%s" "{\"tag\":\"x\"}"'
+returns R
+```
+
+This fails with `E_PARSE unsupported top-level statement: returns R`. The same body in a `'''` block followed by `returns R` works. The docs present one-line and block scripts as two spellings of one thing.
+
+### Required behavior
+
+- `returns T` after a one-line script (`script name = '…'` and the `python3'…'`-style forms) is parsed and enforced exactly like after a block script.
+
+### Acceptance criteria
+
+- Parser test: the example above parses. Runtime test: `mk()` binds a record whose `.tag` is `x`.
+- Runtime test: a one-line script declared `returns R` that prints non-JSON fails with the same message as the block form.
+- `jaiph format` keeps the form.

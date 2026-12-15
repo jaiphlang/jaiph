@@ -131,6 +131,9 @@ export function emitScriptDecl(
     lines.push(`${ci}'''`);
     // `returns` goes on its own line after the closing fence (as for prompts).
     if (script.returns || script.returnsRef) lines.push(`${ci}${returnsClause(script, "")}`);
+  } else if (tn(trivia, script).returnsOnNextLine && returns) {
+    lines.push(`${ci}${prefix}script ${script.name}${useClause} = ${langTag}'${script.body}'`);
+    lines.push(`${ci}${returnsClause(script, "")}`);
   } else {
     lines.push(`${ci}${prefix}script ${script.name}${useClause} = ${langTag}'${script.body}'${returns}`);
   }
