@@ -7,6 +7,7 @@ GH_ACTIONS_WORKFLOW="${GH_ACTIONS_WORKFLOW:-CI}"
 GH_ACTIONS_POLL_INTERVAL="${GH_ACTIONS_POLL_INTERVAL:-30}"
 GH_ACTIONS_POLL_MAX="${GH_ACTIONS_POLL_MAX:-120}"
 GH_ACTIONS_LOG_TAIL="${GH_ACTIONS_LOG_TAIL:-10}"
+GH_ACTIONS_INFRA_RERUNS="${GH_ACTIONS_INFRA_RERUNS:-3}"
 GH_ACTIONS_REPO_ARGS=()
 
 usage() {
@@ -18,6 +19,8 @@ Commands:
   wait-run      Wait until a run completes; print "conclusion<TAB>url<TAB>run_id".
   pull-logs     Write workflow logs to a file or stdout.
   check-ci      Wait for CI on a ref; exit 0 on success, 1 on failure (logs on stdout).
+                A run that failed with no failed step (runner lost, job not
+                acquired, cancelled, stale) is re-run instead of reported.
 
 Shared options:
   -b, --branch BRANCH     Branch filter (default: current git branch)
@@ -53,6 +56,7 @@ Environment:
   GH_ACTIONS_POLL_INTERVAL Seconds between polls (default: 30)
   GH_ACTIONS_POLL_MAX      Max poll attempts (default: 120)
   GH_ACTIONS_LOG_TAIL      Lines of failed-log tail on stdout (default: 10)
+  GH_ACTIONS_INFRA_RERUNS  check-ci re-runs of runner-caused failures per call (default: 3)
 EOF
 }
 
@@ -421,29 +425,92 @@ emit_failed_ci_report() {
   tail -n "$tail_lines" "$log_file"
 }
 
-cmd_check_ci() {
-  local workflow="$GH_ACTIONS_WORKFLOW"
-  local branch=""
-  local commit=""
-  local log_file=""
+# A step that failed means the code (or a test) failed. A run that ended badly
+# with no failed step was cut short by the runner: job never acquired, runner
+# lost or shut down, run cancelled, stale or not started. Re-running it is the
+# fix; there is no code to change. When the jobs cannot be read, report the
+# failure as usual.
+is_runner_failure() {
+  local run_id="$1"
+  local conclusion="$2"
+  local jobs
+  case "$conclusion" in
+    stale|startup_failure) return 0 ;;
+  esac
+  jobs="$(gh_cmd run view "$run_id" --json jobs 2>/dev/null)" || return 1
+  printf '%s' "$jobs" | jq -e '
+    (.jobs | length) > 0
+    and ([.jobs[].steps[]? | select(.conclusion == "failure")] | length) == 0
+  ' >/dev/null
+}
+
+# Re-run the failed and cancelled jobs of $run_id (the whole run when GitHub
+# refuses that) and wait for the new attempt to finish. Prints
+# "conclusion<TAB>url<TAB>run_id" like wait_for_ref.
+rerun_and_wait() {
+  local run_id="$1"
+  local i=1
+  local prev json status attempt
+
+  prev="$(gh_cmd run view "$run_id" --json attempt --jq .attempt)"
+  gh_cmd run rerun "$run_id" --failed >&2 || gh_cmd run rerun "$run_id" >&2 || return 1
+
+  while [ "$i" -le "$GH_ACTIONS_POLL_MAX" ]; do
+    sleep "$GH_ACTIONS_POLL_INTERVAL"
+    json="$(gh_cmd run view "$run_id" --json status,conclusion,url,attempt)"
+    status="$(printf '%s' "$json" | jq -r '.status')"
+    attempt="$(printf '%s' "$json" | jq -r '.attempt')"
+    if [ "$attempt" -gt "$prev" ] && [ "$status" = "completed" ]; then
+      printf '%s' "$json" | jq -r '[.conclusion, .url, '"$run_id"'] | @tsv'
+      return 0
+    fi
+    printf '[%s/%s] Run %s attempt %s status=%s\n' "$i" "$GH_ACTIONS_POLL_MAX" "$run_id" "$attempt" "$status" >&2
+    i=$((i + 1))
+  done
+
+  die "timed out waiting for the re-run of run ${run_id}"
+}
+
+run_check_ci() {
+  local workflow="$1"
+  local branch="$2"
+  local commit="$3"
+  local log_file="$4"
+  local reruns=0
   local result conclusion url run_id
 
-  if [ "$#" -gt 0 ] && [ "${1#-}" = "$1" ]; then
-    branch="${1:-}"
-    commit="${2:-}"
-    workflow="${3:-$GH_ACTIONS_WORKFLOW}"
-    log_file="${4:-}"
-    if [ -z "$log_file" ]; then
-      log_file="$(default_ci_log_file)"
-    fi
-    result="$(wait_for_ref "$workflow" "$branch" "$commit")"
+  if [ -z "$log_file" ]; then
+    log_file="$(default_ci_log_file)"
+  fi
+
+  result="$(wait_for_ref "$workflow" "$branch" "$commit")"
+  while :; do
     IFS=$'\t' read -r conclusion url run_id <<<"$result"
     if [ "$conclusion" = "success" ]; then
       printf 'CI succeeded: %s (run %s)\n' "$url" "$run_id"
       exit 0
     fi
-    emit_failed_ci_report "$conclusion" "$url" "$run_id" "$log_file" >&2
-    exit 1
+    if [ "$reruns" -ge "$GH_ACTIONS_INFRA_RERUNS" ] || ! is_runner_failure "$run_id" "$conclusion"; then
+      break
+    fi
+    reruns=$((reruns + 1))
+    printf 'CI run %s ended %s with no failed step (runner error); re-running (%s/%s): %s\n' \
+      "$run_id" "$conclusion" "$reruns" "$GH_ACTIONS_INFRA_RERUNS" "$url" >&2
+    result="$(rerun_and_wait "$run_id")" || break
+  done
+
+  emit_failed_ci_report "$conclusion" "$url" "$run_id" "$log_file" >&2
+  exit 1
+}
+
+cmd_check_ci() {
+  local workflow="$GH_ACTIONS_WORKFLOW"
+  local branch=""
+  local commit=""
+  local log_file=""
+
+  if [ "$#" -gt 0 ] && [ "${1#-}" = "$1" ]; then
+    run_check_ci "${3:-$GH_ACTIONS_WORKFLOW}" "${1:-}" "${2:-}" "${4:-}"
   fi
 
   while [ "$#" -gt 0 ]; do
@@ -458,20 +525,7 @@ cmd_check_ci() {
     esac
   done
 
-  if [ -z "$log_file" ]; then
-    log_file="$(default_ci_log_file)"
-  fi
-
-  result="$(wait_for_ref "$workflow" "$branch" "$commit")"
-  IFS=$'\t' read -r conclusion url run_id <<<"$result"
-
-  if [ "$conclusion" = "success" ]; then
-    printf 'CI succeeded: %s (run %s)\n' "$url" "$run_id"
-    exit 0
-  fi
-
-  emit_failed_ci_report "$conclusion" "$url" "$run_id" "$log_file" >&2
-  exit 1
+  run_check_ci "$workflow" "$branch" "$commit" "$log_file"
 }
 
 cmd_require_token() {
