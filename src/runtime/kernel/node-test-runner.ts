@@ -9,7 +9,8 @@ import type { MockPromptArm, MockResponse } from "./mock";
 import type { Expr, MatchArmDef, TestBlockDef, TestStepDef } from "../../types";
 import { canonicalizeTripleQuotedString } from "../../parser";
 
-type TestResult = { pass: boolean; error?: string };
+/** `diff` marks `error` detail lines as an expect_equal `-` / `+` diff, so only those are coloured. */
+type TestResult = { pass: boolean; error?: string; diff?: boolean };
 
 type RunStep = Extract<TestStepDef, { type: "test_run_def" }>;
 
@@ -67,15 +68,16 @@ function shortValue(value: string): string {
 /**
  * Why a failed step failed, for the `✗` line: the runtime error (a script's stderr,
  * a `fail` message, a typed-result check), else the step's output. One line stays
- * inline; more become indented detail lines, the last 20 when longer.
+ * inline; more become indented detail lines, the last 20 when longer. Each line is
+ * cut like a value, so one huge line (minified JSON) does not flood the terminal.
  */
 function failureReason(text: string): string {
   const lines = text.trim().split("\n");
   if (lines[0] === "") return "";
-  if (lines.length === 1) return `: ${lines[0]}`;
+  if (lines.length === 1) return `: ${shortValue(lines[0]!)}`;
   const kept = lines.slice(-20);
   const cut = lines.length - kept.length;
-  return [":", ...(cut > 0 ? [`    … (${cut} earlier lines)`] : []), ...kept.map((l) => `    ${l}`)].join("\n");
+  return [":", ...(cut > 0 ? [`    … (${cut} earlier lines)`] : []), ...kept.map((l) => `    ${shortValue(l)}`)].join("\n");
 }
 
 function resolveMockBodies(
@@ -345,6 +347,7 @@ async function runTestBlock(
           return {
             pass: false,
             error: `expect_equal failed:\n    - ${shortValue(expected)}\n    + ${shortValue(value)}`,
+            diff: true,
           };
         }
         continue;
@@ -373,8 +376,8 @@ export async function runTestFile(
   const colorEnabled = process.env.NO_COLOR === undefined;
   const displayName = basename(testFileAbs);
 
-  const writeExpectEqualDetailLine = (line: string): void => {
-    if (!colorEnabled) {
+  const writeExpectEqualDetailLine = (line: string, diff: boolean): void => {
+    if (!colorEnabled || !diff) {
       process.stdout.write(`${line}\n`);
       return;
     }
@@ -425,7 +428,7 @@ export async function runTestFile(
       process.stdout.write(`  ${red}\u2717${reset} ${errorLine} ${dim}${elapsed}s${reset}\n`);
       for (const dl of detailLines) {
         if (dl.length === 0) continue;
-        writeExpectEqualDetailLine(dl);
+        writeExpectEqualDetailLine(dl, result.diff === true);
       }
       lastFailureHadDetailLines = detailLines.length > 0;
       if (detailLines.length > 0) {

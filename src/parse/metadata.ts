@@ -126,6 +126,11 @@ function validateKeyType(
   if (expected === "number" && typeof value !== "number") {
     return fail(filePath, `${key} must be an integer`, lineNo, col);
   }
+  // The lexer reads `-1` and `2.5` as one number token; a count key takes
+  // neither.
+  if (expected === "number" && (!Number.isInteger(value) || (value as number) < 0)) {
+    return fail(filePath, `${key} must be a non-negative integer`, lineNo, col);
+  }
 }
 
 type ConfigValue = string | boolean | number;

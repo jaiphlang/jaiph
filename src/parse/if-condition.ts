@@ -3,7 +3,7 @@
 // and a list comprehension's `if` filter (comprehension.ts). One definition so
 // "what an `if` condition accepts" lives in a single place.
 
-import type { Token } from "./lexer";
+import { isIndexToken, type Token } from "./lexer";
 import type { SliceLexer, SliceMode } from "./slice-lexer";
 import { adjacent, isPunct } from "./body-cursor";
 import { fail } from "./core";
@@ -51,7 +51,7 @@ export function readPathHops(L: SliceLexer, base: Token, mode: SliceMode): { tex
     }
     if (isPunct(sep, "[") && adjacent(last, sep!)) {
       const idx = L.at(L.end(sep!), mode);
-      if (!idx || (idx.kind !== "ident" && idx.kind !== "number") || !adjacent(sep!, idx)) return null;
+      if (!isIndexToken(idx) || !adjacent(sep!, idx)) return null;
       const close = L.at(L.end(idx), mode);
       if (!isPunct(close, "]") || !adjacent(idx, close!)) return null;
       text += `[${idx.text}]`;

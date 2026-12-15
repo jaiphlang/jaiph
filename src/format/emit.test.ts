@@ -827,6 +827,16 @@ describe("emitModule", () => {
     assert.equal(roundTrip(`script names = 'cat x' returns "[string]"\n`), "script names = 'cat x' returns [string]\n");
   });
 
+  it("keeps a prompt's list schema quoted (a prompt has no unquoted list form)", () => {
+    const source = [
+      "export def main() {",
+      '  const xs = prompt "list" returns "[string]"',
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
+
   it("keeps a one-line script's returns on the next line", () => {
     const source = [
       "script mk = 'cat x'",

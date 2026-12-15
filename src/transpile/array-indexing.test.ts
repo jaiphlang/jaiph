@@ -175,6 +175,15 @@ test("a string index inside `?? ` reports the real index problem", () => {
   assert.match(msg, /E_PARSE.*an index must be a non-negative integer literal or a number-typed name/);
 });
 
+test("a negative or decimal index inside `??` is refused, not dropped", () => {
+  // The lexer reads `-1` and `1.5` as one number token; the index check must
+  // still refuse them, or the hop is dropped and the whole list comes back.
+  for (const idx of ["-1", "1.5"]) {
+    const msg = compileError(`type R = { xs: [string]? }\nexport def main(r: R) {\n  const v = r.xs[${idx}] ?? []\n}\n`);
+    assert.match(msg, /E_PARSE.*an index must be a non-negative integer literal or a number-typed name/, idx);
+  }
+});
+
 // -- The bash carve-out is unchanged -----------------------------------------
 
 test("a bash script body keeps `${arr[0]}`: compiles and runs", () => {
