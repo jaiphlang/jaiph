@@ -4,7 +4,8 @@
 // subject's `coalesce`. Enforces rules 4 and 5:
 //   - the source must be optional (`T?`), else `"<path>" is never missing; …`;
 //   - the default must be assignable to the source's declared type `T`, with the
-//     usual message prefixed `default for "<path>": `.
+//     usual message prefixed `default for "<path>": `. Inside `${…}` the result
+//     is text, so a default there is not checked against `T`.
 // Returns the source's definite type `T` so the caller (e.g. `if` enum checks)
 // can treat the coalesce as a definite value.
 
@@ -41,7 +42,7 @@ function defaultExpr(def: CoalesceDefault): Expr {
  * when the source could not be resolved). Emits rule-4 / rule-5 diagnostics at the
  * `??` column.
  */
-export function validateCoalesce(coalesce: Coalesce, ctx: ValidatorCtx): TypeExpr | undefined {
+export function validateCoalesce(coalesce: Coalesce, ctx: ValidatorCtx, inString = false): TypeExpr | undefined {
   const file = ctx.ast.filePath;
   const { line, col } = coalesce.opLoc;
   const info = resolveSourceInfo(coalesce.source, ctx);
@@ -69,6 +70,8 @@ export function validateCoalesce(coalesce: Coalesce, ctx: ValidatorCtx): TypeExp
       return srcType;
     }
   }
+  // In a string interpolation the value is only printed: any default is fine.
+  if (inString) return srcType;
   // The default must be assignable to the source's declared definite type (rule 5).
   const res = checkLiteralAgainst(defaultExpr(coalesce.default), srcType, litCtxOf(ctx));
   if (!res.ok) {
@@ -95,7 +98,7 @@ export function validateStringOptionals(
         : bare === "true" || bare === "false" || /^-?[0-9]/.test(bare!)
           ? { kind: "literal", raw: bare! }
           : { kind: "name", name: bare! };
-    validateCoalesce({ source: path, sourceLoc: loc, opLoc: loc, default: def }, ctx);
+    validateCoalesce({ source: path, sourceLoc: loc, opLoc: loc, default: def }, ctx, true);
     return " ".repeat(whole.length);
   });
   for (const m of stripped.matchAll(BARE_INTERP_RE)) {

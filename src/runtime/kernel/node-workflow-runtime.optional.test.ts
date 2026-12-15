@@ -428,3 +428,32 @@ for (const c of MATRIX) {
     });
   });
 }
+
+test("an optional enum's text default inside ${…} logs and returns that text", async () => {
+  await withTempDir(async (root) => {
+    const src = [
+      'type E = "a" | "b"',
+      "def f(e: E?) {",
+      '  log "e is ${e ?? ""}"',
+      '  return "${e ?? "none"}"',
+      "}",
+      "export def main() {",
+      "  return f()",
+      "}",
+      "",
+    ].join("\n");
+    const r = await runProgram(root, src);
+    assert.equal(r.status, 0);
+    assert.equal(r.returned, "none");
+    const runDir = join(root, ".jaiph", "runs");
+    const outs: string[] = [];
+    const walk = (d: string): void => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (e.isDirectory()) walk(join(d, e.name));
+        else if (e.name.endsWith("def__f.out")) outs.push(readFileSync(join(d, e.name), "utf8"));
+      }
+    };
+    walk(runDir);
+    assert.deepEqual(outs, ["e is \n"]);
+  });
+});
