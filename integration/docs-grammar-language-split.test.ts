@@ -51,7 +51,9 @@ function grammarBody(): { lines: string[]; text: string } {
 // 383 -> 386: parameter defaults — the `def_param` / `prompt_param` /
 // `coalesce_default` EBNF productions (`name: T = default`), still syntax not
 // semantics (the meaning lives in language.md#typed-parameters).
-const GRAMMAR_BODY_CAP = 386;
+// 386 -> 387: the `NUMBER` lexical-rules row (optionally negative integer or
+// decimal) — a token definition, not a semantic table.
+const GRAMMAR_BODY_CAP = 387;
 
 test("docs-split: grammar.md body is at most 380 lines (semantic tables removed)", () => {
   const { lines } = grammarBody();

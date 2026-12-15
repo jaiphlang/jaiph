@@ -3218,3 +3218,37 @@ Context: the factory's `flows/lib/usage.test.jh` (jaiph-factory branch `jaiph-0.
 
 - Parser and runtime tests: `const n = r.count ?? -1` binds `-1` when `count` is absent, in a def and in a test step; `def f(n: number = -1)` works.
 - `jaiph format` round-trips the form.
+
+## Keep a boolean or number field's type when a record literal copies it
+
+Completed: 2026-12-15
+
+Context: the factory's capacity def built its typed answer as `{ ok: choice.ok, why: choice.why, tiers: choice.tiers, readings: usages }` (jaiph-factory branch `jaiph-0.17`, `flows/host/capacity.jh`). The control plane reads `ok === true`, so the gate held all agent work. The factory now merges the record in a script instead.
+
+### Problem
+
+On v0.17.0 (2155cb97), a record literal whose field value is a field path of a `boolean` or `number` field stores the field's text, and the def's declared return type does not catch it:
+
+```jh
+type C = { ok: boolean, n: number, why: string }
+script mk = python3'''
+  print('{"ok": true, "n": 3, "why": "x"}')
+'''
+returns C
+def copy(): C {
+  const c = mk()
+  return { ok: c.ok, n: c.n, why: c.why }
+}
+```
+
+`copy()` returns `{"ok":"true","n":"3","why":"x"}`. A list comprehension does the same: `def f(xs: [R]): [number] { return [r.n for r in xs] }` with `R = { n: number }` returns `["1","2"]` for `[{ n: 1 }, { n: 2 }]`, and the declared `[number]` does not catch it. The literal `{ ok: true, n: 3, why: "x" }` and the script's own result are correct. Record and array fields copied the same way (`tiers: choice.tiers`) keep their JSON.
+
+### Required behavior
+
+- A field path in a record or array literal keeps its static type: a `boolean` field is a JSON boolean, a `number` field a JSON number, and optional paths with `??` likewise.
+- A value that does not match a def's declared return type fails the def, as the docs say it does for any typed return, instead of passing a string where the type says `boolean` or `number`.
+
+### Acceptance criteria
+
+- Runtime tests: the example above returns `{"ok":true,"n":3,"why":"x"}`, and the comprehension `[r.n for r in xs]` above returns `[1,2]`; the same holds inside a comprehension (`[{ ok: x.ok } for x in xs]`), for nested literals and for `??` defaults.
+- A test that a def declared `: C` whose body returns a string where `C` has a boolean fails with the field named.

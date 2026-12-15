@@ -10,7 +10,7 @@
 // its path prefixed to the error (`responses.agent2: …`). The finished value is
 // canonical: fields in declared order, data fields keeping their JS type.
 
-import type { EnvDeclDef, Expr } from "../../types";
+import type { Coalesce, EnvDeclDef, Expr } from "../../types";
 import { classifyLiteralField } from "../../literal-field";
 import { parseFieldPath, resolveIndexNames } from "../../field-path";
 import { readRecordValue } from "./record-path";
@@ -227,7 +227,10 @@ export async function buildFieldValue<S extends LiteralScope>(
       if (scope.absent?.has(base)) return { ok: true, absent: true, output: "" };
       const rv = scope.records ? readRecordValue(scope.records, base, resolved) : undefined;
       if (scope.records?.has(base) && rv === undefined) return { ok: true, absent: true, output: "" };
-      if (rv !== undefined && rv !== null && typeof rv === "object") return { ok: true, value: rv, output: "" };
+      // A record / array, number, or boolean leaf keeps its JSON type (a `boolean`
+      // field is never copied as the text "true"); a string leaf goes through
+      // interpolation below.
+      if (rv !== undefined && rv !== null && typeof rv !== "string") return { ok: true, value: rv, output: "" };
       const ir = await host.interpolate(scope, `\${${cls.path}}`);
       if (!ir.ok) return { ok: false, result: prefixStepError(path, ir.result), output: "" };
       return { ok: true, value: ir.value, output: "" };
@@ -236,6 +239,10 @@ export async function buildFieldValue<S extends LiteralScope>(
     const ir = await host.interpolate(scope, inner);
     if (!ir.ok) return { ok: false, result: prefixStepError(path, ir.result), output: "" };
     return { ok: true, value: ir.value, output: "" };
+  }
+  if (expr.kind === "coalesce") {
+    const typed = typedCoalesceScalar(scope, expr.coalesce);
+    if (typed !== undefined) return { ok: true, value: typed, output: "" };
   }
   // Producing field (call / inline script / match / prompt): a force site.
   const r = await host.evaluate(scope, expr, RECLIT_FIELD_CAPTURE, io);
@@ -252,6 +259,26 @@ export async function buildFieldValue<S extends LiteralScope>(
     return { ok: true, value, output: r.output };
   }
   return { ok: true, value: r.record !== undefined ? r.record : r.value, output: r.output };
+}
+
+/**
+ * The number / boolean a `<path> ?? <default>` field resolves to, so the literal
+ * keeps the JSON type: a present record leaf that is a number or boolean, or —
+ * when the source is absent — a number / boolean literal default (the compiler
+ * only accepts one for a `number` / `boolean` source). `undefined` for any other
+ * case; the caller then evaluates the coalesce as before (text or record).
+ */
+function typedCoalesceScalar(scope: LiteralScope, coalesce: Coalesce): number | boolean | undefined {
+  const { base, hops } = parseFieldPath(coalesce.source);
+  let absent = scope.absent?.has(base) === true;
+  if (!absent && scope.records?.has(base)) {
+    const rv = readRecordValue(scope.records, base, resolveIndexNames(hops, (n) => scope.vars.get(n)));
+    if (typeof rv === "number" || typeof rv === "boolean") return rv;
+    absent = rv === undefined;
+  }
+  if (!absent || coalesce.default.kind !== "literal") return undefined;
+  const cls = classifyLiteralField(coalesce.default.raw);
+  return cls?.kind === "number" || cls?.kind === "boolean" ? cls.value : undefined;
 }
 
 /** Module file → its record / array literal consts (`const roster: [Tier] = [ … ]`), name → value. */

@@ -56,7 +56,7 @@ import { applyMetadataScope } from "./config-env-table";
 import { RuntimeEventEmitter, CHAIN_KEY_ENV, type Frame } from "./runtime-event-emitter";
 import { createStepIdleOutputWarn } from "./step-idle-warn";
 import { parseMaxSteps, maxStepsTrippedMessage } from "./max-steps";
-import { executeMockBodyDef, dispatchTypedScriptMock, dispatchTypedDefMock, type MockBodyDef, type StepResult } from "./runtime-mock";
+import { executeMockBodyDef, dispatchTypedScriptMock, dispatchTypedDefMock, checkDefReturn, type MockBodyDef, type StepResult } from "./runtime-mock";
 import { resetMockResponses } from "./mock";
 import { buildScriptEnv, parseEnvGrant } from "./env-allowlist";
 import {
@@ -1018,7 +1018,7 @@ export class NodeWorkflowRuntime {
         if (out.status !== 0) return out;
         const drained = await this.drainWorkflowQueue(childScope, ctx);
         if (drained.status !== 0) return drained;
-        return this.widenUntypedReturn(resolved.def, out);
+        return this.widenUntypedReturn(resolved.def, checkDefReturn(this.typeWorld(), resolved.def, resolved.filePath, out));
       } finally {
         defCtxStack.pop();
       }
@@ -1076,7 +1076,7 @@ export class NodeWorkflowRuntime {
       };
       materializeTypedParams(childScope, def, callerScope.filePath, this.typeWorld());
       const out = await this.executeSteps(childScope, def.steps, io);
-      return this.widenUntypedReturn(def, out);
+      return this.widenUntypedReturn(def, checkDefReturn(this.typeWorld(), def, callerScope.filePath, out));
     }, def.params);
   }
 
