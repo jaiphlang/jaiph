@@ -1,6 +1,6 @@
 import type { EnvDeclDef, DefMetadata } from "./types";
 import { configValueHasInterpolation } from "./parser";
-import { FIELD_PATH_SRC, IDENT_SRC, parseFieldPath, resolveIndexNames, type PathHop } from "./field-path";
+import { CONFIG_REF_SRC, FIELD_PATH_SRC, parseFieldPath, resolveIndexNames, type PathHop } from "./field-path";
 
 /**
  * Substitute `${var}` / `${var.field}` references with their resolved values.
@@ -174,10 +174,7 @@ export function resolveModuleMetadata(
 export type ConfigRefReader = (path: string) => string | undefined;
 
 /** `\$`, `${path}`, or `${path ?? default}` (quoted, number / boolean, or name default) in a config value. */
-const CONFIG_REF_RE = new RegExp(
-  `\\\\\\$|(?<!\\\\)\\$\\{(${FIELD_PATH_SRC})(?: \\?\\? (?:"((?:[^"\\\\]|\\\\.)*)"|(-?[0-9]+(?:\\.[0-9]+)?|${IDENT_SRC})))?\\}`,
-  "g",
-);
+const CONFIG_REF_RE = new RegExp(`\\\\\\$|${CONFIG_REF_SRC}`, "g");
 
 /** Resolve every config reference through `readRef`; an absent value takes its `??` default. */
 function interpolateConfigRefs(value: string, readRef: ConfigRefReader): string {

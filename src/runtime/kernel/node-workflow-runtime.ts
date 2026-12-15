@@ -30,7 +30,7 @@ import { buildStepDisplayParamPairs } from "./format-params";
 import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import { interpolateDefMetadata, resolveModuleMetadata, type ConfigRefReader } from "../../config";
 import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, withTestBindings, ABSENT_ARG, type RecordValue, type TestBindings, type TestCallResult, type TestReadResult, type TypeWorld } from "./schema";
-import { bindRecordConst, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, FIELD_PATH_SRC } from "./record-path";
+import { bindRecordConst, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, STRING_COALESCE_SRC } from "./record-path";
 import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, buildFieldValue, buildModuleConsts, moduleConstRecords, RECLIT_FIELD_CAPTURE, type LiteralBuildHost, type BuildResult, type FieldResult, type ModuleConsts } from "./build-literal";
@@ -140,10 +140,7 @@ type Scope = {
 };
 
 /** A `${path ?? default}` coalesce interpolation inside a string (optional values). */
-const STRING_COALESCE_RE = new RegExp(
-  `\\$\\{(${FIELD_PATH_SRC}) \\?\\? (?:"((?:[^"\\\\]|\\\\.)*)"|(-?[0-9]+(?:\\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*))\\}`,
-  "g",
-);
+const STRING_COALESCE_RE = new RegExp(STRING_COALESCE_SRC, "g");
 
 /** Name a nested declaration binds in its enclosing def scope. */
 function localDeclName(decl: LocalDecl): string {

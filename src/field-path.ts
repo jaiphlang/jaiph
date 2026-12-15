@@ -37,6 +37,19 @@ export const PATH_HOP_SRC = `(?:\\.join\\((?:${JOIN_SEP_SRC})\\)|\\.${IDENT_SRC}
 /** A full field path: a base identifier then zero or more hops (unanchored). */
 export const FIELD_PATH_SRC = `${IDENT_SRC}${PATH_HOP_SRC}*`;
 
+/**
+ * ` ?? default` after a path in `${…}`: a quoted string (group: its raw inner
+ * text) or a number / boolean / name (group: the token). Two capture groups.
+ */
+const COALESCE_DEFAULT_SRC = ` \\?\\? (?:"((?:[^"\\\\]|\\\\.)*)"|(-?[0-9]+(?:\\.[0-9]+)?|${IDENT_SRC}))`;
+/** `${path ?? default}` (unanchored). Groups: path, quoted default inner, bare default. */
+export const STRING_COALESCE_SRC = `\\$\\{(${FIELD_PATH_SRC})${COALESCE_DEFAULT_SRC}\\}`;
+/**
+ * A config-value reference: `${path}` or `${path ?? default}`, not after a `\`
+ * (unanchored). Groups: path, quoted default inner, bare default.
+ */
+export const CONFIG_REF_SRC = `(?<!\\\\)\\$\\{(${FIELD_PATH_SRC})(?:${COALESCE_DEFAULT_SRC})?\\}`;
+
 const FIELD_PATH_RE = new RegExp(`^${FIELD_PATH_SRC}$`);
 const HOP_RE = new RegExp(`\\.join\\((${JOIN_SEP_SRC})\\)|\\.(${IDENT_SRC})|\\[(${IDENT_SRC}|[0-9]+)\\]`, "g");
 const LEADING_FIELD_PATH_RE = new RegExp(`^${FIELD_PATH_SRC}`);

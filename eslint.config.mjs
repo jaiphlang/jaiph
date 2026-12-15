@@ -165,7 +165,8 @@ export default [
       // 2431 -> 2436: review fixes — `evalTestConst` stops the constructor-started
       // heartbeat in `finally`, and `newScopeVars` lets a string const interpolate
       // an earlier record const (dropping an inherited same-named var).
-      "max-lines": ["error", { max: 2436, skipBlankLines: true, skipComments: true }],
+      // 2436 -> 2433: the `${path ?? default}` regex comes from field-path.ts.
+      "max-lines": ["error", { max: 2433, skipBlankLines: true, skipComments: true }],
     },
   },
   {

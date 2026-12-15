@@ -1,7 +1,7 @@
 import type { jaiphModule, DefMetadata, SourceLoc } from "../types";
 import { configValueHasInterpolation } from "../parser";
 import { Diagnostics } from "../diagnostics";
-import { FIELD_PATH_SRC, parseFieldPath } from "../field-path";
+import { CONFIG_REF_SRC, parseFieldPath } from "../field-path";
 import { validateSimpleInterpolationIdentifiers } from "./validate-string";
 import { validateFieldAccess } from "./validate-field-path";
 import { validateStringOptionals } from "./validate-coalesce";
@@ -88,7 +88,7 @@ export function validateConfigInto(ast: jaiphModule, diag: Diagnostics): void {
 }
 
 /** `${path}` / `${path ?? default}` in a config value (an escaped `\${` is literal). */
-const CONFIG_REF_RE = new RegExp(`(?<!\\\\)\\$\\{(${FIELD_PATH_SRC})( \\?\\? (?:"(?:[^"\\\\]|\\\\.)*"|[^}]+))?\\}`, "g");
+const CONFIG_REF_RE = new RegExp(CONFIG_REF_SRC, "g");
 
 /**
  * Def-level `config { }`: every `${…}` reference resolves exactly like one in an
@@ -105,7 +105,7 @@ export function validateDefConfig(meta: DefMetadata | undefined, defLoc: SourceL
     for (const m of value.matchAll(CONFIG_REF_RE)) {
       const loc = { line: at.line, col: at.col + m.index! };
       ctx.diag.capture(() => {
-        if (m[2] !== undefined) {
+        if (m[2] !== undefined || m[3] !== undefined) {
           validateStringOptionals(m[0], loc, ctx);
           return;
         }

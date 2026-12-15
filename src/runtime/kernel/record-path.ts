@@ -4,13 +4,13 @@
 // agent-analyzability line cap. The value model and `canonicalText` live in
 // `schema.ts`; this module only walks already-parsed values (no JSON re-parse).
 
-import { FIELD_PATH_SRC, parseFieldPath, resolveIndexNames, type PathHop } from "../../field-path";
+import { FIELD_PATH_SRC, STRING_COALESCE_SRC, parseFieldPath, resolveIndexNames, type PathHop } from "../../field-path";
 import { canonicalText, type RecordValue } from "./schema";
 
 // Re-export the field-path grammar primitives the kernel interpreter also needs
 // (path split, index-name resolution, the `${…}` path regex), so the interpreter
 // reaches them through this one record-path module instead of a second import.
-export { FIELD_PATH_SRC, parseFieldPath, resolveIndexNames };
+export { FIELD_PATH_SRC, STRING_COALESCE_SRC, parseFieldPath, resolveIndexNames };
 
 /**
  * Walk `hops` into a record / array value; `undefined` means absent (a missing

@@ -10,16 +10,13 @@
 
 import type { Coalesce, CoalesceDefault, Expr } from "../types";
 import type { TypeExpr } from "../prompt-schema";
-import { FIELD_PATH_SRC } from "../field-path";
+import { STRING_COALESCE_SRC } from "../field-path";
 import { optionalUseMessage, resolveSourceInfo } from "./validate-field-path";
 import { checkLiteralAgainst, type LiteralTypeCtx } from "./validate-literal";
 import type { ValidatorCtx } from "./validate-step-ctx";
 
 /** A `${path ?? default}` coalesce interpolation inside a string (optional values). */
-const STRING_COALESCE_RE = new RegExp(
-  `\\$\\{(${FIELD_PATH_SRC}) \\?\\? (?:"((?:[^"\\\\]|\\\\.)*)"|(-?[0-9]+(?:\\.[0-9]+)?|[A-Za-z_][A-Za-z0-9_]*))\\}`,
-  "g",
-);
+const STRING_COALESCE_RE = new RegExp(STRING_COALESCE_SRC, "g");
 /** A bare `${name}` interpolation (no field path), for the optional-use check. */
 const BARE_INTERP_RE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
