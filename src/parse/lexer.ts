@@ -82,6 +82,15 @@ const DIGIT = /[0-9]/;
 /** Brace context: a `match … {` block, a `${` interpolation, or any other `{`. */
 type BraceKind = "match" | "interp" | "plain";
 
+/**
+ * True when `tok` can sit inside `[ … ]` as an array index: a name, or a
+ * non-negative integer. The lexer reads `-1` and `1.5` as one number token,
+ * so a plain kind check would let them through.
+ */
+export function isIndexToken(tok: Token | undefined): tok is Token {
+  return !!tok && (tok.kind === "ident" || (tok.kind === "number" && /^[0-9]+$/.test(tok.text)));
+}
+
 export function tokenize(source: string, filePath: string, options: LexOptions = {}): Token[] {
   return [...lex(source, filePath, options)];
 }

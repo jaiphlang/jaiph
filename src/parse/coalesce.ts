@@ -12,7 +12,7 @@
 
 import type { Coalesce, SourceLoc } from "../types";
 import { fail } from "./core";
-import { tokenize, type Token } from "./lexer";
+import { isIndexToken, tokenize, type Token } from "./lexer";
 // The `??` default-token grammar lives with the data-literal parser (its `{ … }` /
 // `[ … ]` default is parsed there), so the two never form an import cycle.
 import { parseCoalesceDefault } from "./data-literal";
@@ -81,7 +81,7 @@ function parseSource(toks: Token[], filePath: string, opTok: Token): { source: s
       const close = toks[i + 2];
       // An index inside `[ … ]` must be a valid index; report that specifically
       // (e.g. `r.xs["a"] ?? ""`) rather than the generic missing-optional message.
-      if (!idx || (idx.kind !== "ident" && idx.kind !== "number") || close?.kind !== "punct" || close.text !== "]") {
+      if (!isIndexToken(idx) || close?.kind !== "punct" || close.text !== "]") {
         fail(filePath, "an index must be a non-negative integer literal or a number-typed name", sep.line, sep.col);
       }
       source += `[${idx!.text}]`;

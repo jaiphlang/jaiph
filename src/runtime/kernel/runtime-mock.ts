@@ -238,7 +238,8 @@ export function executeMockShellBody(deps: {
  * A scalar the runtime holds as text (a `number` / `boolean` parameter, loop
  * variable, or call result bound by name) reads back as its JSON value where `T`
  * declares that scalar: `"3"` → `3`, `"true"` → `true`. Only the exact canonical
- * text converts, so any other string stays a string and fails the check.
+ * text converts, so any other string stays a string and fails the check. Returns
+ * `v` itself (no copy) when nothing converts.
  */
 function textScalarsToJson(v: RecordValue, type: TypeExpr): RecordValue {
   if (typeof v === "string" && type.kind === "scalar") {
@@ -246,14 +247,26 @@ function textScalarsToJson(v: RecordValue, type: TypeExpr): RecordValue {
     if (type.type === "number" && v.trim() !== "" && String(Number(v)) === v) return Number(v);
     return v;
   }
-  if (Array.isArray(v) && type.kind === "array") return v.map((el) => textScalarsToJson(el, type.element));
-  if (v !== null && typeof v === "object" && !Array.isArray(v) && type.kind === "record") {
-    const out: { [key: string]: RecordValue } = {};
-    for (const key of Object.keys(v)) {
-      const field = type.fields.find((f) => f.name === key);
-      const value = field ? textScalarsToJson(v[key]!, field.type) : v[key]!;
-      Object.defineProperty(out, key, { value, writable: true, enumerable: true, configurable: true });
+  if (Array.isArray(v) && type.kind === "array") {
+    let out: RecordValue[] | undefined;
+    for (let i = 0; i < v.length; i += 1) {
+      const el = textScalarsToJson(v[i]!, type.element);
+      if (el !== v[i] && out === undefined) out = v.slice(0, i);
+      out?.push(el);
     }
+    return out ?? v;
+  }
+  if (v !== null && typeof v === "object" && !Array.isArray(v) && type.kind === "record") {
+    const keys = Object.keys(v);
+    const converted = keys.map((key) => {
+      const field = type.fields.find((f) => f.name === key);
+      return field ? textScalarsToJson(v[key]!, field.type) : v[key]!;
+    });
+    if (converted.every((value, i) => value === v[keys[i]!])) return v;
+    const out: { [key: string]: RecordValue } = {};
+    keys.forEach((key, i) => {
+      Object.defineProperty(out, key, { value: converted[i]!, writable: true, enumerable: true, configurable: true });
+    });
     return out;
   }
   return v;
@@ -273,8 +286,7 @@ export function checkDefReturn(world: TypeWorld, def: Def, filePath: string, r: 
   const checked = checkValue(value, expanded.type, "script");
   if (checked.ok) {
     // A converted text scalar changes the canonical JSON the return value carries.
-    const text = canonicalText(value);
-    return text === canonicalText(r.returnRecord) ? r : { ...r, returnRecord: value, returnValue: text };
+    return value === r.returnRecord ? r : { ...r, returnRecord: value, returnValue: canonicalText(value) };
   }
   const typeName = def.returnType.kind === "type_ref" ? def.returnType.name : "its declared type";
   return { ...r, status: 1, error: `def "${def.name}" returns ${typeName}: ${checked.message}` };

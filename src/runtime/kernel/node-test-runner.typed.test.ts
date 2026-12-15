@@ -67,7 +67,7 @@ function diagnostics(testSrc: string): string[] {
 }
 
 /** Compile (must be clean) and run `t.test.jh` (or `blocks`); exit code and plain stdout. */
-async function run(testSrc: string, blocks?: TestBlockDef[]): Promise<{ code: number; out: string }> {
+async function run(testSrc: string, blocks?: TestBlockDef[]): Promise<{ code: number; out: string; raw: string }> {
   const dir = setup(testSrc);
   const outDir = mkdtempSync(join(tmpdir(), "jaiph-typed-build-"));
   const chunks: string[] = [];
@@ -86,7 +86,7 @@ async function run(testSrc: string, blocks?: TestBlockDef[]): Promise<{ code: nu
     const code = await runTestFile(graph, dir, scriptsDir, tests);
     // The runner always writes bold / reset codes; strip them, then mask the timing.
     const plain = chunks.join("").replace(/\x1b\[[0-9;]*m/g, "");
-    return { code, out: plain.replace(/ \d+s\n/g, " <time>\n") };
+    return { code, out: plain.replace(/ \d+s\n/g, " <time>\n"), raw: chunks.join("") };
   } finally {
     process.stdout.write = orig;
     rmSync(dir, { recursive: true, force: true });
@@ -397,6 +397,30 @@ test "lines" {
     ].join("\n"),
   );
   assert.equal(code, 1);
+});
+
+test("a failure reason is not coloured as a diff, and a huge line is cut", async () => {
+  const noColor = process.env.NO_COLOR;
+  delete process.env.NO_COLOR;
+  try {
+    const { code, out, raw } = await run(`script listy = 'printf -- "- item\\n+ added\\n" >&2; exit 1'
+script wide = 'printf "%0300d\\n" 0 >&2; exit 1'
+
+test "listy" {
+  listy()
+}
+
+test "wide" {
+  wide()
+}
+`);
+    assert.equal(code, 1);
+    // An expect_equal diff colours "- " dim and "+ " red; stderr text must stay plain.
+    assert.ok(raw.includes("    - item\n") && raw.includes("    + added\n"), raw);
+    assert.match(out, /✗ script exited with status 1: 0{200}… \(300 chars\) <time>/);
+  } finally {
+    if (noColor !== undefined) process.env.NO_COLOR = noColor;
+  }
 });
 
 test("a long failure reason keeps its last 20 lines", async () => {

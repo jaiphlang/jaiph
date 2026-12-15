@@ -146,6 +146,26 @@ test("?? on an optional boolean / number field keeps the JSON type, present and 
   assert.equal(absent.returned, '{"ok":false,"n":0,"xs":[7]}');
 });
 
+test("?? on an optional number / boolean parameter keeps the JSON type, passed and left off", async () => {
+  // A passed `count: number?` is held as text; without this the field read
+  // {"n":"5"} when passed but {"n":0} when left off (untyped def, no return check).
+  const src = (args: string): string[] => [
+    "def show(count: number?, on: boolean?) {",
+    "  return { n: count ?? 0, b: on ?? false }",
+    "}",
+    "export def main() {",
+    `  const x = show(${args})`,
+    "  return x",
+    "}",
+  ];
+  const passed = await run(src("5, true"));
+  assert.equal(passed.status, 0);
+  assert.equal(passed.returned, '{"n":5,"b":true}');
+  const leftOff = await run(src(""));
+  assert.equal(leftOff.status, 0);
+  assert.equal(leftOff.returned, '{"n":0,"b":false}');
+});
+
 test("a number parameter copied by name into a typed return reads as a JSON number", async () => {
   const r = await run([
     "type K = { count: number, on: boolean }",

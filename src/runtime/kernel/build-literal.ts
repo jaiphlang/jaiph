@@ -265,8 +265,11 @@ export async function buildFieldValue<S extends LiteralScope>(
  * The number / boolean a `<path> ?? <default>` field resolves to, so the literal
  * keeps the JSON type: a present record leaf that is a number or boolean, or —
  * when the source is absent — a number / boolean literal default (the compiler
- * only accepts one for a `number` / `boolean` source). `undefined` for any other
- * case; the caller then evaluates the coalesce as before (text or record).
+ * only accepts one for a `number` / `boolean` source). A present source held as
+ * text (a `count: number?` parameter) converts too when the default is a number
+ * / boolean literal, so the field's type does not depend on whether the value
+ * was passed. `undefined` for any other case; the caller then evaluates the
+ * coalesce as before (text or record).
  */
 function typedCoalesceScalar(scope: LiteralScope, coalesce: Coalesce): number | boolean | undefined {
   const { base, hops } = parseFieldPath(coalesce.source);
@@ -276,9 +279,14 @@ function typedCoalesceScalar(scope: LiteralScope, coalesce: Coalesce): number | 
     if (typeof rv === "number" || typeof rv === "boolean") return rv;
     absent = rv === undefined;
   }
-  if (!absent || coalesce.default.kind !== "literal") return undefined;
+  if (coalesce.default.kind !== "literal") return undefined;
   const cls = classifyLiteralField(coalesce.default.raw);
-  return cls?.kind === "number" || cls?.kind === "boolean" ? cls.value : undefined;
+  if (cls?.kind !== "number" && cls?.kind !== "boolean") return undefined;
+  if (absent) return cls.value;
+  const text = hops.length === 0 ? scope.vars.get(base) : undefined;
+  if (text === undefined) return undefined;
+  if (cls.kind === "boolean") return text === "true" ? true : text === "false" ? false : undefined;
+  return text.trim() !== "" && String(Number(text)) === text ? Number(text) : undefined;
 }
 
 /** Module file → its record / array literal consts (`const roster: [Tier] = [ … ]`), name → value. */

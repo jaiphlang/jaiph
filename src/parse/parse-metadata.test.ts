@@ -41,6 +41,18 @@ test("parseConfigBlock: parses integer values", () => {
   assert.equal(metadata.run?.recoverLimit, 3);
 });
 
+test("parseConfigBlock: run.recover_limit refuses a negative or decimal count", () => {
+  for (const v of ["-1", "2.5"]) {
+    assert.throws(
+      () => parseConfigBlock(...src(["config {", `  run.recover_limit = ${v}`, "}"], 0)),
+      /run\.recover_limit must be a non-negative integer/,
+      v,
+    );
+  }
+  const { metadata } = parseConfigBlock(...src(["config {", "  run.recover_limit = 0", "}"], 0));
+  assert.equal(metadata.run?.recoverLimit, 0);
+});
+
 test("parseConfigBlock: fails on unknown config key", () => {
   const lines = [
     "config {",

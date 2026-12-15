@@ -226,18 +226,28 @@ export function typeRefText(ref: TypeRef): string {
 }
 
 /**
- * Render a prompt's or script's `returns` clause: an unquoted `returns <TypeName>`
- * when it names a type, an unquoted `returns [T]` for a list schema, or
- * `returns "<schema>"` for a record schema. The AST stores the schema with its inner quotes decoded (the parser undoes `\"` →
- * `"`); re-escape them so a string enum (`status: "a" | "b"`) round-trips.
- * Returns `""` when there is no `returns`.
+ * Render a prompt's `returns` clause: an unquoted `returns <TypeName>` when it
+ * names a type, or `returns "<schema>"`. The AST stores the schema with its
+ * inner quotes decoded (the parser undoes `\"` → `"`); re-escape them so a
+ * string enum (`status: "a" | "b"`) round-trips. Returns `""` when there is no
+ * `returns`.
  */
 export function returnsClause(spec: { returns?: string; returnsRef?: TypeRef }, prefix = " "): string {
   if (spec.returnsRef !== undefined) return `${prefix}returns ${typeRefText(spec.returnsRef)}`;
   if (!spec.returns) return "";
-  // A script's list schema prints unquoted (`returns [T]`), its canonical form.
-  if (spec.returns.trim().startsWith("[")) return `${prefix}returns ${spec.returns.trim()}`;
   return `${prefix}returns "${spec.returns.replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * Render a script's `returns` clause: like {@link returnsClause}, but a list
+ * schema prints unquoted (`returns [T]`), its canonical form. Only scripts
+ * accept that form; a prompt's parser takes a quoted schema or a type name.
+ */
+export function scriptReturnsClause(spec: { returns?: string; returnsRef?: TypeRef }, prefix = " "): string {
+  if (spec.returnsRef === undefined && spec.returns?.trim().startsWith("[")) {
+    return `${prefix}returns ${spec.returns.trim()}`;
+  }
+  return returnsClause(spec, prefix);
 }
 
 export function emitRef(

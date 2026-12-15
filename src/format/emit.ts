@@ -14,7 +14,7 @@ import {
   emitCommentBlock,
   emitFencedScriptBodyLines,
   decodeTripleQuotedInner,
-  returnsClause,
+  scriptReturnsClause,
   tn,
 } from "./emit-shared";
 import { emitSteps } from "./emit-steps";
@@ -80,7 +80,7 @@ export function emitModule(
     for (const si of mod.scriptImports) {
       const lc = tn(trivia, si).leadingComments;
       if (lc?.length) importLines.push(emitCommentBlock(lc));
-      importLines.push(`import script "${si.path}" as ${si.alias}${emitUseClause(si.use)}${returnsClause(si)}`);
+      importLines.push(`import script "${si.path}" as ${si.alias}${emitUseClause(si.use)}${scriptReturnsClause(si)}`);
     }
   }
   for (const imp of mod.imports) {
