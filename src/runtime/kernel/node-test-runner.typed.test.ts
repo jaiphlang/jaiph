@@ -312,3 +312,104 @@ test("a call that fails before its first step says why", async () => {
   );
   assert.equal(code, 1);
 });
+
+test("a step calls a script declared in the test file, plain or typed, like a def body", async () => {
+  const { code, out } = await run(`type R = { name: string }
+script mk = 'printf hi'
+script mk_typed = 'printf "{\\"name\\": \\"hi\\"}"' returns R
+
+test "plain" {
+  const r = mk()
+  expect_equal r "hi"
+}
+
+test "typed" {
+  const r = mk_typed()
+  const n = r.name
+  expect_equal n "hi"
+  expect_equal r "{\\"name\\":\\"hi\\"}"
+}
+`);
+  assert.equal(out, "testing t.test.jh\n  ▸ plain\n  ✓ <time>\n  ▸ typed\n  ✓ <time>\n✓ 2 test(s) passed\n");
+  assert.equal(code, 0);
+});
+
+test("a step that fails at run time says why: stderr, typed-result check, fail message", async () => {
+  const { code, out } = await run(`type R = { name: string }
+script mk = 'echo partial; echo "mk broke" >&2; exit 3'
+script mk_typed = 'printf "{\\"name\\": 1}"' returns R
+script mk_lines = 'echo first >&2; echo second >&2; exit 2'
+
+def through_def() {
+  return mk()
+}
+
+def refuses() {
+  fail "no capacity left"
+}
+
+test "plain" {
+  const r = mk()
+}
+
+test "typed" {
+  const r = mk_typed()
+}
+
+test "def" {
+  through_def()
+}
+
+test "fail" {
+  const r = refuses()
+}
+
+test "lines" {
+  mk_lines()
+}
+`);
+  assert.equal(
+    out,
+    [
+      "testing t.test.jh",
+      "  ▸ plain",
+      "  ✗ script exited with status 3: mk broke <time>",
+      "  ▸ typed",
+      `  ✗ script exited with status 1: script "mk_typed" returns R: name expected string, got number <time>`,
+      "  ▸ def",
+      "  ✗ def exited with status 3: mk broke <time>",
+      "  ▸ fail",
+      "  ✗ def exited with status 1: no capacity left <time>",
+      "  ▸ lines",
+      "  ✗ script exited with status 2: <time>",
+      "    first",
+      "    second",
+      "",
+      "",
+      "",
+      "✗ 5 / 5 test(s) failed",
+      "  - plain",
+      "  - typed",
+      "  - def",
+      "  - fail",
+      "  - lines",
+      "",
+    ].join("\n"),
+  );
+  assert.equal(code, 1);
+});
+
+test("a long failure reason keeps its last 20 lines", async () => {
+  const { code, out } = await run(`script noisy = 'seq 1 25 >&2; exit 1'
+
+test "noisy" {
+  noisy()
+}
+`);
+  const tail = Array.from({ length: 20 }, (_, i) => `    ${i + 6}`);
+  assert.equal(
+    out,
+    ["testing t.test.jh", "  ▸ noisy", "  ✗ script exited with status 1: <time>", "    … (5 earlier lines)", ...tail, "", "", "", "✗ 1 / 1 test(s) failed", "  - noisy", ""].join("\n"),
+  );
+  assert.equal(code, 1);
+});

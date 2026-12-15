@@ -359,7 +359,7 @@ export type TestCallResult = {
 };
 
 /** A `jaiph test` field read's value: a record / array as `record` plus its canonical text. */
-export type TestReadResult = { ok: true; text: string; record?: RecordValue } | { ok: false; error: string };
+export type TestReadResult = { ok: true; text: string; record?: RecordValue } | { ok: false; error: string; status?: number };
 
 /** Bind one checked typed parameter: a record / array into `records`, a scalar into `vars`. */
 function bindCheckedParam(scope: EntryBindScope, name: string, value: RecordValue, type: TypeExpr): void {

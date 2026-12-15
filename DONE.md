@@ -3307,3 +3307,37 @@ This fails with `E_PARSE unsupported top-level statement: returns R`. The same b
 - Parser test: the example above parses. Runtime test: `mk()` binds a record whose `.tag` is `x`.
 - Runtime test: a one-line script declared `returns R` that prints non-JSON fails with the same message as the block form.
 - `jaiph format` keeps the form.
+
+## Say why a test step's script call failed
+
+Completed: 2026-12-15
+
+Context: found while probing typed test steps on v0.17.0 (2155cb97).
+
+### Problem
+
+A test step that calls a script declared in the same test file fails with only `✗ def exited with status 1`:
+
+```jh
+script mk = 'printf hi'
+test "t" {
+  const r = mk()
+  expect_equal r "hi"
+}
+```
+
+The same call through a def (`def g() { return mk() }` and then `const r = g()`) passes. `docs/testing.md` says that a test step takes the same arguments as a call in a def body. It does not say that a test step cannot call a script. Typed scripts (`returns R`) fail the same way, with nothing that names the cause.
+
+### Required behavior
+
+Choose one of these, and say which one in `docs/testing.md`:
+
+- A test step can call a script, with the same argument checks and typed result as a call in a def body.
+- Or the compiler refuses the call before the test runs, with an error that names the script and says to call it through a def or a `mock script`.
+
+Either way, the test must never fail with only "def exited with status 1" and no reason.
+
+### Acceptance criteria
+
+- A test covers the example above, with a plain script and with a `returns R` script, and checks the chosen behavior.
+- When a step fails at run time, the failure output includes the step's stderr or error message.

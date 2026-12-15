@@ -21,7 +21,7 @@ type RunStep = Extract<TestStepDef, { type: "test_run_def" }>;
 async function runScriptCall(runtime: NodeWorkflowRuntime, step: RunStep, bindings: TestBindings): Promise<TestCallResult> {
   const value: Expr = { kind: "call", callee: { value: step.defRef, loc: step.loc }, ...(step.args ? { args: step.args } : {}) };
   const r = await runtime.evalTestConst(bindings, { type: "const", name: "__jaiph_test_call", value, loc: step.loc });
-  if (!r.ok) return { status: 1, output: "", error: r.error };
+  if (!r.ok) return { status: r.status || 1, output: "", error: r.error };
   return { status: 0, output: "", returnValue: r.text, ...(r.record !== undefined ? { returnRecord: r.record } : {}) };
 }
 
@@ -62,6 +62,20 @@ function readOutArtifacts(runDir: string): string | undefined {
 /** A value for a failure line: a value over 200 characters is cut to its first 200, with its length. */
 function shortValue(value: string): string {
   return value.length <= 200 ? value : `${value.slice(0, 200)}… (${value.length} chars)`;
+}
+
+/**
+ * Why a failed step failed, for the `✗` line: the runtime error (a script's stderr,
+ * a `fail` message, a typed-result check), else the step's output. One line stays
+ * inline; more become indented detail lines, the last 20 when longer.
+ */
+function failureReason(text: string): string {
+  const lines = text.trim().split("\n");
+  if (lines[0] === "") return "";
+  if (lines.length === 1) return `: ${lines[0]}`;
+  const kept = lines.slice(-20);
+  const cut = lines.length - kept.length;
+  return [":", ...(cut > 0 ? [`    … (${cut} earlier lines)`] : []), ...kept.map((l) => `    ${l}`)].join("\n");
 }
 
 function resolveMockBodies(
@@ -261,7 +275,8 @@ async function runTestBlock(
 
       if (step.type === "test_run_def") {
         const runtime = newRuntime();
-        const result = resolveScriptRef(graph, testFileAbs, step.defRef)
+        const isScript = resolveScriptRef(graph, testFileAbs, step.defRef) !== null;
+        const result = isScript
           ? await runScriptCall(runtime, step, bindings)
           : await runtime.runNamedDef(step.defRef, step.args ?? [], bindings);
         // Resolve the captured value following production call-capture semantics.
@@ -281,9 +296,8 @@ async function runTestBlock(
           }
         }
         if (!step.allowFailure && result.status !== 0) {
-          // A failure before the first step (an argument that does not bind) says why.
-          const why = result.beforeFirstStep && result.error ? `: ${result.error.trim()}` : "";
-          return { pass: false, error: `def exited with status ${result.status}${why}` };
+          const head = `${isScript ? "script" : "def"} exited with status ${result.status}`;
+          return { pass: false, error: head + failureReason(result.error || result.output || "") };
         }
         continue;
       }

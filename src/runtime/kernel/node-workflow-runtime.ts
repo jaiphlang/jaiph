@@ -865,7 +865,7 @@ export class NodeWorkflowRuntime {
       if (constErr !== undefined) return { ok: false, error: constErr };
       const scope = withTestBindings(this.entryRootScope(), bindings);
       const r = await this.executeSteps(scope, [step]);
-      if (r.status !== 0) return { ok: false, error: r.error || r.output };
+      if (r.status !== 0) return { ok: false, error: r.error || r.output, status: r.status };
       const record = scope.records?.get(step.name);
       return { ok: true, text: record !== undefined ? canonicalText(record) : (scope.vars.get(step.name) ?? ""), record };
     } finally {
