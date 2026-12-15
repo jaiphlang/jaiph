@@ -1,3 +1,13 @@
+# Unreleased
+
+## Summary
+
+- **CI fixer skips runner errors:** `gh_ci_passes` re-runs a CI job that the runner cut short (never started, lost, cancelled or stale) instead of asking an agent to fix code that isn't broken.
+
+## All changes
+
+- **Tooling — `gh_ci_passes` re-runs CI that the runner cut short.** A run that failed with no failed step (job never acquired, runner lost, run cancelled or stale) has no code to fix, yet `.jaiph/gh_ci_passes.jh` handed it to the agent, which could do nothing and could not re-run the job. `check-ci` in `.jaiph/libs/jaiphlang/gh_actions.sh` now re-runs such a run's failed jobs and waits for the new attempt, up to `GH_ACTIONS_INFRA_RERUNS` times (default 3), before reporting a failure. A run with a failed step is reported at once, as before. The `gh_actions` e2e tests now run in the suite.
+
 # 0.17.0
 
 ## Summary

@@ -121,6 +121,8 @@ TEST_SCRIPTS=(
   "e2e/tests/167_param_defaults.sh"
   "e2e/tests/168_serve_token_header.sh"
   "e2e/tests/169_usage_lib.sh"
+  "e2e/tests/154_gh_actions_missing_logs.sh"
+  "e2e/tests/170_gh_actions_runner_rerun.sh"
   "e2e/tests/210_standalone_binary.sh"
 )
 
