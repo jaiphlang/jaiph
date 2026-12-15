@@ -403,3 +403,69 @@ test "good def mock" {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// A list-typed script (`returns [string]`): a test step binds its checked list and
+// passes it straight to a `[string]` parameter; a `mock script` of it is checked
+// against the list type.
+const LIST_MODULE = `export script names = '''
+printf '%s' '["a","b"]'
+'''
+returns [string]
+
+export def joined(xs: [string]) {
+  return "\${xs}"
+}
+
+export def run_names() {
+  const xs = names()
+  return joined(xs)
+}
+`;
+
+test("list script: a test step passes its result straight to a [T] parameter", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jaiph-list-script-step-"));
+  try {
+    const t = `import "m.jh" as m
+test "pass list" {
+  const xs = m.names()
+  const got = m.joined(xs)
+  expect_equal got "[\\"a\\",\\"b\\"]"
+}
+`;
+    const { code, out } = await runJhTest(dir, { "m.jh": LIST_MODULE, "m.test.jh": t }, "m.test.jh");
+    assert.equal(code, 0, out);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("list script mock: an item mismatch fails naming the index, a list passes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jaiph-list-script-mock-"));
+  try {
+    const bad = withMockLine(`import "m.jh" as m
+test "bad list mock" {
+  mock script m.names() {
+    printf '%s' '["a", 1]'
+  }
+  const got = m.run_names() allow_failure
+  expect_equal got "mock script \\"names\\" returns [string] at line __MOCK_LINE__: [1] expected string, got number"
+}
+`);
+    const badRun = await runJhTest(dir, { "m.jh": LIST_MODULE, "m.test.jh": bad }, "m.test.jh");
+    assert.equal(badRun.code, 0, badRun.out);
+
+    const good = `import "m.jh" as m
+test "good list mock" {
+  mock script m.names() {
+    printf '%s' '["z"]'
+  }
+  const got = m.run_names()
+  expect_equal got "[\\"z\\"]"
+}
+`;
+    const goodRun = await runJhTest(dir, { "m.jh": LIST_MODULE, "m.test.jh": good }, "m.test.jh");
+    assert.equal(goodRun.code, 0, goodRun.out);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

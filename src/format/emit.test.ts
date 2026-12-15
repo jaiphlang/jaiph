@@ -813,6 +813,20 @@ describe("emitModule", () => {
     assert.equal(roundTrip(source), source);
   });
 
+  it("round-trips a script list returns unquoted; a quoted list prints unquoted", () => {
+    const source = [
+      "script names = 'cat x' returns [string]",
+      "",
+      "script recs = '''",
+      "  cat x",
+      "'''",
+      "returns [R]",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+    assert.equal(roundTrip(`script names = 'cat x' returns "[string]"\n`), "script names = 'cat x' returns [string]\n");
+  });
+
   it("formats const captures", () => {
     const source = [
       "export def main() {",

@@ -3,7 +3,7 @@ import type { TypeExpr } from "../prompt-schema";
 import { expandType, expandErrorMessage } from "../type-world";
 import type { LiteralTypeCtx } from "./validate-literal";
 import { validatePromptDefBody } from "./validate-prompt-def";
-import { defReturnRecordType, returnsType, validateScriptReturns } from "./validate-types";
+import { defReturnRecordType, returnsType, scriptReturnsType, validateScriptReturns } from "./validate-types";
 import { constRecordType, isBooleanType, optionalUseMessage, resolveForSource, resolveSourceInfo, wholeInterpolationPath } from "./validate-field-path";
 import { checkFoldInit, checkFoldReturn, expandFoldAccType, foldElementType, rejectAsyncInFold } from "./validate-fold";
 import { checkParamDefault } from "./validate-param-default";
@@ -273,7 +273,7 @@ export function validateDef(
   const callRecordType = (ref: string, scope: LexScope): TypeExpr | undefined => {
     const local = flatLocals(scope).get(ref);
     if (local) {
-      if (local.kind === "script") return returnsType(local.script, filePath, typeWorld);
+      if (local.kind === "script") return scriptReturnsType(local.script, filePath, typeWorld);
       if (local.kind === "def") return defReturnRecordType(local.def.returnType, filePath, typeWorld);
       return undefined;
     }

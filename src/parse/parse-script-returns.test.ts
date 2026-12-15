@@ -121,3 +121,36 @@ test("one-line script: a single-quoted returns schema is rejected", () => {
   assert.equal(err.code, "E_PARSE");
   assert.equal(err.line, 1);
 });
+
+// A list result (`returns [T]`): the unquoted and quoted list forms keep the
+// schema text; a named list type is an ordinary type reference.
+test("one-line script: returns [string] (unquoted list)", () => {
+  const mod = parsejaiph("script names = 'cat x' returns [string]", "test.jh");
+  assert.equal(mod.scripts[0].returns, "[string]");
+  assert.equal(mod.scripts[0].returnsRef, undefined);
+});
+
+test('one-line script: returns "[string]" (quoted list)', () => {
+  const mod = parsejaiph(`script names = 'cat x' returns "[string]"`, "test.jh");
+  assert.equal(mod.scripts[0].returns, "[string]");
+});
+
+test("one-line script: returns Names for type Names = [string]", () => {
+  const mod = parsejaiph("type Names = [string]\nscript names = 'cat x' returns Names", "test.jh");
+  assert.deepEqual(mod.scripts[0].returnsRef, { name: "Names" });
+});
+
+test("fenced script and import script: returns [R] for a record type R", () => {
+  const src = [
+    "type R = { a: number }",
+    'import script "./load.py" as load returns [R]',
+    "script recs = '''",
+    "cat x",
+    "'''",
+    "returns [R]",
+    "",
+  ].join("\n");
+  const mod = parsejaiph(src, "test.jh");
+  assert.equal(mod.scripts[0].returns, "[R]");
+  assert.equal(mod.scriptImports?.[0].returns, "[R]");
+});

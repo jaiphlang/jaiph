@@ -23,7 +23,8 @@
  *
  * `type_ref` nodes are returned unresolved; resolving them is the caller's job.
  * A `returns "…"` string must be a record at the top level and must not contain
- * a type reference (see `parseReturnsSchema`).
+ * a type reference (see `parseReturnsSchema`); a script's may also be a list
+ * `[T]`, whose items may name a type (see `parseScriptReturnsSchema`).
  */
 
 export type ScalarType = "string" | "number" | "boolean";
@@ -370,6 +371,24 @@ export function parseReturnsSchema(raw: string): ParseResult {
     };
   }
   return { ok: true, fields: parsed.type.fields };
+}
+
+/**
+ * Parse a script's `returns` schema string: a record (the `parseReturnsSchema`
+ * rules) or a list `[T]`. A list's items may name a declared type (`[Item]`),
+ * which the caller expands: `returns [Item]` has no record-only spelling, so a
+ * list is the one schema that may hold a type name.
+ */
+export function parseScriptReturnsSchema(raw: string): { ok: true; type: TypeExpr } | ({ ok: false } & ParseError) {
+  const parsed = raw.trim().startsWith("[") ? parseTypeExpr(raw) : undefined;
+  if (parsed !== undefined && !parsed.ok) return parsed;
+  if (parsed !== undefined && parsed.type.kind === "array") return { ok: true, type: parsed.type };
+  const rec = parseReturnsSchema(raw);
+  if (rec.ok) return { ok: true, type: { kind: "record", fields: rec.fields } };
+  if (rec.message.startsWith("a returns schema must be a record")) {
+    return { ok: false, code: "E_PARSE", message: "a script returns schema must be a record like { field: type, … } or a list like [T]" };
+  }
+  return rec;
 }
 
 /**

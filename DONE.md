@@ -3252,3 +3252,32 @@ def copy(): C {
 
 - Runtime tests: the example above returns `{"ok":true,"n":3,"why":"x"}`, and the comprehension `[r.n for r in xs]` above returns `[1,2]`; the same holds inside a comprehension (`[{ ok: x.ok } for x in xs]`), for nested literals and for `??` defaults.
 - A test that a def declared `: C` whose body returns a string where `C` has a boolean fails with the field named.
+
+## Let a script declare a list result
+
+Completed: 2026-12-15
+
+Context: the factory's integrate stage now takes its batch as `ids: [string]`, `patches: [string]` and `plans: [string]` (jaiph-factory branch `jaiph-0.17`, `flows/integrate.jh`). Its tests wanted small scripts that build those lists, and could not type them, so they use list literals instead.
+
+### Problem
+
+On v0.17.0 (2155cb97), a script's `returns` takes only a record:
+
+- `returns [string]` is `E_PARSE returns must be a quoted schema or a type name`.
+- `returns "[string]"` is `E_PARSE a returns schema must be a record like { field: type, … }`.
+- `type Names = [string]` then `returns Names` is `E_VALIDATE returns type "Names" must be a record`.
+- `returns [R]` for a record type `R` is refused the same way.
+
+A def can return `[string]` and `[R]`, and a script's stdout is already parsed as one JSON value, so a list result is a missing form, not a new idea.
+
+### Required behavior
+
+- `script … returns [T]` works for `T` a primitive (`string`, `number`, `boolean`), an enum, or a record type, and through a named list type (`type Names = [string]`).
+- The script's trimmed stdout must be one JSON array whose items match `T`. A mismatch fails the call with the same message style as a record mismatch, naming the item index.
+- A `mock script` of such a script is checked against the list type, as record mocks are today.
+
+### Acceptance criteria
+
+- Parser tests: each of the four forms above parses. A runtime test shows that `returns [string]` with stdout `["a","b"]` binds a list of length 2.
+- Runtime tests: stdout `["a", 1]` for `returns [string]` fails, naming `[1]`. Stdout `{"a":1}` for `returns [R]` fails.
+- A test step and a def can pass the result straight to a `[T]` parameter.

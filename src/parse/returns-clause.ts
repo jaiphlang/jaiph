@@ -24,8 +24,8 @@ export function matchReturnsTypeRef(trimmed: string): TypeRef | null {
 
 /**
  * Parse a single-line `returns` clause on a script declaration: a type
- * reference or a quoted schema string. `trimmed` is the already-trimmed text
- * that begins with `returns`. A single-quoted schema or any other shape is
+ * reference, a quoted schema string, or an unquoted list `[T]`. `trimmed` is
+ * the already-trimmed text that begins with `returns`. A single-quoted schema or any other shape is
  * `E_PARSE` at (`lineNo`, `col`).
  */
 export function parseScriptReturnsClause(
@@ -38,12 +38,16 @@ export function parseScriptReturnsClause(
   if (typeRef) return { returnsRef: typeRef };
   const m = trimmed.match(/^returns\s+"((?:[^"\\]|\\.)*)"\s*$/);
   if (m) return { returns: m[1]!.replace(/\\"/g, '"') };
+  // An unquoted list `returns [T]` (scripts only) is kept as its schema text, the
+  // same AST as the quoted `returns "[T]"`; the validator checks its shape.
+  const list = trimmed.match(/^returns\s+(\[.*\])\s*$/);
+  if (list) return { returns: list[1]! };
   if (/^returns\s+'/.test(trimmed)) {
     fail(filePath, SINGLE_QUOTE_MESSAGE, lineNo, col);
   }
   fail(
     filePath,
-    'returns must be a quoted schema or a type name: returns "{ field: type }" or returns TypeName',
+    'returns must be a quoted schema, a list or a type name: returns "{ field: type }", returns [T] or returns TypeName',
     lineNo,
     col,
   );

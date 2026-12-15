@@ -8,7 +8,7 @@
 
 import { parseReturnsSchema, type TypeExpr, type TypeField, type SchemaField } from "../../prompt-schema";
 import type { Def, TypeRef } from "../../types";
-import { buildTypeWorld, expandErrorMessage, expandType, resolveReturnsRef, type TypeWorld } from "../../type-world";
+import { buildTypeWorld, expandErrorMessage, expandType, resolveReturnsRef, resolveScriptReturnsType, type TypeWorld } from "../../type-world";
 
 export { buildTypeWorld, type TypeWorld };
 
@@ -490,8 +490,8 @@ export function scriptReturnsLabel(script: { name: string; returns?: string; ret
 
 /**
  * Resolve a typed script's `returns T` and strictly check `text` (its trimmed
- * stdout) against it, with no extraction. Returns the canonical record on
- * success, or a message naming the declaration and the JSON path. The runtime
+ * stdout) against it, with no extraction. Returns the canonical record or list
+ * on success, or a message naming the declaration and the JSON path. The runtime
  * calls this only for a status-0 result and wraps the outcome in a StepResult.
  */
 export function checkScriptReturns(
@@ -500,11 +500,24 @@ export function checkScriptReturns(
   filePath: string,
   text: string,
 ): { ok: true; value: RecordValue } | { ok: false; error: string } {
-  const label = scriptReturnsLabel(script);
-  const schemaRes = resolveReturnsSchema(script.returns, script.returnsRef, filePath, world);
-  if (!schemaRes.ok) return { ok: false, error: `${label}: ${schemaRes.error}` };
-  const recordType: TypeExpr = { kind: "record", fields: schemaRes.fields ?? [] };
-  const parsed = parseScriptResult(text, recordType, label);
+  return checkScriptText(world, script, filePath, scriptReturnsLabel(script), text);
+}
+
+/**
+ * Resolve a typed script's `returns T` (a record or a list) and strictly check
+ * `text` against it, prefixing any error with `label`. Shared by the live script
+ * check and the `mock script` check.
+ */
+export function checkScriptText(
+  world: TypeWorld,
+  script: { returns?: string; returnsRef?: TypeRef },
+  filePath: string,
+  label: string,
+  text: string,
+): { ok: true; value: RecordValue } | { ok: false; error: string } {
+  const res = resolveScriptReturnsType(script, filePath, world);
+  if (!res.ok) return { ok: false, error: `${label}: ${res.message}` };
+  const parsed = parseScriptResult(text, res.type ?? { kind: "record", fields: [] }, label);
   return parsed.ok ? { ok: true, value: parsed.value } : { ok: false, error: parsed.message };
 }
 
