@@ -60,30 +60,42 @@ New-Item -ItemType Directory -Path $Work -Force | Out-Null
 
 # Enumerate the full descendant tree of a PID via the parent/child links in
 # Win32_Process (procps-free, unlike `pgrep`, and portable across runner images).
-function Get-DescendantPids {
+# Win32_Process.ParentProcessId is never cleared when a parent exits, and
+# Windows reuses PIDs quickly, so an unrelated process orphaned by an earlier
+# process that had the same PID as $RootPid still "points at" it. A process
+# only counts as a child when it started no earlier than its parent.
+function Get-Descendants {
   param([int]$RootPid)
-  $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId
-  $result = New-Object System.Collections.Generic.List[int]
+  $all = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CreationDate, Name)
+  $byPid = @{}
+  foreach ($proc in $all) { $byPid[[int]$proc.ProcessId] = $proc }
+  if (-not $byPid.ContainsKey($RootPid)) { return @() }
+  $result = New-Object System.Collections.Generic.List[object]
+  $seen = New-Object System.Collections.Generic.HashSet[int]
   $frontier = @($RootPid)
   while ($frontier.Count -gt 0) {
     $next = New-Object System.Collections.Generic.List[int]
     foreach ($proc in $all) {
-      if ($frontier -contains [int]$proc.ParentProcessId) {
-        $childPid = [int]$proc.ProcessId
-        if (-not $result.Contains($childPid)) {
-          $result.Add($childPid)
-          $next.Add($childPid)
-        }
-      }
+      $parentPid = [int]$proc.ParentProcessId
+      if (-not ($frontier -contains $parentPid)) { continue }
+      $childPid = [int]$proc.ProcessId
+      if ($childPid -eq $RootPid -or $seen.Contains($childPid)) { continue }
+      if ($proc.CreationDate -lt $byPid[$parentPid].CreationDate) { continue }
+      $seen.Add($childPid) | Out-Null
+      $result.Add($proc)
+      $next.Add($childPid)
     }
     $frontier = $next.ToArray()
   }
   return $result.ToArray()
 }
 
-function Test-PidAlive {
-  param([int]$TargetPid)
-  return [bool](Get-Process -Id $TargetPid -ErrorAction SilentlyContinue)
+# Alive only if the same process (PID and start time) still exists, so a PID
+# reused after the kill is not mistaken for a survivor.
+function Test-ProcessAlive {
+  param([object]$Proc)
+  $now = Get-CimInstance Win32_Process -Filter "ProcessId = $([int]$Proc.ProcessId)" -ErrorAction SilentlyContinue
+  return [bool]($now -and $now.CreationDate -eq $Proc.CreationDate)
 }
 
 # Ctrl-C delivery. To signal only the jaiph leader (never the CI runner shell),
@@ -187,14 +199,15 @@ export def main() {
     -WindowStyle Hidden -PassThru -WorkingDirectory $Work
   $leaderPid = $leader.Id
 
-  # Wait for the workflow to spawn its child tree (detached runner -> node child).
+  # Wait until the script step is running (detached runner -> node child), so
+  # the Ctrl-C lands mid-run and not while the CLI is still starting up.
   $descendants = @()
   for ($i = 0; $i -lt 100; $i++) {
     Start-Sleep -Milliseconds 200
-    $descendants = Get-DescendantPids -RootPid $leaderPid
-    if ($descendants.Count -ge 1) { break }
+    $descendants = @(Get-Descendants -RootPid $leaderPid)
+    if (@($descendants | Where-Object { $_.Name -ieq "node.exe" }).Count -ge 1) { break }
   }
-  Assert-True ($descendants.Count -ge 1) "workflow leader spawned a child process tree"
+  Assert-True (@($descendants | Where-Object { $_.Name -ieq "node.exe" }).Count -ge 1) "workflow leader spawned a child process tree"
 
   # Deliver a real Ctrl-C to the leader's console only, then wait for it to exit.
   Send-CtrlC -TargetPid $leaderPid | Out-Null
@@ -203,12 +216,12 @@ export def main() {
 
   # Give the win32 teardown (taskkill /T /F) a moment to reap the tree.
   Start-Sleep -Milliseconds 1500
-  $survivors = @($descendants | Where-Object { Test-PidAlive -TargetPid $_ })
+  $survivors = @($descendants | Where-Object { Test-ProcessAlive -Proc $_ })
   Assert-True ($survivors.Count -eq 0) "no child of the workflow leader survives termination"
   if ($survivors.Count -gt 0) {
-    Write-Host "surviving PIDs: $($survivors -join ', ')"
+    Write-Host "surviving processes: $(($survivors | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ', ')"
     # Best-effort reap so the CI runner is not left with orphans.
-    foreach ($p in $survivors) { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue }
+    foreach ($p in $survivors) { Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction SilentlyContinue }
   }
 
   # ── 3. prompt-step credential pre-flight fails fast (no hang) ─────────────────

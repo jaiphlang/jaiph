@@ -54,7 +54,6 @@ function runningCliRealPath(): string {
   }
 }
 
-
 function toInstallRef(version: string): string | undefined {
   const trimmed = version.trim();
   if (!trimmed) {
