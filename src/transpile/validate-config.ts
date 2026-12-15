@@ -58,6 +58,30 @@ export function validateConfigInto(ast: jaiphModule, diag: Diagnostics): void {
     for (const decl of ast.envDecls) moduleVars.add(decl.name);
   }
 
+  // A record / array const has no string form, so module config (plain strings) can't reference it.
+  const literalConsts = new Set((ast.envDecls ?? []).filter((d) => d.literal).map((d) => d.name));
+  const meta = ast.metadata;
+  if (meta && literalConsts.size > 0) {
+    for (const field of STRING_FIELDS) {
+      const value = field.read(meta);
+      if (value === undefined || !configValueHasInterpolation(value)) continue;
+      const at = meta.loc?.[field.key] ?? { line: 1, col: 1 };
+      for (const m of value.matchAll(CONFIG_REF_RE)) {
+        const name = parseFieldPath(m[1]!).base;
+        if (!literalConsts.has(name)) continue;
+        diag.capture(() =>
+          diag.error(
+            ast.filePath,
+            at.line,
+            at.col + m.index!,
+            "E_VALIDATE",
+            `config ${field.key} cannot use record / array const "${name}"; config values are strings`,
+          ),
+        );
+      }
+    }
+  }
+
   diag.capture(() => {
     validateMetadataInterpolation(diag, ast.filePath, ast.metadata, moduleVars, "def", 1);
   });

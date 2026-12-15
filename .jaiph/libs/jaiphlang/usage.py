@@ -37,8 +37,10 @@ def out(backend, reading):
 
 
 def limit(default):
-    given = env("JAIPH_USAGE_TIMEOUT")
-    return float(given) if given else default
+    try:
+        return float(env("JAIPH_USAGE_TIMEOUT") or default)
+    except ValueError:
+        return default
 
 
 # Runs a shell command with only `keep` of the credentials in its env.
@@ -96,9 +98,12 @@ def reset_of(line):
     date = re.search(r"\b(" + "|".join(MONTHS) + r")[a-z]*\s+(\d{1,2})\b", before, re.I)
     weekday = re.search(r"\b(" + "|".join(WEEKDAYS) + r")[a-z]*\b", before, re.I)
     if date:
-        at = at.replace(month=MONTHS.index(date.group(1).lower()[:3]) + 1, day=int(date.group(2)))
-        if at < now - datetime.timedelta(days=1):
-            at = at.replace(year=at.year + 1)
+        try:
+            at = at.replace(month=MONTHS.index(date.group(1).lower()[:3]) + 1, day=int(date.group(2)))
+            if at < now - datetime.timedelta(days=1):
+                at = at.replace(year=at.year + 1)
+        except ValueError:
+            return None
     elif weekday:
         at += datetime.timedelta(days=(WEEKDAYS.index(weekday.group(1).lower()) - at.weekday()) % 7)
         if at <= now:
