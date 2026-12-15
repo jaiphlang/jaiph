@@ -221,6 +221,7 @@ describe("arch:check dependency-cruiser guard", () => {
         throw e;
       }
       for (const entry of entries) {
+        if (entry.name.startsWith("eslint-caps-fixture-")) continue;
         const abs = join(dir, entry.name);
         if (entry.isDirectory()) {
           walk(abs);
@@ -386,6 +387,7 @@ describe("arch:check dependency-cruiser guard", () => {
         throw e;
       }
       for (const entry of entries) {
+        if (entry.name.startsWith("eslint-caps-fixture-")) continue;
         const abs = join(dir, entry.name);
         if (entry.isDirectory()) {
           walk(abs);
@@ -592,6 +594,7 @@ describe("arch:check dependency-cruiser guard", () => {
         throw e;
       }
       for (const entry of entries) {
+        if (entry.name.startsWith("eslint-caps-fixture-")) continue;
         const abs = join(dir, entry.name);
         if (entry.isDirectory()) {
           walk(abs);
@@ -738,6 +741,7 @@ describe("arch:check dependency-cruiser guard", () => {
         throw e;
       }
       for (const entry of entries) {
+        if (entry.name.startsWith("eslint-caps-fixture-")) continue;
         const abs = join(dir, entry.name);
         if (entry.isDirectory()) {
           walk(abs);

@@ -7,6 +7,7 @@ import {
   expandErrorMessage,
   expandType,
   resolveReturnsRef,
+  resolveScriptReturnsType,
   type TypeWorld,
 } from "../type-world";
 import type { ModuleGraph } from "./module-graph";
@@ -39,9 +40,9 @@ export function validateTypeDecls(diag: Diagnostics, ast: jaiphModule, world: Ty
 
 /**
  * Validate a script declaration's optional `returns` (named script, `import
- * script`, or nested): a `"{ … }"` schema is checked for shape; a `returns
- * <TypeName>` reference must resolve and name a record. Mirrors a prompt's
- * `returns` rules. Errors are reported through `diag`.
+ * script`, or nested): a record (`"{ … }"` schema or record type) or a list
+ * (`[T]`, `"[T]"`, or a list type). Every type name must resolve. Errors are
+ * reported through `diag`.
  */
 export function validateScriptReturns(
   diag: Diagnostics,
@@ -49,15 +50,14 @@ export function validateScriptReturns(
   filePath: string,
   world: TypeWorld,
 ): void {
-  if (spec.returns !== undefined) {
-    const parsed = parseReturnsSchema(spec.returns);
-    if (!parsed.ok) {
-      diag.error(filePath, spec.loc.line, spec.loc.col, parsed.code, parsed.message);
-    }
-  }
-  if (spec.returnsRef !== undefined) {
-    validateReturnsRef(diag, filePath, spec.returnsRef, spec.loc, world);
-  }
+  const res = resolveScriptReturnsType(spec, filePath, world);
+  if (!res.ok) diag.error(filePath, spec.loc.line, spec.loc.col, res.code, res.message);
+}
+
+/** The resolved record or list `TypeExpr` a typed script returns; `undefined` when untyped or invalid. */
+export function scriptReturnsType(spec: ReturnsSpec, modulePath: string, world: TypeWorld): TypeExpr | undefined {
+  const res = resolveScriptReturnsType(spec, modulePath, world);
+  return res.ok ? res.type : undefined;
 }
 
 /**

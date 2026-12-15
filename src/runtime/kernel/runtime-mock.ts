@@ -14,9 +14,8 @@ import type { TypeExpr } from "../../prompt-schema";
 import { expandType, expandErrorMessage } from "../../type-world";
 import {
   canonicalText,
+  checkScriptText,
   checkValue,
-  parseScriptResult,
-  resolveReturnsSchema,
   scriptReturnsLabel,
   type RecordValue,
   type TypeWorld,
@@ -132,12 +131,7 @@ export function checkMockScriptReturns(
   line: number,
   text: string,
 ): { ok: true; value: RecordValue } | { ok: false; error: string } {
-  const label = `mock ${scriptReturnsLabel(script)} at line ${line}`;
-  const schemaRes = resolveReturnsSchema(script.returns, script.returnsRef, filePath, world);
-  if (!schemaRes.ok) return { ok: false, error: `${label}: ${schemaRes.error}` };
-  const recordType: TypeExpr = { kind: "record", fields: schemaRes.fields ?? [] };
-  const parsed = parseScriptResult(text, recordType, label);
-  return parsed.ok ? { ok: true, value: parsed.value } : { ok: false, error: parsed.message };
+  return checkScriptText(world, script, filePath, `mock ${scriptReturnsLabel(script)} at line ${line}`, text);
 }
 
 /**

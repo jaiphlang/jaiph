@@ -4,12 +4,26 @@ import { basename, join } from "node:path";
 import { buildRuntimeGraph, resolveDefRef, resolveScriptRef, type RuntimeGraph } from "./graph";
 import type { ModuleGraph } from "../../transpiler";
 import { NodeWorkflowRuntime, type MockBodyDef } from "./node-workflow-runtime";
-import { canonicalText, type RecordValue, type TestBindings } from "./schema";
+import { canonicalText, type RecordValue, type TestBindings, type TestCallResult } from "./schema";
 import type { MockPromptArm, MockResponse } from "./mock";
-import type { MatchArmDef, TestBlockDef, TestStepDef } from "../../types";
+import type { Expr, MatchArmDef, TestBlockDef, TestStepDef } from "../../types";
 import { canonicalizeTripleQuotedString } from "../../parser";
 
 type TestResult = { pass: boolean; error?: string };
+
+type RunStep = Extract<TestStepDef, { type: "test_run_def" }>;
+
+/**
+ * A test call to a script (`const xs = m.names()`): run it as the def-body
+ * `const` call it stands for, so a typed script's checked record or list binds
+ * exactly as in a def. A failure carries the step's error, like a def's.
+ */
+async function runScriptCall(runtime: NodeWorkflowRuntime, step: RunStep, bindings: TestBindings): Promise<TestCallResult> {
+  const value: Expr = { kind: "call", callee: { value: step.defRef, loc: step.loc }, ...(step.args ? { args: step.args } : {}) };
+  const r = await runtime.evalTestConst(bindings, { type: "const", name: "__jaiph_test_call", value, loc: step.loc });
+  if (!r.ok) return { status: 1, output: "", error: r.error };
+  return { status: 0, output: "", returnValue: r.text, ...(r.record !== undefined ? { returnRecord: r.record } : {}) };
+}
 
 type MockRefStep = Extract<TestStepDef, { type: "test_mock_def" | "test_mock_script" }>;
 
@@ -247,7 +261,9 @@ async function runTestBlock(
 
       if (step.type === "test_run_def") {
         const runtime = newRuntime();
-        const result = await runtime.runNamedDef(step.defRef, step.args ?? [], bindings);
+        const result = resolveScriptRef(graph, testFileAbs, step.defRef)
+          ? await runScriptCall(runtime, step, bindings)
+          : await runtime.runNamedDef(step.defRef, step.args ?? [], bindings);
         // Resolve the captured value following production call-capture semantics.
         // Only an explicit `const X = call(…)` binding introduces a variable; there is no
         // implicit alias — `expect_*` must reference an explicitly-captured name.

@@ -15,7 +15,7 @@
  */
 
 import type { jaiphModule, TypeRef } from "./types";
-import type { TypeExpr } from "./prompt-schema";
+import { parseScriptReturnsSchema, type TypeExpr } from "./prompt-schema";
 
 /** A module as seen by the resolver: its AST plus its import alias → path map. */
 export interface ModuleLike {
@@ -134,6 +134,34 @@ export function resolveReturnsRef(ref: TypeRef, modulePath: string, world: TypeW
     ? { kind: "type_ref", name: ref.name, alias: ref.alias }
     : { kind: "type_ref", name: ref.name };
   return expandType(type, modulePath, world);
+}
+
+/**
+ * Resolve a script's `returns` (a schema string or a `returns <TypeName>`) to the
+ * concrete type its stdout is checked against: a record or a list `[T]`, with
+ * every type name expanded. `type` is undefined for an untyped script. One rule
+ * for the validator, the live script check, and the `mock script` check.
+ */
+export function resolveScriptReturnsType(
+  spec: { returns?: string; returnsRef?: TypeRef },
+  modulePath: string,
+  world: TypeWorld,
+): { ok: true; type?: TypeExpr } | { ok: false; code: "E_PARSE" | "E_SCHEMA" | "E_VALIDATE"; message: string } {
+  if (spec.returns !== undefined) {
+    const parsed = parseScriptReturnsSchema(spec.returns);
+    if (!parsed.ok) return parsed;
+    const ex = expandType(parsed.type, modulePath, world);
+    return ex.ok ? ex : { ok: false, code: "E_VALIDATE", message: expandErrorMessage(ex.error, spec.returns) };
+  }
+  if (spec.returnsRef === undefined) return { ok: true };
+  const ref = spec.returnsRef;
+  const res = resolveReturnsRef(ref, modulePath, world);
+  if (!res.ok) return { ok: false, code: "E_VALIDATE", message: expandErrorMessage(res.error, ref.name) };
+  if (res.type.kind !== "record" && res.type.kind !== "array") {
+    const label = ref.alias !== undefined ? `${ref.alias}.${ref.name}` : ref.name;
+    return { ok: false, code: "E_VALIDATE", message: `returns type "${label}" must be a record or a list` };
+  }
+  return res;
 }
 
 /** Render an {@link ExpandError} as the `E_VALIDATE` message text for `rootName`. */

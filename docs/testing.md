@@ -88,7 +88,7 @@ const response = w.main("first", "second")     # 0+ comma-separated arguments
 const response = w.main() allow_failure        # accept non-zero exit
 ```
 
-The call captures the def's return value when the exit code is 0 and the return value is not empty. When the exit code is non-zero, it captures the runtime error string instead. In any other case, it captures the def's `*.out` files, read in sorted order and joined together.
+The call captures the def's return value when the exit code is 0 and the return value is not empty. When the exit code is non-zero, it captures the runtime error string instead. In any other case, it captures the def's `*.out` files, read in sorted order and joined together. A step may call a script too (`const xs = w.names()`): a [typed script](language.md#script) binds its checked record or list, which a later step can pass to a typed parameter.
 
 ### Pass arguments
 

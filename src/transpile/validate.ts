@@ -21,6 +21,7 @@ import {
   defReturnRecordType,
   expandType,
   returnsType,
+  scriptReturnsType,
   validateChannelRoutePayloads,
   validateScriptReturns,
   validateTypeDecls,
@@ -185,13 +186,13 @@ export function validateModuleInto(
     return returnsType(def, def.modulePath, typeWorld);
   };
 
-  // The resolved record type of a module-level or imported typed script
+  // The resolved record or list type of a module-level or imported typed script
   // (`script … returns T` / `import script … returns T`), for deep `r.a.b`
   // access on `const c = load()`. Nested scripts resolve from lexical scope.
   const resolveScriptReturnType = (ref: string): TypeExpr | undefined => {
     const script = resolveScriptDef(ref, ast, refCtx);
     if (!script) return undefined;
-    return returnsType(script, script.modulePath, typeWorld);
+    return scriptReturnsType(script, script.modulePath, typeWorld);
   };
 
   // The resolved record / array type a module-level or imported typed def
