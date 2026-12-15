@@ -430,23 +430,42 @@ jobs:
       - name: Upgrade npm for trusted publishing (needs npm >= 11.5)
         run: npm install -g npm@latest
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      # The job-level `if:` already limits this to refs/tags/v*.
-      - name: Check package.json version matches the tag
+      # Only a stable vX.Y.Z newer than npm's `latest` is published, always as
+      # `latest`: a prerelease tag, a re-run of a published version, or a
+      # backport older than `latest` is skipped, never published twice.
+      - name: Decide whether to publish
+        id: decide
         run: |
           set -euo pipefail
-          pkg_version="$(node -p "require('./package.json').version")"
           tag="${GITHUB_REF_NAME}"
           want="${tag#v}"
+          pkg_version="$(node -p "require('./package.json').version")"
           if [ "${pkg_version}" != "${want}" ]; then
             echo "package.json version (${pkg_version}) does not match tag ${tag} (expected ${want})" >&2
             exit 1
           fi
+          if ! printf '%s' "${want}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::notice::${tag} is not a stable X.Y.Z release; npm gets stable releases only. Skipping."
+            echo "publish=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          current="$(npm view jaiph version 2>/dev/null || true)"
+          newest="$(printf '%s\n%s\n' "${current:-0.0.0}" "${want}" | sort -V | tail -n 1)"
+          if [ "${current}" = "${want}" ] || [ "${newest}" != "${want}" ]; then
+            echo "::notice::npm latest is ${current}; ${want} is not newer. Skipping."
+            echo "publish=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          echo "publish=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Install dependencies
+        if: steps.decide.outputs.publish == 'true'
+        run: npm ci
+
+      - name: Build
+        if: steps.decide.outputs.publish == 'true'
+        run: npm run build
 
       - name: Publish to npm (latest)
-        run: npm publish --provenance --access public
+        if: steps.decide.outputs.publish == 'true'
+        run: npm publish --provenance --access public --tag latest
