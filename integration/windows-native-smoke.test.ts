@@ -80,7 +80,11 @@ test("sample run asserts exit code and expected log lines against stdout", () =>
 
 test("cancellation check fails if any child of the workflow leader survives", () => {
   // Record the descendant tree, deliver a real Ctrl-C, then assert none survive.
-  assert.match(HARNESS, /Get-DescendantPids -RootPid \$leaderPid/, "captures the leader's descendant tree");
+  assert.match(HARNESS, /Get-Descendants -RootPid \$leaderPid/, "captures the leader's descendant tree");
+  // PIDs are reused and ParentProcessId goes stale, so a child must start no
+  // earlier than its parent, and Ctrl-C waits for the script's node child.
+  assert.match(HARNESS, /CreationDate -lt \$byPid\[\$parentPid\]\.CreationDate/, "ignores stale-parent PID reuse");
+  assert.match(HARNESS, /\$_\.Name -ieq "node\.exe"/, "waits for the script step before Ctrl-C");
   assert.match(HARNESS, /GenerateConsoleCtrlEvent/, "delivers a real Ctrl-C (not a plain kill)");
   assert.match(
     HARNESS,

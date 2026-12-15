@@ -436,27 +436,17 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Resolve channel and version
-        id: meta
+      # The job-level `if:` already limits this to refs/tags/v*.
+      - name: Check package.json version matches the tag
         run: |
           set -euo pipefail
           pkg_version="$(node -p "require('./package.json').version")"
-          case "${GITHUB_REF}" in
-            refs/tags/v*)
-              tag="${GITHUB_REF_NAME}"
-              want="${tag#v}"
-              if [ "${pkg_version}" != "${want}" ]; then
-                echo "package.json version (${pkg_version}) does not match tag ${tag} (expected ${want})" >&2
-                exit 1
-              fi
-              echo "channel=stable" >> "${GITHUB_OUTPUT}"
-              echo "version=${pkg_version}" >> "${GITHUB_OUTPUT}"
-              ;;
-            *)
-              echo "Unsupported ref for npm publish: ${GITHUB_REF}" >&2
-              exit 1
-              ;;
-          esac
+          tag="${GITHUB_REF_NAME}"
+          want="${tag#v}"
+          if [ "${pkg_version}" != "${want}" ]; then
+            echo "package.json version (${pkg_version}) does not match tag ${tag} (expected ${want})" >&2
+            exit 1
+          fi
 
       - name: Publish to npm (latest)
         run: npm publish --provenance --access public
