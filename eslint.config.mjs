@@ -186,7 +186,11 @@ export default [
       // read drops its `scope.records` guard.
       // 2432 -> 2430: one TypeExpr for every type — prompt `returns` is a parsed
       // tree, so the `returns` / `returnsRef` pair collapses into one argument.
-      "max-lines": ["error", { max: 2430, skipBlankLines: true, skipComments: true }],
+      // 2430 -> 2442: nested-def lexical scope — `declareLocal` snapshots the private
+      // `Scope` at a nested `def` / `prompt` line (`Scope.closures`, copied with
+      // `locals` in `blockChildScope`), and `executeLocalDef` / the nested-prompt
+      // binder read that snapshot instead of the caller's scope.
+      "max-lines": ["error", { max: 2442, skipBlankLines: true, skipComments: true }],
     },
   },
   {
