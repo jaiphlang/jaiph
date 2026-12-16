@@ -29,15 +29,21 @@
 
 export type ScalarType = "string" | "number" | "boolean";
 
-/** A type expression. Records and arrays nest to any depth. */
+/** Where a type is written: its first token. */
+export type TypeLoc = { line: number; col: number };
+
+/**
+ * A type expression. Records and arrays nest to any depth. `loc` is set on a
+ * `type_ref` (an unresolved name is reported at its token) and on the top node
+ * of a `returns` type (a wrong shape is reported at the type, not the statement).
+ */
 export type TypeExpr =
-  | { kind: "scalar"; type: ScalarType }
-  | { kind: "enum"; values: string[] }
-  | { kind: "record"; fields: TypeField[]; name?: string }
-  | { kind: "array"; element: TypeExpr }
-  /** `loc` is where the name is written, so an unresolved name is reported at its token. */
-  | { kind: "type_ref"; name: string; alias?: string; loc?: { line: number; col: number } }
-  | { kind: "optional"; type: TypeExpr };
+  | { kind: "scalar"; type: ScalarType; loc?: TypeLoc }
+  | { kind: "enum"; values: string[]; loc?: TypeLoc }
+  | { kind: "record"; fields: TypeField[]; name?: string; loc?: TypeLoc }
+  | { kind: "array"; element: TypeExpr; loc?: TypeLoc }
+  | { kind: "type_ref"; name: string; alias?: string; loc?: TypeLoc }
+  | { kind: "optional"; type: TypeExpr; loc?: TypeLoc };
 
 /** A record field. An optional field's `type` is an `optional` node. */
 export type TypeField = { name: string; type: TypeExpr };

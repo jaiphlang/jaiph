@@ -163,8 +163,11 @@ export function resolveReturnsType(
   const res = expandType(returns, modulePath, world);
   if (!res.ok) return { ok: false, message: expandErrorMessage(res.error, rootName(returns)), ...errorAt(res.error) };
   if (res.type.kind === "record" || (kind === "script" && res.type.kind === "array")) return res;
-  const label = printType(returns);
-  return { ok: false, message: kind === "script" ? `returns type "${label}" must be a record or a list` : `returns type "${label}" must be a record` };
+  // A name is quoted like every other name in a message; an inline type is
+  // printed bare, since its enum values carry quotes of their own.
+  const label = returns.kind === "type_ref" ? `"${printType(returns)}"` : printType(returns);
+  const message = kind === "script" ? `returns type ${label} must be a record or a list` : `returns type ${label} must be a record`;
+  return { ok: false, message, ...(returns.loc ? { at: returns.loc } : {}) };
 }
 
 /** `{ at }` for an error that carries the failing name's position, else `{}`. */

@@ -121,6 +121,12 @@ export class BodyCursor {
   private readonly physTokens = new Map<number, Token[]>();
   /** Offsets of the source's newlines, built on the first `lineNo` call. */
   private newlines: number[] | undefined;
+  /**
+   * The `{` / `[` of the last multi-line type whose close sat left of its
+   * statement's indent (likely the enclosing block's `}`); read for the
+   * unterminated-block hint. Set by `typeTokensFrom`.
+   */
+  typeClosedOutdented: { kind: "record" | "list"; line: number; col: number } | undefined;
 
   private constructor(
     readonly filePath: string,

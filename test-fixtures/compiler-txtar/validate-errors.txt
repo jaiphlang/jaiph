@@ -1494,3 +1494,41 @@ export def main() {
 export def main() {
   return false
 }
+
+=== prompt returns a list: reported at the type
+# @expect error E_VALIDATE "returns type [{ a: string }] must be a record" @2:32
+--- input.jh
+export def main() {
+  const r = prompt "x" returns [{ a: string }]
+}
+
+=== prompt returns a scalar: reported at the type
+# @expect error E_VALIDATE "returns type string must be a record" @2:32
+--- input.jh
+export def main() {
+  const r = prompt "x" returns string
+}
+
+=== prompt returns a list of enum records: label is not double-quoted
+# @expect error E_VALIDATE "returns type [{ role: "a" | "b" }] must be a record" @2:32
+--- input.jh
+export def main() {
+  const r = prompt "x" returns [{ role: "a" | "b" }]
+}
+
+=== script returns a scalar: reported at the type
+# @expect error E_VALIDATE "returns type string must be a record or a list" @1:29
+--- input.jh
+script s = 'echo 1' returns string
+
+export def main() {
+  s()
+}
+
+=== named type returns a non-record: name stays quoted, reported at the name
+# @expect error E_VALIDATE "returns type "S" must be a record" @3:32
+--- input.jh
+type S = [string]
+export def main() {
+  const r = prompt "x" returns S
+}

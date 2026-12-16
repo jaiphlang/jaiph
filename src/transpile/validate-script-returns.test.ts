@@ -201,7 +201,7 @@ test("returns naming a scalar type is E_VALIDATE (a record or a list)", () => {
 test("returns string is E_VALIDATE (a record or a list)", () => {
   assert.throws(
     () => listProgram([`script s = 'x' returns string`], ["s()"]),
-    /E_VALIDATE returns type "string" must be a record or a list/,
+    /:7:24 E_VALIDATE returns type string must be a record or a list/,
   );
 });
 
