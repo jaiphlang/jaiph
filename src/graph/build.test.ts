@@ -48,6 +48,19 @@ function body(out: string): string {
     .join("\n");
 }
 
+test("an if diamond keeps a ?? default, on a field and on a call subject", () => {
+  const out = mermaid(`def pick(x) {
+  return x
+}
+export def main(r) {
+  if r.n ?? 0 > 1 && pick(r) ?? "none" == "a" {
+    log "y"
+  }
+}
+`);
+  assert.match(out, /\{"<b>if<\/b> r\.n \?\? 0 #gt; 1 && pick\(r\) \?\? #quot;none#quot; == #quot;a#quot;"\}:::decision/);
+});
+
 test("if / else branches yes and no; fail ends its branch; log is not drawn", () => {
   const out = mermaid(`script check = 'true'
 export def main(x) {

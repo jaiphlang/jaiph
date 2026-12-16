@@ -19,49 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Review and fix calls, &&, || and parentheses in conditions #dev-ready
-
-Review the change that let `if` conditions and comprehension filters call defs and scripts and combine comparisons with `&&`, `||`, `!( … )`, and parentheses (queue task "Let conditions call defs and scripts and combine with &&, || and parentheses"), then fix what the review finds. If that task has not landed, say so in the PO notes and complete this one with no code change.
-
-### Finding the change
-
-Use `git log --oneline` on the current branch. Pick the commits whose messages or CHANGELOG Unreleased entries cover conditions, `&&` / `||`, or calls in `if` / comprehension filters, and review their combined diff.
-
-### What to check
-
-- **Grammar:**
-  - Precedence (`!` group, then `&&`, then `||`) and grouping to any depth.
-  - `&&` / `||` / `!` / `(` inside string literals, regex operands (`/a|b/`, `/(x)/`) and `${…}` are not mistaken for operators.
-  - A regex operand containing `||` or `)` still parses.
-  - Errors point at the right column.
-- **Explicit booleans:** a bare boolean (`if r.ok {`, `if f(x) {`) is still an error with the `== true` hint, everywhere conditions appear.
-- **Types:**
-  - A call's return type decides the operators.
-  - Untyped calls are strings.
-  - Optional returns need `??`.
-  - Record and array returns are refused.
-  - Enum literals are checked against a call's enum return.
-- **Short-circuit:** the right side never runs when the left decides the result, including inside parentheses and in comprehension filters, under both sequential and `async` comprehensions.
-- **Run tree and journal:**
-  - Condition calls appear once each, under the right parent, with real names.
-  - Skipped calls leave no node.
-  - `run_summary.jsonl`, OTEL spans and serve run trees agree.
-- **Failures:** a failing condition call fails the step with the call's reason. `catch` / `recover` behave as for a call statement where they are allowed.
-- **Formatter:** `jaiph format` is idempotent on every new form and never changes meaning (a regex or string containing `&&` included).
-- **Editor grammars:** tree-sitter parses the new forms without ERROR nodes, and the highlighting tests pass.
-- **Docs and CHANGELOG** match the behavior. The released notes are unchanged.
-
-### Required behavior
-
-Fix every confirmed finding in this task. A finding left unfixed goes in the PO notes with the reason.
-
-### Acceptance
-
-- The PO notes list each finding, whether it was fixed, and the covering test.
-- Every fix has a test that fails without it.
-- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
-- An Unreleased CHANGELOG entry for any user-visible fix.
-
 ## Add s.lines() and s.split(sep) to turn a string into a list #dev-ready
 
 A program that gets text from a command (a list of file names, one per line) cannot turn it into a list. In 0.17.0, `for` stopped splitting a string into lines on its own, so today the only way is a script that prints JSON. Add explicit `.lines()` and `.split(sep)` on strings. They are the inverse of the existing `xs.join(sep)`.

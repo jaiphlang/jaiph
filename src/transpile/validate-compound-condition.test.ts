@@ -47,6 +47,10 @@ const PRELUDE = [
   "def pick(f: F): string? {",
   "  return f.path",
   "}",
+  "type O = { m: number? }",
+  "def maybe_n(f: F): number? {",
+  "  return f.n",
+  "}",
   "def untyped(x) {",
   '  return "${x}"',
   "}",
@@ -54,7 +58,7 @@ const PRELUDE = [
 ];
 
 function program(body: string[]): string {
-  return [...PRELUDE, "export def main(f: F, fs: [F], c: Color, s: string) {", ...body.map((l) => `  ${l}`), "}"].join("\n");
+  return [...PRELUDE, "export def main(f: F, fs: [F], c: Color, s: string, o: O) {", ...body.map((l) => `  ${l}`), "}"].join("\n");
 }
 
 function check(cond: string): { code: string; message: string }[] {
@@ -124,6 +128,14 @@ test("an optional call return needs ?? <default>; a definite one rejects it", ()
   ok('pick(f) ?? "none" == "a"');
   oneError("pick(f) ?? 3 == \"a\"", /default for "pick\(f\)": /);
   oneError('label(f) ?? "x" == "a"', /"label\(f\)" is never missing; remove \?\? and its default/);
+});
+
+test("an optional number on the right of an ordering operator hints at swapping sides, not ?? on the right", () => {
+  // `??` is not part of the operand grammar, so `write x ?? <default>` would not parse there.
+  oneError("f.n < maybe_n(f)", /^"maybe_n\(f\)" is optional, and \?\? is not allowed on the right of <; swap the sides: maybe_n\(f\) \?\? <default> > …$/);
+  oneError("f.n >= o.m", /^"o\.m" is optional, and \?\? is not allowed on the right of >=; swap the sides: o\.m \?\? <default> <= …$/);
+  ok("maybe_n(f) ?? 0 > f.n");
+  ok("o.m ?? 0 <= f.n");
 });
 
 test("a call on the right of an ordering operator must return number", () => {

@@ -367,3 +367,14 @@ test("`true` / `false` on the right of `if` / `else if` and as match arms scope 
   assert.ok(scopeCount(t, "true", "constant.language.boolean.jaiph") >= 2, "`true` operand and arm must scope as booleans");
   assert.ok(scopeCount(t, "false", "constant.language.boolean.jaiph") >= 2, "`false` operand and arm must scope as booleans");
 });
+
+test("a regex operand inside a combined condition stays one regexp token", async () => {
+  // `( … )` / `&&` keep the line off the single-comparison `if` rule, so the
+  // operand must still scope as a regex and its `||` / `(` / `)` must not
+  // become logical operators.
+  const t = await tokenizeSource('if x == "a" || (y =~ /a||b/) && z !~ /(c)\\/d/ {\n');
+  assert.ok(hasScope(t, "/a||b/", "string.regexp.jaiph"), "a parenthesized regex operand scopes as a regex");
+  assert.ok(hasScope(t, "/(c)\\/d/", "string.regexp.jaiph"), "an escaped-slash regex after && scopes as a regex");
+  assert.equal(scopeCount(t, "||", "keyword.operator.logical.jaiph"), 1, "only the combinator `||` is a logical operator");
+  assert.equal(scopeCount(t, "=~", "keyword.operator.comparison.jaiph"), 1);
+});

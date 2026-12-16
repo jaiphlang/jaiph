@@ -286,11 +286,12 @@ function readCompare(L: SliceLexer, pos: number, ctx: CondReadCtx): CondRead {
     after = L.end(defTok);
   }
   const op = L.at(after, PAIR_MODE);
-  if (!coalesce && atPartEnd(L.text, skipBlank(L.text, after))) {
-    // A bare value is not a condition; booleans are compared explicitly.
+  if (atPartEnd(L.text, skipBlank(L.text, after))) {
+    // A bare value (coalesced or not) is not a condition; booleans are compared explicitly.
+    const shown = L.text.slice(L.rel(head), after);
     fail(
       ctx.filePath,
-      `if needs a comparison: if ${subject} == true { … } for a boolean, or if ${subject} == "value" { … }`,
+      `if needs a comparison: if ${shown} == true { … } for a boolean, or if ${shown} == "value" { … }`,
       head.line,
       head.col,
     );

@@ -249,7 +249,7 @@
     "line": 2,
     "col": 3,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
+    "message": "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is a name, field path, or call, op is ==, !=, =~, !~, <, <=, >, or >=, and operand is \"string\", /regex/, or a number; join comparisons with && or ||, group them with ( ... ), negate a group with !( ... )"
   },
   "channel declaration must be single per line": {
     "file": "input.jh",
@@ -312,7 +312,7 @@
     "line": 6,
     "col": 3,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
+    "message": "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is a name, field path, or call, op is ==, !=, =~, !~, <, <=, >, or >=, and operand is \"string\", /regex/, or a number; join comparisons with && or ||, group them with ( ... ), negate a group with !( ... )"
   },
   "invalid workflow reference shape with extra dots": {
     "file": "input.jh",
@@ -592,7 +592,7 @@
     "line": 5,
     "col": 3,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
+    "message": "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is a name, field path, or call, op is ==, !=, =~, !~, <, <=, >, or >=, and operand is \"string\", /regex/, or a number; join comparisons with && or ||, group them with ( ... ), negate a group with !( ... )"
   },
   "brace-if: wait in rules": {
     "file": "input.jh",
@@ -620,7 +620,7 @@
     "line": 5,
     "col": 3,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
+    "message": "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is a name, field path, or call, op is ==, !=, =~, !~, <, <=, >, or >=, and operand is \"string\", /regex/, or a number; join comparisons with && or ||, group them with ( ... ), negate a group with !( ... )"
   },
   "brace-if: const prompt in rules": {
     "file": "<no-error>",
@@ -942,7 +942,7 @@
     "line": 2,
     "col": 3,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
+    "message": "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is a name, field path, or call, op is ==, !=, =~, !~, <, <=, >, or >=, and operand is \"string\", /regex/, or a number; join comparisons with && or ||, group them with ( ... ), negate a group with !( ... )"
   },
   "const run without parentheses requires parens": {
     "file": "<no-error>",
@@ -1208,7 +1208,7 @@
     "line": 3,
     "col": 3,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
+    "message": "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is a name, field path, or call, op is ==, !=, =~, !~, <, <=, >, or >=, and operand is \"string\", /regex/, or a number; join comparisons with && or ||, group them with ( ... ), negate a group with !( ... )"
   },
   "prompt assign without const in workflow": {
     "file": "input.jh",
@@ -1950,7 +1950,7 @@
     "line": 4,
     "col": 10,
     "code": "E_PARSE",
-    "message": "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is \"string\", /regex/, or a number"
+    "message": "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is a name, field path, or call, op is ==, !=, =~, !~, <, <=, >, or >=, and operand is \"string\", /regex/, or a number; join comparisons with && or ||, group them with ( ... ), negate a group with !( ... )"
   },
   "inline script recover and catch on same step rejected": {
     "file": "input.jh",

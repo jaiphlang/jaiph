@@ -125,7 +125,8 @@ export function conditionText(cond: Condition): string {
   else if (o.kind === "boolean") operand = String(o.value);
   else if (o.kind === "number_call") operand = o.call.text;
   else operand = o.path;
-  return `${cond.subject} ${cond.operator} ${operand}`;
+  const subject = cond.coalesce ? coalesceText(cond.coalesce) : cond.subject;
+  return `${subject} ${cond.operator} ${operand}`;
 }
 
 /** A returned plain value is named on the edge to end only when it is short. */
