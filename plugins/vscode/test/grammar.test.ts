@@ -378,3 +378,26 @@ test("a regex operand inside a combined condition stays one regexp token", async
   assert.equal(scopeCount(t, "||", "keyword.operator.logical.jaiph"), 1, "only the combinator `||` is a logical operator");
   assert.equal(scopeCount(t, "=~", "keyword.operator.comparison.jaiph"), 1);
 });
+
+test("string / array methods .lines() / .split() / .join() scope as builtins, also inside ${…}", async () => {
+  const t = await tokenizeSource(
+    [
+      "export def main(out) {",
+      "  for l in out.lines() {",
+      '    log "${l}"',
+      "  }",
+      '  const parts = out.split(",")',
+      '  const first = out.lines()[0] ?? ""',
+      '  log "${out.lines().join("; ")} ${parts.length} done"',
+      "  log r.lines",
+      "}",
+    ].join("\n"),
+  );
+  assert.ok(scopeCount(t, "lines", "support.function.builtin.jaiph") >= 3, "every `.lines(` must scope as a builtin");
+  assert.ok(hasScope(t, "split", "support.function.builtin.jaiph"), "`.split(` must scope as a builtin");
+  assert.ok(hasScope(t, "join", "support.function.builtin.jaiph"), "a chained `.join(` inside ${…} must scope as a builtin");
+  // The separator inside the interpolation must not end the outer string.
+  assert.ok(hasScope(t, '"; "', "string.quoted.double.jaiph"), "the separator stays a string inside ${…}");
+  assert.ok(hasScope(t, "done", "string.quoted.double.jaiph"), "text after the interpolation stays in the string");
+  assert.ok(!hasScope(t, "lines", "entity.name.function.jaiph"), "`lines` must not scope as a user callee");
+});

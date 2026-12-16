@@ -17,6 +17,7 @@ import type { Expr, MatchArmDef, MatchExprDef, MatchPatternDef, SourceLoc } from
 import type { ScalarType, TypeExpr } from "../prompt-schema";
 import { assignable, type AssignResult, type InferType, type InferField } from "./type-assign";
 import { walkFieldPath } from "./validate-field-path";
+import { plainRoot } from "./validate-split-hop";
 import { FIELD_PATH_SRC, parseFieldPath } from "../field-path";
 import { classifyLiteralField } from "../literal-field";
 
@@ -42,7 +43,7 @@ const BARE_INTERP_RE = new RegExp(`^\\$\\{(${FIELD_PATH_SRC})\\}$`);
 /** The static type of a bare / dotted reference `path` (a record binding, else `string`). */
 function refType(path: string, ctx: LiteralTypeCtx): InferType {
   const { base, hops } = parseFieldPath(path);
-  const root = ctx.recordTypes.get(base) ?? ctx.optionalTypes?.get(base);
+  const root = ctx.recordTypes.get(base) ?? ctx.optionalTypes?.get(base) ?? plainRoot(hops);
   if (!root) return STRING;
   if (hops.length === 0) return widen(root);
   const res = walkFieldPath(root, hops, base);

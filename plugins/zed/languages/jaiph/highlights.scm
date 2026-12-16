@@ -75,3 +75,14 @@
 ; Match-arm wildcard `_`.
 ((identifier) @constant.builtin
   (#eq? @constant.builtin "_"))
+
+; Built-in string / array methods: `out.lines()`, `s.split(",")`, `xs.join(", ")`,
+; and a chained hop after `)` (`out.lines().join(", ")`). The method is a builtin,
+; not a user callee; without `(` a `lines` / `split` / `join` segment stays a
+; field (@property). Placed after the callee rules so the builtin scope wins.
+(source_file
+  (qualified_identifier) @function.builtin . "("
+  (#match? @function.builtin "\\.(lines|split|join)$"))
+(source_file
+  "." . (identifier) @function.builtin . "("
+  (#match? @function.builtin "^(lines|split|join)$"))

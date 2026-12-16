@@ -112,6 +112,32 @@ const j = xs.join(", ")
   (string))
 
 ==================
+Field paths: lines, split, chained join, quoted separator in an interpolation
+==================
+
+const a = out.lines()
+const b = csv.split(",")
+const c = out.lines().join(", ")
+log "${out.lines().join("+")} ${csv.split(sep).length}"
+
+---
+
+(source_file
+  (identifier)
+  (operator)
+  (qualified_identifier)
+  (identifier)
+  (operator)
+  (qualified_identifier)
+  (string)
+  (identifier)
+  (operator)
+  (qualified_identifier)
+  (identifier)
+  (string)
+  (string))
+
+==================
 Numeric comparisons: negative and decimal operands
 ==================
 

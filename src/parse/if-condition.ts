@@ -29,9 +29,13 @@ const OPERAND_MODE: SliceMode = { regex: true, triple: "pair" };
 /** A numeric literal operand: integer / decimal, optionally negative. */
 const NUMBER_OPERAND_RE = /^(\s*)(-?[0-9]+(?:\.[0-9]+)?)/;
 
+/** Method hops a field path may carry (`.join(sep)`, `.split(sep)`, `.lines()`). */
+const METHOD_HOPS: ReadonlySet<string> = new Set(["join", "split", "lines"]);
+
 /**
  * Read a field path from `base` through its adjacent `.field`, `[index]`, and
- * terminal `.join(sep)` hops (array indexing / length / join). Returns the
+ * `.join(sep)` / `.split(sep)` / `.lines()` hops (array indexing / length / join /
+ * split). Returns the
  * accumulated source text and the last token, or null when a hop is malformed.
  * Hop tokens must be adjacent, as the dot grammar elsewhere requires.
  */
@@ -43,15 +47,20 @@ export function readPathHops(L: SliceLexer, base: Token, mode: SliceMode): { tex
     if (isPunct(sep, ".") && adjacent(last, sep!)) {
       const field = L.at(L.end(sep!), mode);
       if (field?.kind !== "ident" || !adjacent(sep!, field)) return null;
-      // `.join(sep)` is a terminal array-join hop carrying a quoted-string or name
-      // separator; `.join` with no `(` stays an ordinary field hop (record field).
+      // `.join(sep)` / `.split(sep)` carry a quoted-string or name separator,
+      // `.lines()` none; with no `(` each stays an ordinary field hop (record field).
       const open = L.at(L.end(field), mode);
-      if (field.text === "join" && isPunct(open, "(") && adjacent(field, open!)) {
-        const septok = L.at(L.end(open!), mode);
-        if (!septok || (septok.kind !== "string" && septok.kind !== "ident") || !adjacent(open!, septok)) return null;
-        const close = L.at(L.end(septok), mode);
-        if (!isPunct(close, ")") || !adjacent(septok, close!)) return null;
-        text += `.join(${septok.text})`;
+      if (METHOD_HOPS.has(field.text) && isPunct(open, "(") && adjacent(field, open!)) {
+        let close = L.at(L.end(open!), mode);
+        let arg = "";
+        if (field.text !== "lines") {
+          const septok = close;
+          if (!septok || (septok.kind !== "string" && septok.kind !== "ident") || !adjacent(open!, septok)) return null;
+          arg = septok.text;
+          close = L.at(L.end(septok), mode);
+          if (!isPunct(close, ")") || !adjacent(septok, close!)) return null;
+        } else if (!isPunct(close, ")") || !adjacent(open!, close!)) return null;
+        text += `.${field.text}(${arg})`;
         last = close!;
         continue;
       }
@@ -71,6 +80,25 @@ export function readPathHops(L: SliceLexer, base: Token, mode: SliceMode): { tex
     break;
   }
   return { text, last };
+}
+
+/**
+ * Read a method hop — `.join(sep)` / `.split(sep)` (a quoted-string or name
+ * separator) or `.lines()` — whose name token is `toks[i]` (just after the `.`).
+ * Returns the hop's verbatim text and the index past its `)`; `null` when the name
+ * is not a method followed by `(` (an ordinary field hop, so a record field named
+ * `lines` stays field access); `"malformed"` for a bad argument list.
+ */
+export function readMethodHopTokens(toks: Token[], i: number): { text: string; next: number } | null | "malformed" {
+  const name = toks[i];
+  const open = toks[i + 1];
+  if (name?.kind !== "ident" || open?.kind !== "punct" || open.text !== "(") return null;
+  const isClose = (t: Token | undefined): boolean => t?.kind === "punct" && t.text === ")";
+  if (name.text === "lines") return isClose(toks[i + 2]) ? { text: ".lines()", next: i + 3 } : "malformed";
+  if (name.text !== "join" && name.text !== "split") return null;
+  const sepTok = toks[i + 2];
+  if (!sepTok || (sepTok.kind !== "string" && sepTok.kind !== "ident") || !isClose(toks[i + 3])) return "malformed";
+  return { text: `.${name.text}(${sepTok.text})`, next: i + 4 };
 }
 
 /** Turn a raw operand token's text (`"…"` or `/…/`) into its typed operand. */
