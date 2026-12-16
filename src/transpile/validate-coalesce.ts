@@ -91,13 +91,13 @@ export function validateStringOptionals(
   loc: { line: number; col: number },
   ctx: ValidatorCtx,
 ): string {
-  const stripped = content.replace(STRING_COALESCE_RE, (whole, path: string, strInner: string | undefined, bare: string | undefined) => {
+  const stripped = content.replace(STRING_COALESCE_RE, (whole, path: string, strInner: string | undefined, lit: string | undefined, name: string | undefined) => {
     const def: CoalesceDefault =
       strInner !== undefined
         ? { kind: "literal", raw: `"${strInner}"` }
-        : bare === "true" || bare === "false" || /^-?[0-9]/.test(bare!)
-          ? { kind: "literal", raw: bare! }
-          : { kind: "name", name: bare! };
+        : lit !== undefined
+          ? { kind: "literal", raw: lit }
+          : { kind: "name", name: name! };
     validateCoalesce({ source: path, sourceLoc: loc, opLoc: loc, default: def }, ctx, true);
     return " ".repeat(whole.length);
   });

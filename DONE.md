@@ -3461,3 +3461,31 @@ The runtime has stored scalars as text in `Scope.vars` (`Map<string, string>`) a
 - A table-driven runtime test (for example `src/runtime/kernel/node-workflow-runtime.scalar-paths.test.ts`) covers each source × sink pair listed above, or names why a pair cannot occur. Each case fails if the value arrives as text.
 - An e2e test runs one program through `jaiph run` and through `jaiph serve` (or `jaiph mcp`) and checks that the returned JSON has numbers and booleans, not strings.
 - Each gap found and fixed gets an Unreleased CHANGELOG entry. Do not edit released versions' notes.
+
+## Remove leftover text-to-type guessing for number and boolean values
+
+Completed: 2026-12-16
+
+Delete the remaining runtime code that works out whether a value is a number or boolean by looking at its text. Make the docs describe how scalar values are actually stored.
+
+### Background
+
+The runtime used to store `number` and `boolean` values as text and guess their type back from the text. Two queued tasks address this: "Store number and boolean values with their type instead of converting text", and "Keep number and boolean types on every path into and out of a def". Look at the current code first, because either task may or may not have landed. Known guessing sites, as of 0.17.0:
+
+- `textScalarsToJson` in `src/runtime/kernel/runtime-mock.ts`, used by `checkDefReturn`.
+- The text branch of `typedCoalesceScalar` in `src/runtime/kernel/build-literal.ts` (`String(Number(text)) === text`, `text === "true"`).
+- The record-leaf special case in `buildFieldValue` in the same file.
+- `node-workflow-runtime.ts` around the bare-name classification (`bare === "true" || bare === "false" || /^-?[0-9]/.test(bare)`). Check whether it is a source-literal check, which is fine, or a runtime guess about a value.
+
+### Required behavior
+
+- No runtime code decides that a value is a number or boolean by parsing its text. The type comes from the binding, or from the declared type at a boundary where text enters: a typed script's stdout, a prompt answer, or a `jaiph run` argument. Parsing at those boundaries is correct and stays.
+- If a guessing site cannot be removed yet because some source still stores text, the fix for that source belongs in this task. Do not keep the guess.
+- `docs/spec-typed-records.md` and `docs/language.md` say that a `number` / `boolean` value keeps its type when bound to a name and when copied, and where text becomes typed. Any doc text saying such values are text inside the program is fixed.
+- The eslint `max-lines` caps in `eslint.config.mjs` for files this shrinks are lowered to the new measured values. The ratchet test requires exact values.
+
+### Acceptance
+
+- `grep -rnE 'String\(Number\(|=== "true"' src/runtime` finds only boundary parsing (typed script output, prompt answers, entry arguments), each with a comment saying it is a boundary.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass. Delete existing tests that only covered the removed conversion helpers; keep and extend the behavior tests.
+- An Unreleased CHANGELOG entry, plus the doc changes above.

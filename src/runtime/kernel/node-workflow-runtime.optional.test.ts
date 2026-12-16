@@ -457,3 +457,21 @@ test("an optional enum's text default inside ${…} logs and returns that text",
     assert.deepEqual(outs, ["e is \n"]);
   });
 });
+
+test("a number / boolean / name default inside ${…} comes from the source token, not the text", async () => {
+  await withTempDir(async (root) => {
+    const src = [
+      "def f(n: number?, b: boolean?, s: string?) {",
+      '  const trueish = "named"',
+      '  return "${n ?? -2}|${b ?? false}|${s ?? trueish}"',
+      "}",
+      "export def main() {",
+      "  return f()",
+      "}",
+      "",
+    ].join("\n");
+    const r = await runProgram(root, src);
+    assert.equal(r.status, 0, r.err);
+    assert.equal(r.returned, "-2|false|named");
+  });
+});
