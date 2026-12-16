@@ -105,7 +105,7 @@ export function validateDefConfig(meta: DefMetadata | undefined, defLoc: SourceL
     for (const m of value.matchAll(CONFIG_REF_RE)) {
       const loc = { line: at.line, col: at.col + m.index! };
       ctx.diag.capture(() => {
-        if (m[2] !== undefined || m[3] !== undefined) {
+        if (m[2] !== undefined || m[3] !== undefined || m[4] !== undefined) {
           validateStringOptionals(m[0], loc, ctx);
           return;
         }

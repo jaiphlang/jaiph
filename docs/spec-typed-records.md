@@ -8,7 +8,7 @@ redirect_from:
 
 # The typed record model
 
-Jaiph records are structured values with a declared shape, such as a review with a status and a list of changes. The compiler checks every use of a record inside a program, and the runtime checks a record only where data comes in from outside: an agent's reply, a script's output, or an argument to the entry def. A string is always a string. No step turns text into a record on its own, so every place a shape can fail at runtime is visible in the source.
+Jaiph records are structured values with a declared shape, such as a review with a status and a list of changes. The compiler checks every use of a record inside a program, and the runtime checks a record only where data comes in from outside: an agent's reply, a script's output, or an argument to the entry def. A string is always a string, and a `number` or `boolean` keeps its type when it is bound to a name or copied (see [Value types](language.md#value-types)). No step turns text into a record, number, or boolean on its own, so every place a shape can fail at runtime is visible in the source.
 
 This page explains why the model is shaped that way. For the syntax and the exact rules, see [Type declarations](language.md#type-declarations), [Record literals](language.md#record-literals), and [Value types](language.md#value-types) in the language reference.
 

@@ -1232,14 +1232,14 @@ export class NodeWorkflowRuntime {
   private resolveStringCoalesce(m: RegExpMatchArray, scope: Scope, fill: (text: string) => string): string {
     const path = m[1]!;
     const strInner = m[2];
-    const bare = m[3];
+    const [lit, name] = [m[3], m[4]];
     const present = (p: { present: false } | { present: true; record?: RecordValue; text?: string }): string =>
       p.present ? (p.record !== undefined ? canonicalText(p.record) : (p.text ?? "")) : "";
     const srcPresence = this.readOptionalSource(scope, path);
     if (srcPresence.present) return present(srcPresence);
     if (strInner !== undefined) return fill(strInner.replace(/\\"/g, '"'));
-    if (bare === "true" || bare === "false" || /^-?[0-9]/.test(bare!)) return bare!;
-    return present(this.readOptionalSource(scope, bare!));
+    if (lit !== undefined) return lit;
+    return present(this.readOptionalSource(scope, name!));
   }
 
   private async evaluateMatch(

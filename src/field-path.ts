@@ -39,14 +39,15 @@ export const FIELD_PATH_SRC = `${IDENT_SRC}${PATH_HOP_SRC}*`;
 
 /**
  * ` ?? default` after a path in `${…}`: a quoted string (group: its raw inner
- * text) or a number / boolean / name (group: the token). Two capture groups.
+ * text), a number / boolean literal (group: the token), or a name (group: the
+ * name). Three capture groups, so the source token kind comes from the grammar.
  */
-const COALESCE_DEFAULT_SRC = ` \\?\\? (?:"((?:[^"\\\\]|\\\\.)*)"|(-?[0-9]+(?:\\.[0-9]+)?|${IDENT_SRC}))`;
-/** `${path ?? default}` (unanchored). Groups: path, quoted default inner, bare default. */
+const COALESCE_DEFAULT_SRC = ` \\?\\? (?:"((?:[^"\\\\]|\\\\.)*)"|(-?[0-9]+(?:\\.[0-9]+)?|true|false)|(${IDENT_SRC}))`;
+/** `${path ?? default}` (unanchored). Groups: path, quoted default inner, literal default, name default. */
 export const STRING_COALESCE_SRC = `\\$\\{(${FIELD_PATH_SRC})${COALESCE_DEFAULT_SRC}\\}`;
 /**
  * A config-value reference: `${path}` or `${path ?? default}`, not after a `\`
- * (unanchored). Groups: path, quoted default inner, bare default.
+ * (unanchored). Groups: path, quoted default inner, literal default, name default.
  */
 export const CONFIG_REF_SRC = `(?<!\\\\)\\$\\{(${FIELD_PATH_SRC})(?:${COALESCE_DEFAULT_SRC})?\\}`;
 

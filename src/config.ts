@@ -178,14 +178,14 @@ const CONFIG_REF_RE = new RegExp(`\\\\\\$|${CONFIG_REF_SRC}`, "g");
 
 /** Resolve every config reference through `readRef`; an absent value takes its `??` default. */
 function interpolateConfigRefs(value: string, readRef: ConfigRefReader): string {
-  return value.replace(CONFIG_REF_RE, (m, path: string, strInner: string | undefined, bare: string | undefined) => {
+  return value.replace(CONFIG_REF_RE, (m, path: string, strInner: string | undefined, lit: string | undefined, name: string | undefined) => {
     if (m === "\\$") return "$";
     const v = readRef(path);
     if (v !== undefined) return v;
     if (strInner !== undefined) return interpolateConfigRefs(strInner.replace(/\\"/g, '"'), readRef);
-    if (bare === undefined) return "";
-    if (bare === "true" || bare === "false" || /^-?[0-9]/.test(bare)) return bare;
-    return readRef(bare) ?? "";
+    if (lit !== undefined) return lit;
+    if (name === undefined) return "";
+    return readRef(name) ?? "";
   });
 }
 

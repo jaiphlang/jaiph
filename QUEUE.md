@@ -19,32 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Remove leftover text-to-type guessing for number and boolean values #dev-ready
-
-Delete the remaining runtime code that works out whether a value is a number or boolean by looking at its text. Make the docs describe how scalar values are actually stored.
-
-### Background
-
-The runtime used to store `number` and `boolean` values as text and guess their type back from the text. Two queued tasks address this: "Store number and boolean values with their type instead of converting text", and "Keep number and boolean types on every path into and out of a def". Look at the current code first, because either task may or may not have landed. Known guessing sites, as of 0.17.0:
-
-- `textScalarsToJson` in `src/runtime/kernel/runtime-mock.ts`, used by `checkDefReturn`.
-- The text branch of `typedCoalesceScalar` in `src/runtime/kernel/build-literal.ts` (`String(Number(text)) === text`, `text === "true"`).
-- The record-leaf special case in `buildFieldValue` in the same file.
-- `node-workflow-runtime.ts` around the bare-name classification (`bare === "true" || bare === "false" || /^-?[0-9]/.test(bare)`). Check whether it is a source-literal check, which is fine, or a runtime guess about a value.
-
-### Required behavior
-
-- No runtime code decides that a value is a number or boolean by parsing its text. The type comes from the binding, or from the declared type at a boundary where text enters: a typed script's stdout, a prompt answer, or a `jaiph run` argument. Parsing at those boundaries is correct and stays.
-- If a guessing site cannot be removed yet because some source still stores text, the fix for that source belongs in this task. Do not keep the guess.
-- `docs/spec-typed-records.md` and `docs/language.md` say that a `number` / `boolean` value keeps its type when bound to a name and when copied, and where text becomes typed. Any doc text saying such values are text inside the program is fixed.
-- The eslint `max-lines` caps in `eslint.config.mjs` for files this shrinks are lowered to the new measured values. The ratchet test requires exact values.
-
-### Acceptance
-
-- `grep -rnE 'String\(Number\(|=== "true"' src/runtime` finds only boundary parsing (typed script output, prompt answers, entry arguments), each with a comment saying it is a boundary.
-- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass. Delete existing tests that only covered the removed conversion helpers; keep and extend the behavior tests.
-- An Unreleased CHANGELOG entry, plus the doc changes above.
-
 ## Review and fix the typed number and boolean value work #dev-ready
 
 Review the code changes that made `number` and `boolean` values keep their JSON type in the runtime, then fix what the review finds. Up to three earlier queue tasks did this work:
