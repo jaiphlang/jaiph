@@ -60,6 +60,11 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, li
       fail(filePath, `def return type is empty: write the type after ':' (def ${name}(): Review { … })${multiLine}`, lineNo, colon.col);
     }
     const parsed = parseTypeAt(filePath, toks, closeIdx + 2, "allow");
+    const stray = toks[parsed.next];
+    if (stray && !isPunct(stray, "{") && toks.slice(parsed.next + 1).some((t) => isPunct(t, "{"))) {
+      // The brace is there; something sits between the type and it (`def f(): string] {`).
+      fail(filePath, `unexpected "${stray.text}" after the type`, lineNo, stray.col);
+    }
     if (!isPunct(toks[parsed.next], "{")) {
       fail(filePath, `def declarations require braces: def ${name}(): ${printType(parsed.type)} { … }`, lineNo, colon.col);
     }

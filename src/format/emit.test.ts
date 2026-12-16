@@ -1358,4 +1358,16 @@ describe("emitModule", () => {
     assert.equal(once, source);
     assert.equal(roundTrip(once), once);
   });
+
+  it("round-trips an if string operand with an escaped quote", () => {
+    const source = [
+      "export def main(x) {",
+      '  if x == "a\\"b" {',
+      '    log "eq"',
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    assert.equal(roundTrip(source), source);
+  });
 });

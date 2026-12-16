@@ -1,4 +1,4 @@
-import type { NodeTrivia, Trivia } from "../parser";
+import { encodeQuoted, type NodeTrivia, type Trivia } from "../parser";
 import { printType, type TypeExpr } from "../prompt-schema";
 import type { Arg, Coalesce, CoalesceDefault, CondCall, CondOperand, Condition, Expr, StepDef } from "../types";
 
@@ -93,7 +93,7 @@ function emitCondCall(call: CondCall): string {
 
 /** Render an `if` / filter condition operand (`"string"`, `/regex/`, a number, `true` / `false`, a number field path, or a call). */
 function emitCondOperand(operand: CondOperand): string {
-  if (operand.kind === "string_literal") return `"${operand.value}"`;
+  if (operand.kind === "string_literal") return encodeQuoted(operand.value);
   if (operand.kind === "regex") return `/${operand.source}/`;
   if (operand.kind === "number") return operand.raw;
   if (operand.kind === "boolean") return String(operand.value);

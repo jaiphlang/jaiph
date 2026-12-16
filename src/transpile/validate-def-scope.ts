@@ -183,6 +183,8 @@ export function validateDef(
   inheritedLocals: Map<string, LocalSym>,
   /** A `*.test.jh` block: a `const` from an optional path must coalesce (`?? <default>`). */
   definiteConsts = false,
+  /** A nested def's view of the enclosing names' types, snapshot at the `def` line (the runtime binds them typed). */
+  inheritedTypes?: Pick<LexScope, "recordTypes" | "optionalTypes" | "numberVars">,
 ): void {
   const { baseCtx, moduleScripts, moduleConstTypes, resolvePromptReturnType, resolveScriptReturnType, resolveDefReturnType, resolveDefReturnOptional } = mod;
   const diag = baseCtx.diag;
@@ -431,7 +433,7 @@ export function validateDef(
           // sibling declared later therefore stays an unknown-local error.
           const selfLocals = flatLocals(scope);
           selfLocals.set(name, localSymFromDecl(s.decl));
-          validateDef(s.decl.def, mod, inheritedKnownVars, selfLocals);
+          validateDef(s.decl.def, mod, inheritedKnownVars, selfLocals, false, { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope), numberVars: flatNumberVars(scope) });
         } else if (s.decl.kind === "prompt") {
           validatePromptDefBody(diag, filePath, s.decl.prompt, inheritedKnownVars, typeWorld);
         } else if (s.decl.kind === "script") {
@@ -583,11 +585,10 @@ export function validateDef(
   // `??` and the optional-value helpers treat it exactly like an optional capture.
   // Module record / array consts are record bindings in every def, unless a
   // parameter of the same name shadows them.
-  const paramRecordTypes = new Map<string, TypeExpr>(
-    [...moduleConstTypes].filter(([name]) => !def.params.includes(name)),
-  );
-  const paramOptionalTypes = new Map<string, TypeExpr>();
-  const paramNumberVars = new Set<string>();
+  const notParam = (e: [string, unknown] | string): boolean => !def.params.includes(typeof e === "string" ? e : e[0]);
+  const paramRecordTypes = new Map([...moduleConstTypes, ...(inheritedTypes?.recordTypes ?? [])].filter(notParam));
+  const paramOptionalTypes = new Map([...(inheritedTypes?.optionalTypes ?? [])].filter(notParam));
+  const paramNumberVars = new Set([...(inheritedTypes?.numberVars ?? [])].filter(notParam));
   for (const [p, slot] of Object.entries(def.paramTypes ?? {})) {
     const { type: t, optional } = unwrapOptional(slot);
     const expanded = expandType(t, filePath, typeWorld);
