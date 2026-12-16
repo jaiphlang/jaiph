@@ -344,3 +344,100 @@ Fix every confirmed finding in this task. A finding left unfixed goes in the PO 
 - Every fix has a test that fails without it.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
 - An Unreleased CHANGELOG entry for any user-visible fix.
+
+## Parse every type annotation into one TypeExpr AST from the main token stream #dev-ready
+
+Types are half parsed and half carried as text. Make every place a type is written parse into one `TypeExpr` tree at parse time, from the main lexer's tokens, with one way to mark optionality and one printer. Breaking syntax changes are allowed.
+
+### Current behavior
+
+- **A second lexer on text slices.** `src/prompt-schema.ts` has its own tokenizer, and `parseTypeExpr` / `parseDefReturnType` take a raw string. The parser cuts the type text out of the source line and hands it over:
+  - `src/parse/env.ts`: `raw.slice(eqTok.col, annTok.col - 1)`
+  - `src/parse/def-header.ts`: `ann.typeText`
+  - also `channels.ts`, `const-literal.ts`, `type-decl.ts`, `fold.ts`, `param-default.ts`
+  
+  Error columns inside a type are therefore approximate, and the two lexers can disagree.
+- **`returns` stays text in the AST.** `ScriptDef`, `ScriptImportDef`, `PromptDef` and the prompt `Expr` (`src/types.ts`) store `returns?: string` (the quoted schema, or the unquoted `[T]` list text) next to a separate `returnsRef?: TypeRef`. That text is parsed again in:
+  - the validator: `parseReturnsSchema` / `schemaFieldNames` in `src/transpile/validate-types.ts` and `validate-step-helpers.ts`;
+  - the type world: `parseScriptReturnsSchema` in `src/type-world.ts`;
+  - the runtime: `parseReturnsSchema` in `src/runtime/kernel/schema.ts`.
+  
+  The formatter tells the forms apart with `returns.trim().startsWith("[")` (`src/format/emit-shared.ts`). Several comments still call it a "flat returns schema".
+- **Three spellings for `returns`.** A quoted string `returns "{ status: \"approve\" | \"reject\" }"` (enum quotes escaped), an unquoted list `returns [T]` (scripts only), and an unquoted type name. An inline record cannot be written unquoted, though `type R = { … }` and `def f(): { … }` take it unquoted.
+- **Optionality is a side flag at each site.** `TypeExpr` has no optional node. Optionality lives in `TypeField.optional`, `Def.paramOptional`, `Def.returnTypeOptional`, `accTypeOptional` on `fold`, and the bare-position check in `parseTypeExpr`, each handled separately.
+- **Uppercase heuristic.** A type name and a scalar are told apart by `isTypeName = /^[A-Z]/`.
+
+### Required behavior
+
+- **Parse from the main token stream.** Every type position parses its type from the main lexer's tokens, through one recursive-descent type parser, into `TypeExpr`. That covers `type` declarations, def parameters and return types, named-prompt parameters, `const` annotations, `fold` accumulators, channel payloads, and every `returns`. Errors point at the exact token. Delete the second tokenizer in `prompt-schema.ts` and the slicing of type text out of source lines.
+- **One AST field for `returns`.** Script, import-script, named-prompt and prompt-expression `returns` are a `TypeExpr` (a `type_ref` node replaces `returnsRef`). The validator, type world and runtime read that tree. No layer re-parses type text: delete `parseReturnsSchema` / `parseScriptReturnsSchema` / `schemaFieldNames` on strings, or make them thin wrappers used only for text that genuinely arrives at run time.
+- **One spelling.** A `returns` takes an unquoted type expression, the same grammar as `type` and `def f(): T`:
+  - `returns { status: "approve" | "reject", notes: string }`
+  - `returns [Item]`
+  - `returns Review`
+  
+  The quoted-string form becomes `E_PARSE` with a hint showing the unquoted form. Update every `.jh` file in the repo, the docs, the examples and test fixtures. The language rules on what a prompt or script may return stay as they are. Only how they are written and stored changes.
+- **Optional on the type.** Model it in the type itself: an `optional` wrapper node, or an `optional` flag on the node. Do it consistently, so a field, a parameter, a def return and a `fold` accumulator all read it the same way. Remove `paramOptional`, `returnTypeOptional` and `accTypeOptional` as separate flags. Positions that forbid `T?` still report the same errors.
+- **Names by resolution, not case.** A scalar is one of the keywords `string`, `number`, `boolean`. Anything else is a type reference, resolved by the type world. Drop the uppercase rule, or keep it as an explicit, documented naming rule checked in one place.
+- **One printer.** `jaiph format` prints every type through one `TypeExpr` printer. No string heuristics.
+- **No behavior change** beyond the syntax above: the same programs type-check the same way, and runtime checks of script output, prompt answers and entry arguments give the same results and messages.
+
+### Acceptance
+
+- Grep checks:
+  - `grep -rn "returns?: string" src/types.ts` is empty;
+  - `src/prompt-schema.ts` has no tokenizer, or is deleted with its grammar moved under `src/parse/`;
+  - no `src/parse` file slices type text out of a source line to parse it.
+- Parser tests:
+  - every type position, including nested records, arrays of records, enums, optional fields and `T?` where allowed;
+  - exact error columns for a bad token deep inside a type (`def f(r: { a: [strin] })` points at `strin`);
+  - the quoted `returns "…"` error with its hint.
+- The golden AST and compiler txtar fixtures are regenerated, and every diff in them is reviewed as intended.
+- `jaiph format` round-trip tests for every position.
+- A differential check: compile the repo's `.jh` corpus and the test fixtures before and after, after mechanically rewriting quoted `returns` to unquoted, and confirm the same diagnostics and runtime results. Build `dist` before and after the change and diff the two outputs over the corpus.
+- docs/language.md, docs/grammar.md and docs/spec-typed-records.md describe one type grammar and one `returns` spelling.
+- An Unreleased CHANGELOG entry marked Breaking, with the migration from `returns "{ … }"` to `returns { … }`.
+
+## Review and fix the TypeExpr parsing rework #dev-ready
+
+Review the change that moved every type annotation onto one `TypeExpr` AST parsed from the main token stream, with one unquoted `returns` spelling and optionality on the type (queue task "Parse every type annotation into one TypeExpr AST from the main token stream"), then fix what the review finds. If that task has not landed, say so in the PO notes and complete this one with no code change.
+
+### Finding the change
+
+Use `git log --oneline` on the current branch. Pick the commits whose messages or CHANGELOG Unreleased entries cover type parsing, `TypeExpr`, `returns` syntax, or the removal of the schema-string path, and review their combined diff.
+
+### What to check
+
+- **No text path left:**
+  - no layer (validator, type world, runtime, formatter, MCP / serve schema generation, the test runner, editor tooling) still re-parses type text or carries a type as a string;
+  - no stale `returnsRef` / `paramOptional` / `returnTypeOptional` / `accTypeOptional` reads;
+  - comments describing the old "flat returns schema" are gone.
+- **Grammar edge cases:**
+  - deeply nested records and arrays;
+  - an enum containing `,` `}` `]` `?` or escaped quotes;
+  - a multi-line record type in a `returns`;
+  - comments inside a multi-line type;
+  - a trailing separator;
+  - a reserved field name;
+  - `T?` in every allowed and forbidden position;
+  - a type name that is lowercase or shadows a scalar.
+- **Error positions:** exact line and column for errors inside types, including multi-line ones.
+- **Migration:**
+  - the quoted `returns "…"` error and hint are right;
+  - every `.jh` file in the repo, docs sample, example and fixture uses the new form;
+  - the docs sample compile test covers the changed docs. That test only parses code fences that start at column 0 in docs/*.md, so check indented examples by hand.
+- **Behavior parity:** runtime checks of script output, prompt answers, entry arguments and mocks give the same results and messages as before. The MCP / serve JSON schemas are unchanged for the same types.
+- **Formatter:** idempotent on every type position, and multi-line records keep their layout rules.
+- **Editor grammars:** tree-sitter and VS Code / Zed highlighting accept unquoted `returns { … }` without ERROR nodes.
+- **Docs and CHANGELOG:** the Breaking entry and migration are accurate, and the released notes are unchanged.
+
+### Required behavior
+
+Fix every confirmed finding in this task. A finding left unfixed goes in the PO notes with the reason.
+
+### Acceptance
+
+- The PO notes list each finding, whether it was fixed, and the covering test.
+- Every fix has a test that fails without it.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+- An Unreleased CHANGELOG entry for any user-visible fix.
