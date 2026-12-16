@@ -8,7 +8,7 @@
 import { isIndexToken, type Token } from "./lexer";
 import type { SliceLexer, SliceMode } from "./slice-lexer";
 import { adjacent, isPunct } from "./body-cursor";
-import { fail } from "./core";
+import { decodeQuotedInner, fail } from "./core";
 import { COALESCE_DEFAULT_MSG, singleTokenDefault } from "./data-literal";
 import type { Arg, Coalesce, CondCall, CondCompare, CondOperand, CondOperator, Condition } from "../types";
 
@@ -101,10 +101,10 @@ export function readMethodHopTokens(toks: Token[], i: number): { text: string; n
   return { text: `.${name.text}(${sepTok.text})`, next: i + 4 };
 }
 
-/** Turn a raw operand token's text (`"…"` or `/…/`) into its typed operand. */
+/** Turn a raw operand token's text (`"…"` or `/…/`) into its typed operand; a string's `\\"` is decoded, as in a `match` pattern. */
 export function operandFromRaw(rawOperand: string): CondOperand {
   return rawOperand.startsWith('"')
-    ? { kind: "string_literal", value: rawOperand.slice(1, -1) }
+    ? { kind: "string_literal", value: decodeQuotedInner(rawOperand.slice(1, -1)) }
     : { kind: "regex", source: rawOperand.slice(1, -1) };
 }
 

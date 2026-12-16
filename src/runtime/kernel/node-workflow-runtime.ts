@@ -1092,18 +1092,17 @@ export class NodeWorkflowRuntime {
         childVars.delete(name);
         absentParams.add(name);
       }
+      // The enclosing typed values and absences, minus this def's own (re-bound) parameters.
+      const closed = typedWithout(callerScope, def.params);
+      for (const n of absentParams) (closed.absent ??= new Set()).add(n);
       const childScope: Scope = {
         filePath: callerScope.filePath,
         vars: childVars,
         handles: cloneHandles(callerScope),
-        // The enclosing def's records and typed scalars, minus the parameters this
-        // def rebinds (a typed parameter is re-bound typed by `materializeTypedParams`).
-        records: cloneWithout(callerScope.records, def.params),
-        scalars: cloneWithout(callerScope.scalars, def.params),
+        ...closed,
         env: callerScope.env,
         declaredParamNames: def.params,
         locals: callerScope.locals ? new Map(callerScope.locals) : new Map(),
-        ...(absentParams.size > 0 ? { absent: absentParams } : {}),
       };
       materializeTypedParams(childScope, def, callerScope.filePath, this.typeWorld());
       const out = await this.executeSteps(childScope, def.steps, io);
@@ -1301,11 +1300,12 @@ export class NodeWorkflowRuntime {
       // Default: string literal / `${…}` / dotted field expression. A `"""`
       // block carries its undedented source; canonicalize it to the view the
       // validator inspected before interpolating.
-      const raw = body.tripleQuoted ? canonicalizeTripleQuotedString(body.raw) : body.raw;
-      const bodyIr = await this.interpolateWithCaptures(literalText(raw), scope);
+      // An unquoted dotted field (`=> r.meta`) is the field's value, read like `"${r.meta}"`.
+      const text = body.tripleQuoted ? literalText(canonicalizeTripleQuotedString(body.raw)) : /^["$]/.test(body.raw) ? literalText(body.raw) : `\${${body.raw}}`;
+      const bodyIr = await this.interpolateWithCaptures(text, scope);
       if (!bodyIr.ok) return bodyIr;
-      // `=> r.meta` / `=> "${r}"`: a whole record path carries its record.
-      return { ok: true, value: bodyIr.value, record: this.recordForWholeInterp(scope, literalText(raw)) };
+      // `=> r.meta` / `=> "${r}"`: a whole record path carries its record (or typed scalar).
+      return { ok: true, value: bodyIr.value, record: this.recordForWholeInterp(scope, text) };
     }
     // Should not reach here if validation ensures a wildcard arm exists.
     return { ok: false, result: { status: 1, output: "", error: "match: no arm matched" } };

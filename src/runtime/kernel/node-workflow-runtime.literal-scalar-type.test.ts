@@ -349,3 +349,97 @@ test("an unchecked annotated const binds its literal typed only when the annotat
   assert.equal(r.status, 0, r.err);
   assert.equal(r.returned, '{"s":"3","n":3}');
 });
+
+test("a nested def types the enclosing number / boolean / optional / record names like the runtime binds them", async () => {
+  // A copied enclosing number is a JSON number, so a `string` field rejects it at compile time.
+  for (const decl of ["  const n: number = 3", ""]) {
+    const params = decl === "" ? "n: number" : "";
+    await assert.rejects(
+      run([
+        "type S = { v: string }",
+        `def outer(${params}): S {`,
+        ...(decl ? [decl] : []),
+        "  def inner(): S {",
+        "    return { v: n }",
+        "  }",
+        "  return inner()",
+        "}",
+        "export def main() {",
+        `  return outer(${params ? "3" : ""})`,
+        "}",
+      ]),
+      /def "inner" returns S: v: expected string, got number/,
+    );
+  }
+  const r = await run([
+    "type S = { v: number }",
+    "type O = { n: number, ok: boolean }",
+    "script load = '''",
+    `  printf '%s' '{"n":5,"ok":true}'`,
+    "'''",
+    "returns O",
+    "def outer(n: number, p: number?, q: number?) {",
+    "  const o = load()",
+    "  def inner(): S {",
+    "    return { v: n }",
+    "  }",
+    "  def opt() {",
+    "    return { a: p ?? 9, b: q, f: o.n, ok: o.ok }",
+    "  }",
+    "  const x = inner()",
+    "  const y = opt()",
+    "  return { x: x, y: y }",
+    "}",
+    "export def main() {",
+    "  return outer(3)",
+    "}",
+  ]);
+  assert.equal(r.status, 0, r.err);
+  // `q` is absent in the enclosing def, so it stays absent (the field is dropped), never "".
+  assert.equal(r.returned, '{"x":{"v":3},"y":"{\\"a\\":9,\\"f\\":5,\\"ok\\":true}"}');
+});
+
+test("a dotted-field match arm returns the field's typed value, not the path text", async () => {
+  const r = await run([
+    "type O = { n: number, b: boolean, s: string }",
+    "type T = { n: number, b: boolean, s: string }",
+    "script load = '''",
+    `  printf '%s' '{"n":3,"b":true,"s":"hi"}'`,
+    "'''",
+    "returns O",
+    "def f(k: string): T {",
+    "  const r = load()",
+    '  const n = match k { "a" => r.n, _ => r.n }',
+    '  const b = match k { "a" => r.b, _ => r.b }',
+    '  const s = match k { "a" => r.s, _ => "x" }',
+    '  log "${s}"',
+    "  return { n: n, b: b, s: s }",
+    "}",
+    "export def main() {",
+    '  return f("a")',
+    "}",
+  ]);
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.logs.get("f"), "hi\n");
+  assert.equal(r.returned, '{"n":3,"b":true,"s":"hi"}');
+});
+
+test("an if string operand with an escaped quote compares the decoded text, enum fields included", async () => {
+  const r = await run([
+    'type E = "a\\"b" | "c"',
+    "type R = { e: E }",
+    "script s = '''",
+    `  printf '%s' '{"e":"a\\"b"}'`,
+    "'''",
+    "returns R",
+    "export def main() {",
+    "  const r = s()",
+    '  const x = "a\\"b"',
+    '  if x == "a\\"b" && r.e == "a\\"b" {',
+    '    log "eq"',
+    "  }",
+    "}",
+  ]);
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.logs.get("main"), "eq\n");
+});

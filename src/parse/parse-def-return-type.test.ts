@@ -95,3 +95,21 @@ test("malformed: def f() Review { needs a colon, E_PARSE with column", () => {
   assert.equal(e.col, 9);
   assert.match(e.message, /def return type needs a colon/);
 });
+
+test("return type: a stray token before the brace is reported at that token", () => {
+  for (const [head, tok, col] of [
+    ["string]", "]", 16],
+    ["[string]]", "]", 18],
+    ["{ a: string }}", "}", 23],
+    ["string x", "x", 17],
+    ["string,", ",", 16],
+  ] as const) {
+    const e = parseErr(`def f(): ${head} {\n  return "x"\n}`);
+    assert.equal(e.code, "E_PARSE", head);
+    assert.equal(e.line, 1, head);
+    assert.equal(e.col, col, head);
+    assert.match(e.message, new RegExp(`unexpected "\\${tok}" after the type`), head);
+  }
+  // With no brace at all, the require-braces message stays.
+  assert.match(parseErr("def f(): string\n").message, /def declarations require braces/);
+});
