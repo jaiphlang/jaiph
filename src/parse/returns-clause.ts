@@ -1,6 +1,6 @@
-import type { TypeExpr } from "../prompt-schema";
+import { printType, type TypeExpr } from "../prompt-schema";
 import { decodeQuotedInner, fail, SINGLE_QUOTE_MESSAGE } from "./core";
-import type { Token } from "./lexer";
+import { tokenize, type Token } from "./lexer";
 import type { BodyCursor } from "./body-cursor";
 import { parseTypeAt, typeTokensFrom } from "./type-expr";
 
@@ -14,16 +14,22 @@ import { parseTypeAt, typeTokensFrom } from "./type-expr";
 
 /**
  * The removed quoted form `returns "…"`: `E_PARSE` with the unquoted spelling
- * as a one-line hint. `#` comments are dropped (a comment line, or a trailing
- * comment with no quote after it): on one line they would hide the rest.
+ * as a one-line hint. The decoded text is parsed as a type and printed back
+ * (`printType`), so comments drop out and newline-separated fields gain their
+ * commas; text that does not parse as a type gets the generic rewrite advice.
  */
-function quotedReturnsMessage(inner: string): string {
-  const hint = decodeQuotedInner(inner)
-    .replace(/^[ \t]*#.*$/gm, "")
-    .replace(/[ \t]#[^"\n]*$/gm, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return `returns takes an unquoted type, not a string: returns ${hint || "{ field: type }"}`;
+function quotedReturnsMessage(filePath: string, inner: string): string {
+  const head = "returns takes an unquoted type, not a string:";
+  const text = decodeQuotedInner(inner);
+  if (text.trim() === "") return `${head} returns { field: type }`;
+  try {
+    const toks = tokenize(text, filePath).filter((t) => t.kind !== "comment");
+    const { type, next } = parseTypeAt(filePath, toks, 0, "reject");
+    if (toks.slice(next).every((t) => t.kind === "newline")) return `${head} returns ${printType(type)}`;
+  } catch {
+    // Not a valid type either: fall through to the generic advice.
+  }
+  return `${head} drop the quotes around the type and write each \\" as "`;
 }
 
 /**
@@ -38,7 +44,7 @@ export function parseReturnsTokens(filePath: string, toks: Token[], at: number):
     fail(filePath, "returns needs a type: returns { field: type }, returns [T] or returns TypeName", kw.line, kw.col);
   }
   if (first.kind === "string" || first.kind === "triple_string") {
-    fail(filePath, quotedReturnsMessage(first.text.replace(/^"+|"+$/g, "")), first.line, first.col);
+    fail(filePath, quotedReturnsMessage(filePath, first.text.replace(/^"+|"+$/g, "")), first.line, first.col);
   }
   if (first.kind === "script_oneline" || first.text.startsWith("'")) {
     fail(filePath, SINGLE_QUOTE_MESSAGE, first.line, first.col);
@@ -69,7 +75,7 @@ export function parseReturnsAt(
     const at = offset + "returns".length + lead;
     const lineAt = cursor.lineStartAt(at);
     const m = /^"((?:[^"\\]|\\.)*)"/.exec(cursor.source.slice(at));
-    fail(filePath, quotedReturnsMessage(m ? m[1]! : ""), cursor.lineNo(lineAt), at - lineAt + 1);
+    fail(filePath, quotedReturnsMessage(filePath, m ? m[1]! : ""), cursor.lineNo(lineAt), at - lineAt + 1);
   }
   const { toks, next } = typeTokensFrom(cursor, offset);
   const res = parseReturnsTokens(filePath, toks, 0);
