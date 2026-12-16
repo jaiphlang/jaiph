@@ -131,9 +131,9 @@ export function literalScalar(raw: string): ScalarValue | undefined {
  * const RHS is a whole-string interpolation of a path whose value is a record,
  * array, number, or boolean, bind that typed value under `name` (see
  * {@link bindValue}) and return `true`. An annotated `const n: number = 3` /
- * `= -1` (`annotatedRaw` is the RHS source when the const has a type) binds its
- * number literal typed; the compiler proved the annotation accepts it, and an
- * unannotated `const n = 3` is a string. Returns `false` for a string leaf or an
+ * `= -1` binds its number literal typed (`annotatedRaw` is the RHS source, passed
+ * only when the annotation names that literal's scalar type); an unannotated
+ * `const n = 3` is a string. Returns `false` for a string leaf or an
  * untyped path, so the caller binds the interpolated text instead. A `[name]`
  * index is resolved against `vars`.
  */

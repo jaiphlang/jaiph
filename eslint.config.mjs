@@ -172,7 +172,11 @@ export default [
       // source, and a test binding keep a number / boolean typed, a const /
       // literal field forces an `async` handle before reading its typed result,
       // and a `mock def` types its parameters from the real def (`mockParamDef`).
-      "max-lines": ["error", { max: 2437, skipBlankLines: true, skipComments: true }],
+      // 2437 -> 2436: scalar review fixes — every rebind (a handle, absence, text,
+      // or a typed value) clears the other forms through schema.ts `clearName` /
+      // `bindAbsent`; a nested def inherits the enclosing records, and a nested
+      // prompt's parameters shadow enclosing records / scalars / absences (`typedWithout`).
+      "max-lines": ["error", { max: 2436, skipBlankLines: true, skipComments: true }],
     },
   },
   {
