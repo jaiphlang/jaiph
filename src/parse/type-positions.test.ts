@@ -152,3 +152,42 @@ test("a prompt field in a record literal leaves the separator after its returns 
   assert.ok(one.kind === "record_lit");
   assert.deepEqual(one.fields.map((f) => f.name), ["c", "d"]);
 });
+
+test("an import script returns record may span lines, like a named script's", () => {
+  const mod = parsejaiph(
+    [
+      'import script "./load.py" as load returns {',
+      "  ok: boolean,",
+      '  rows: [{ id: number, kind: "a" | "b" }]',
+      "}",
+      'import script "./b.py" as b returns [',
+      "  string",
+      "]",
+      "export def main() {",
+      "  const r = load()",
+      '  log "${r.ok}"',
+      "}",
+      "",
+    ].join("\n"),
+    "t.jh",
+  );
+  const [load, b] = mod.scriptImports!;
+  assert.equal(p(load!.returns), '{ ok: boolean, rows: [{ id: number, kind: "a" | "b" }] }');
+  assert.equal(p(b!.returns), "[string]");
+  assert.equal(mod.defs[0]!.name, "main");
+  const bad = parseErr(['import script "./a.py" as a returns {', "  ok: strin g", "}", ""].join("\n"));
+  assert.deepEqual([bad.code, bad.line, bad.col], ["E_PARSE", 2, 13]);
+  assert.match(bad.message, /after field "ok", got "g"/);
+});
+
+test("a record that runs on into the next declaration is reported at the first token outside it", () => {
+  for (const head of ["type R = { a: string", "script s = 'x' returns { a: string", 'import script "./a.py" as a returns { a: string']) {
+    const e = parseErr([head, "export def main() {", '  log "x"', "}", ""].join("\n"));
+    assert.equal(e.code, "E_PARSE", head);
+    assert.match(e.message, /invalid record field: expected "fieldName: type" \(got export\)/, head);
+    assert.deepEqual([e.line, e.col], [2, 1], head);
+  }
+  const missingColon = parseErr("type R = { a string }\n");
+  assert.match(missingColon.message, /\(got a\)/);
+  assert.deepEqual([missingColon.line, missingColon.col], [1, 12]);
+});

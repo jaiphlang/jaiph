@@ -167,9 +167,9 @@ function parseRecord(p: P): TypeExpr {
     p.i += 1;
     const colon = peek(p);
     if (isPunct(colon, "?") || isPunct(colon, "??")) failAt(p, colon, "E_PARSE", "optional is written on the type: name: T?");
-    if (!isPunct(colon, ":")) {
-      failAt(p, colon ?? tok, "E_PARSE", `invalid record field: expected "fieldName: type" (got ${name})`);
-    }
+    // Reported at the name the message quotes: when a record runs on into the
+    // next declaration, that is the first token that does not belong to it.
+    if (!isPunct(colon, ":")) failAt(p, tok, "E_PARSE", `invalid record field: expected "fieldName: type" (got ${name})`);
     p.i += 1;
     const base = parseBase(p);
     fields.push({ name, type: scanOptional(p) ? { kind: "optional", type: base } : base });

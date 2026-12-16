@@ -2,9 +2,10 @@ import type { ImportDef, ScriptImportDef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import type { Token } from "./lexer";
 import { fail, SINGLE_QUOTE_MESSAGE, stripQuotes } from "./core";
-import { adjacent, tokenizeLine } from "./body-cursor";
+import { adjacent, tokenizeLine, type BodyCursor } from "./body-cursor";
 import { parseUseClauseKeys } from "./scripts";
 import { parseReturnsTokens } from "./returns-clause";
+import { typeTokensFrom } from "./type-expr";
 
 /** True when `tok` is the identifier `text`. */
 function isWord(tok: Token | undefined, text: string): boolean {
@@ -89,6 +90,28 @@ function useClauseIndex(toks: Token[]): number {
   return -1;
 }
 
+/** Index of the `returns` keyword in an `import script` line's tokens, or -1. */
+function returnsIndex(toks: Token[]): number {
+  return toks.findIndex((t, i) => i >= 2 && t.kind === "ident" && t.text === "returns");
+}
+
+/**
+ * The `import script` declaration whose line starts at `start`. A `returns`
+ * record may continue over later lines while a `{` / `[` is open, as on a
+ * named script; its tokens are read through to the close. Returns the
+ * declaration and the position after its last line.
+ */
+export function parseScriptImportAt(cursor: BodyCursor, start: number): { decl: ScriptImportDef; next: number } {
+  const toks = cursor.lineTokensOf(start);
+  const raw = cursor.text(start);
+  const lineNo = cursor.lineNo(start);
+  const retIdx = returnsIndex(toks);
+  if (retIdx === -1) return { decl: parseScriptImportLine(cursor.filePath, raw, lineNo, toks), next: cursor.next(start) };
+  const type = typeTokensFrom(cursor, toks[retIdx]!.offset);
+  const decl = parseScriptImportLine(cursor.filePath, raw, lineNo, [...toks.slice(0, retIdx), ...type.toks]);
+  return { decl, next: type.next };
+}
+
 /** `import script "<path>" as <alias> [use KEY …] [returns T]` on line `raw`. */
 export function parseScriptImportLine(
   filePath: string,
@@ -100,7 +123,7 @@ export function parseScriptImportLine(
   // `use` clause. Strip it off the head first so the alias / `use` scan — which
   // slices `raw` by column — never sees it. `returns` is reserved, so it cannot
   // be an alias or a `use` key.
-  const retIdx = toks.findIndex((t, i) => i >= 2 && t.kind === "ident" && t.text === "returns");
+  const retIdx = returnsIndex(toks);
   let returns: TypeExpr | undefined;
   let headToks = toks;
   let headRaw = raw;

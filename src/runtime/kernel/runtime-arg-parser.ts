@@ -4,8 +4,8 @@
  * Pure functions only — no I/O, no class state. The runtime composes these to
  * resolve interpolated strings and sanitize names. (Call arguments are
  * evaluated from typed `Arg[]` directly in the runtime; there is no
- * argument-string tokenizer here. The `returns` schema grammar lives in the
- * shared leaf `src/prompt-schema.ts`.)
+ * argument-string tokenizer here. A `returns` type reaches the runtime as a
+ * parsed `TypeExpr` tree (`src/prompt-schema.ts`); no type text is parsed here.)
  */
 import { interpolate } from "../../config";
 import { formatUtcTimestamp } from "./emit";

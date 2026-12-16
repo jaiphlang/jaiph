@@ -215,7 +215,7 @@
     {
       "file": "input.jh",
       "line": 2,
-      "col": 55,
+      "col": 46,
       "code": "E_PARSE",
       "message": "invalid record field: expected \"fieldName: type\" (got badentry)"
     }

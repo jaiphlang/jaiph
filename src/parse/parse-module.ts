@@ -2,7 +2,7 @@ import { jaiphModule, TopLevelEmitOrder } from "../types";
 import { Trivia, createTrivia } from "./trivia";
 import { fail, isReservedBuiltinName } from "./core";
 import { parseChannelLine } from "./channels";
-import { parseImportLine, parseScriptImportLine } from "./imports";
+import { parseImportLine, parseScriptImportAt } from "./imports";
 import {
   parseConfigBlock,
   parseScriptBlock,
@@ -82,7 +82,8 @@ export function parsejaiphWithTrivia(source: string, filePath: string): ParseRes
     }
 
     if (kw === "import script") {
-      const si = parseScriptImportLine(filePath, raw, lineNo, toks);
+      const { decl: si, next } = parseScriptImportAt(cursor, start);
+      at = next;
       if (pendingTopLevelComments.length > 0) {
         trivia.setNode(si, { leadingComments: [...pendingTopLevelComments] });
         pendingTopLevelComments = [];

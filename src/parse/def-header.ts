@@ -54,7 +54,10 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, li
     const colon = toks[closeIdx + 1]!;
     const first = toks[closeIdx + 2];
     if (!first || (isPunct(first, "{") && closeIdx + 2 === toks.length - 1)) {
-      fail(filePath, `def return type is empty: write the type after ':' (def ${name}(): Review { … })`, lineNo, colon.col);
+      // A lone `{` may also be a record type opened across lines, which a def
+      // header cannot hold: name the fix for that reading too.
+      const multiLine = first ? "; a return type must fit on the def line, so name a longer record with type R = { … }" : "";
+      fail(filePath, `def return type is empty: write the type after ':' (def ${name}(): Review { … })${multiLine}`, lineNo, colon.col);
     }
     const parsed = parseTypeAt(filePath, toks, closeIdx + 2, "allow");
     if (!isPunct(toks[parsed.next], "{")) {

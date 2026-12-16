@@ -79,6 +79,15 @@ test("malformed: def f(): with no type is E_PARSE at the colon", () => {
   assert.match(e.message, /def return type is empty/);
 });
 
+test("malformed: a record return type opened across lines names the one-line rule", () => {
+  const e = parseErr("def f(): {\n  a: string\n} {\n  return r\n}");
+  assert.equal(e.code, "E_PARSE");
+  assert.deepEqual([e.line, e.col], [1, 8]);
+  assert.match(e.message, /def return type is empty: .*; a return type must fit on the def line, so name a longer record with type R = \{ … \}/);
+  // A bare `def f():` (no brace) keeps the short message.
+  assert.doesNotMatch(parseErr("def f():\n  return r\n}").message, /fit on the def line/);
+});
+
 test("malformed: def f() Review { needs a colon, E_PARSE with column", () => {
   const e = parseErr("def f() Review {\n  return r\n}");
   assert.equal(e.code, "E_PARSE");

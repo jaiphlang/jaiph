@@ -401,3 +401,32 @@ test("string / array methods .lines() / .split() / .join() scope as builtins, al
   assert.ok(hasScope(t, "done", "string.quoted.double.jaiph"), "text after the interpolation stays in the string");
   assert.ok(!hasScope(t, "lines", "entity.name.function.jaiph"), "`lines` must not scope as a user callee");
 });
+
+test("an unquoted `returns { … }` after a closing `\"\"\"` scopes its type like a one-line returns", async () => {
+  // Both triple-quoted prompt forms (a `const … = prompt """` step and a named
+  // `prompt p() = """` declaration) end at the closing `"""`; the `returns`
+  // type after it must get the same scopes as on a one-line prompt, not be
+  // swallowed as plain text by the block's end match.
+  const t = await tokenizeSource(
+    [
+      "type Item = { a: string }",
+      'prompt ask(x) = """',
+      "  hi ${x}",
+      '""" returns { verdict: "ok" | "no", item: Item? }',
+      "export def main() {",
+      '  const r = prompt """',
+      "    hello",
+      '  """ returns { status: "approve" | "reject", n: number }',
+      '  log "${r.status}"',
+      "}",
+    ].join("\n"),
+  );
+  assert.equal(scopeCount(t, "returns", "keyword.control.returns.jaiph"), 2, "both `returns` keywords must scope");
+  for (const lit of ["ok", "no", "approve", "reject"]) {
+    assert.ok(hasScope(t, lit, "string.quoted.double.jaiph"), `enum literal "${lit}" after """ must scope as a string`);
+  }
+  assert.ok(scopeCount(t, "|", "keyword.operator.type.jaiph") >= 2, "the enum `|` after \"\"\" must scope as a type operator");
+  assert.ok(scopeCount(t, "Item", "entity.name.type.jaiph") >= 2, "`Item` after \"\"\" must scope as a type");
+  assert.ok(hasScope(t, "number", "entity.name.type.jaiph"), "`number` after \"\"\" must scope as a type");
+  assert.ok(hasScope(t, "?", "keyword.operator.optional.jaiph"), "the optional `?` after \"\"\" must scope");
+});
