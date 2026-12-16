@@ -147,6 +147,8 @@ type Scope = {
    * module-level symbol of the same name.
    */
   locals?: Map<string, LocalDecl>;
+  /** Each nested `def` / `prompt`'s scope snapshot at its declaration line (lexical scope); copied with `locals`. */
+  closures?: Map<string, Scope>;
 };
 
 /** A `${path ?? default}` coalesce interpolation inside a string (optional values). */
@@ -194,7 +196,18 @@ function blockChildScope(scope: Scope): Scope {
     scalars: cloneWithout(scope.scalars),
     absent: scope.absent ? new Set(scope.absent) : undefined,
     locals: scope.locals ? new Map(scope.locals) : undefined,
+    closures: scope.closures ? new Map(scope.closures) : undefined,
   };
+}
+
+/** Register a nested decl; a `def` / `prompt` closes over `scope` as of now, itself included (recursion). */
+function declareLocal(scope: Scope, decl: LocalDecl): void {
+  const name = localDeclName(decl);
+  (scope.locals ??= new Map()).set(name, decl);
+  if (decl.kind === "script") return;
+  const closure = blockChildScope(scope);
+  (closure.closures ??= new Map()).set(name, closure);
+  (scope.closures ??= new Map()).set(name, closure);
 }
 
 // `StdinSource` (how a `stdin <value> -> script()` connect feeds its child) and
@@ -1054,15 +1067,16 @@ export class NodeWorkflowRuntime {
 
   /**
    * Execute a nested (def-local) `def`. It is interpreted in-process and closes
-   * over the enclosing def lexically: the child scope inherits the caller's
-   * variables (params + `const`s) and its sibling nested declarations, then
-   * binds its own parameters on top. It does not inherit a parent `use` (defs
+   * over the enclosing def lexically: the child scope starts from the snapshot
+   * taken at its declaration line (`closures`; call-site bindings never reach
+   * it), then binds its own parameters on top. It does not inherit a parent `use` (defs
    * have none) and does not push a new channel/route context — a nested def is
    * part of the enclosing def, not a separate module workflow.
    */
   private async executeLocalDef(callerScope: Scope, def: Def, args: string[], absentArgs?: Set<number>): Promise<StepResult> {
+    const declScope = callerScope.closures?.get(def.name) ?? callerScope;
     return this.executeManagedStep("def", def.name, args, async (io) => {
-      const childVars = new Map(callerScope.vars);
+      const childVars = new Map(declScope.vars);
       // Bind parameters by position; an absent arg or a trailing omitted optional
       // binds the parameter as absent, overriding any inherited same-named binding
       // (optional values, rule 7). A nested def carries absence out of band via
@@ -1082,7 +1096,7 @@ export class NodeWorkflowRuntime {
         const d = defaults?.[name];
         if (d !== undefined) {
           const resolvedDefault = await this.resolveCoalesceDefault(
-            { filePath: callerScope.filePath, vars: childVars, env: callerScope.env, records: callerScope.records },
+            { filePath: declScope.filePath, vars: childVars, env: declScope.env, records: declScope.records },
             d,
           );
           if (!resolvedDefault.ok) return resolvedDefault.result;
@@ -1093,20 +1107,21 @@ export class NodeWorkflowRuntime {
         absentParams.add(name);
       }
       // The enclosing typed values and absences, minus this def's own (re-bound) parameters.
-      const closed = typedWithout(callerScope, def.params);
+      const closed = typedWithout(declScope, def.params);
       for (const n of absentParams) (closed.absent ??= new Set()).add(n);
       const childScope: Scope = {
-        filePath: callerScope.filePath,
+        filePath: declScope.filePath,
         vars: childVars,
-        handles: cloneHandles(callerScope),
+        handles: cloneHandles(declScope),
         ...closed,
-        env: callerScope.env,
+        env: declScope.env,
         declaredParamNames: def.params,
-        locals: callerScope.locals ? new Map(callerScope.locals) : new Map(),
+        locals: declScope.locals ? new Map(declScope.locals) : new Map(),
+        closures: declScope.closures ? new Map(declScope.closures) : undefined,
       };
-      materializeTypedParams(childScope, def, callerScope.filePath, this.typeWorld());
+      materializeTypedParams(childScope, def, declScope.filePath, this.typeWorld());
       const out = await this.executeSteps(childScope, def.steps, io);
-      return this.widenUntypedReturn(def, checkDefReturn(this.typeWorld(), def, callerScope.filePath, out));
+      return this.widenUntypedReturn(def, checkDefReturn(this.typeWorld(), def, declScope.filePath, out));
     }, def.params);
   }
 
@@ -1657,8 +1672,7 @@ export class NodeWorkflowRuntime {
       if (step.type === "trivia") continue;
       if (step.type === "local_decl") {
         // Sequential local binding: visible to later steps in this def body.
-        if (!scope.locals) scope.locals = new Map();
-        scope.locals.set(localDeclName(step.decl), step.decl);
+        declareLocal(scope, step.decl);
         continue;
       }
       // Max-step circuit breaker: count every executed step across the whole run
@@ -2635,17 +2649,19 @@ export class NodeWorkflowRuntime {
         const absentArgs = new Set<number>();
         const argValues = await this.resolveArgs(scope, expr.args, absentArgs);
         if (!Array.isArray(argValues)) return { ok: false, result: argValues };
-        const childVars = new Map(scope.vars);
+        // The body reads the scope at the `prompt` line, not the caller's (lexical scope).
+        const declScope = scope.closures?.get(expr.name) ?? scope;
+        const childVars = new Map(declScope.vars);
         const bindErr = await this.bindPromptParams(prompt, argValues, absentArgs, childVars, {
-          filePath: scope.filePath,
+          filePath: declScope.filePath,
           vars: childVars,
-          env: scope.env,
-          records: scope.records,
+          env: declScope.env,
+          records: declScope.records,
         });
         if (bindErr) return { ok: false, result: bindErr };
         // Clone handles (not share via spread) so the body's force of an
-        // enclosing handle var does not mutate the caller's binding.
-        const promptScope: Scope = { ...scope, vars: childVars, handles: cloneHandles(scope), ...typedWithout(scope, prompt.params) };
+        // enclosing handle var does not mutate the declaration-site binding.
+        const promptScope: Scope = { ...scope, vars: childVars, handles: cloneHandles(declScope), ...typedWithout(declScope, prompt.params) };
         return {
           ok: true,
           promptScope,

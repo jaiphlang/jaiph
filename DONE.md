@@ -3814,3 +3814,45 @@ Fix every confirmed finding in this task. A finding left unfixed goes in the PO 
 - Every fix has a test that fails without it.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
 - An Unreleased CHANGELOG entry for any user-visible fix.
+
+## Nested defs read the scope they are declared in, not the caller's
+
+Completed: 2026-12-16
+
+A nested def is documented as closing over the names visible where it is declared ("lexical scope", docs/language.md "Nested def"). At run time it reads the caller's bindings at the moment of the call instead.
+
+### Current behavior
+
+`executeLocalDef` (`src/runtime/kernel/node-workflow-runtime.ts`) builds the child scope from `callerScope`: its `vars`, `records`, `scalars`, `handles` and `absent` as they are when the call runs. Any binding that shadows an enclosing name between the declaration and the call leaks in:
+
+```
+export def main() {
+  const who = "outer"
+  def inner() {
+    return "${who}"
+  }
+  const xs = ["shadow"]
+  const a = [inner() for who in xs]
+  log "${a}"
+  if who == "outer" {
+    const who = "branch"
+    log "${inner()}"
+  }
+}
+```
+
+This logs `["shadow"]` and `branch`; it should log `["outer"]` and `outer`. The typed variant is worse: the validator types an enclosing `n: number` as a number inside the nested def (since 60ded402), but a call from inside `[inner() for n in strs]` hands it the string element.
+
+### Required behavior
+
+- A nested def resolves its free names against the scope at its declaration point: the enclosing params and the `const`s, captures and nested decls declared before the `def` line, with their values and static types. Names bound later in the enclosing body, or at the call site (comprehension/`for`/`fold` variables, branch-local consts), are not visible to it unless they are its own parameters.
+- Self-recursion and earlier sibling nested decls keep working as today.
+- The validator and the runtime agree: whatever the validator lets the body read, the runtime binds with the same value and type.
+- The same holds for a nested `prompt` declaration if it has the same caller-scope behaviour (check `typedWithout` callers).
+
+### Acceptance
+
+- The program above logs `["outer"]` and `outer`; a regression test pins both, plus the typed comprehension case.
+- Existing nested-def tests (`node-workflow-runtime.literal-scalar-type.test.ts`, the nested-def runtime and validator tests) still pass.
+- docs/language.md "Nested def" states the rule in one or two sentences.
+- `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh` pass. Unreleased CHANGELOG entry.
