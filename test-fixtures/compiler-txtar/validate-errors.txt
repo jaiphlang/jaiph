@@ -275,7 +275,7 @@ export def main() {
 }
 
 === returns record rejects a malformed field
-# @expect error E_PARSE "invalid record field: expected "fieldName: type" (got badentry)" @2:55
+# @expect error E_PARSE "invalid record field: expected "fieldName: type" (got badentry)" @2:46
 --- input.jh
 export def main() {
   const result = prompt "classify" returns { badentry }

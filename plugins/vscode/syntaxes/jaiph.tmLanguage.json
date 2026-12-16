@@ -544,7 +544,7 @@
     "prompt-triple-quoted": {
       "patterns": [
         {
-          "comment": "[export] prompt NAME(params) [use KEY …] = \"\"\"...\"\"\" [returns TYPE]",
+          "comment": "[export] prompt NAME(params) [use KEY …] = \"\"\"...\"\"\" [returns TYPE] — the closing \"\"\" ends the body; a trailing returns clause is scoped by the top-level patterns like any type.",
           "name": "meta.declaration.prompt.triple-quoted.jaiph",
           "begin": "\\b(?:(export)\\s+)?(prompt)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(\"\"\")\\s*$",
           "beginCaptures": {
@@ -557,10 +557,9 @@
             "7": { "name": "keyword.operator.assignment.jaiph" },
             "8": { "name": "punctuation.definition.string.begin.jaiph" }
           },
-          "end": "^\\s*(\"\"\")(?:\\s+(returns)\\b.*)?$",
+          "end": "^\\s*(\"\"\")",
           "endCaptures": {
-            "1": { "name": "punctuation.definition.string.end.jaiph" },
-            "2": { "name": "keyword.control.returns.jaiph" }
+            "1": { "name": "punctuation.definition.string.end.jaiph" }
           },
           "contentName": "string.unquoted.prompt.jaiph",
           "patterns": [{ "include": "#string-interpolation" }]
@@ -576,10 +575,9 @@
             "4": { "name": "keyword.control.command.jaiph" },
             "5": { "name": "punctuation.definition.string.begin.jaiph" }
           },
-          "end": "^\\s*(\"\"\")(?:\\s+(returns)\\b.*)?$",
+          "end": "^\\s*(\"\"\")",
           "endCaptures": {
-            "1": { "name": "punctuation.definition.string.end.jaiph" },
-            "2": { "name": "keyword.control.returns.jaiph" }
+            "1": { "name": "punctuation.definition.string.end.jaiph" }
           },
           "contentName": "string.unquoted.prompt.jaiph",
           "patterns": [{ "include": "#string-interpolation" }]
