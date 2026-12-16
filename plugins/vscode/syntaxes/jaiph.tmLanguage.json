@@ -56,7 +56,7 @@
             "4": { "name": "keyword.control.import.jaiph" },
             "5": { "name": "entity.name.namespace.jaiph" },
             "6": { "name": "keyword.control.use.jaiph" },
-            "7": { "name": "variable.other.env.jaiph" }
+            "7": { "name": "variable.other.constant.env.jaiph" }
           }
         },
         {
@@ -82,9 +82,11 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": { "name": "entity.name.tag.language.jaiph" },
+            "7": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "8": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.python.jaiph",
@@ -103,9 +105,11 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": { "name": "entity.name.tag.language.jaiph" },
+            "7": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "8": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.javascript.jaiph",
@@ -124,9 +128,11 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": { "name": "entity.name.tag.language.jaiph" },
+            "7": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "8": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.ruby.jaiph",
@@ -145,9 +151,11 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": { "name": "entity.name.tag.language.jaiph" },
+            "7": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "8": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.perl.jaiph",
@@ -166,9 +174,11 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": { "name": "entity.name.tag.language.jaiph" },
+            "7": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "8": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.lua.jaiph",
@@ -187,9 +197,11 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": { "name": "entity.name.tag.language.jaiph" },
+            "7": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "8": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.powershell.jaiph",
@@ -208,9 +220,11 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": { "name": "entity.name.tag.language.jaiph" },
+            "7": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "8": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.javascript.jaiph",
@@ -229,9 +243,11 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": { "name": "entity.name.tag.language.jaiph" },
+            "7": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "8": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.typescript.jaiph",
@@ -250,9 +266,11 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": { "name": "entity.name.tag.language.jaiph" },
+            "7": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "8": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.javascript.jaiph",
@@ -271,9 +289,11 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": { "name": "entity.name.tag.language.jaiph" },
+            "7": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "8": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.php.jaiph",
@@ -292,9 +312,11 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": { "name": "entity.name.tag.language.jaiph" },
+            "7": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "8": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.shell.jaiph",
@@ -316,7 +338,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "keyword.operator.assignment.jaiph" },
-            "4": { "name": "entity.name.tag.language.jaiph" },
+            "4": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "5": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "end": "^\\s*(''')(\\()(.*?)(\\))\\s*$",
@@ -337,7 +361,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "keyword.operator.assignment.jaiph" },
-            "4": { "name": "entity.name.tag.language.jaiph" },
+            "4": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "5": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "end": "^\\s*(''')(\\()(.*?)(\\))\\s*$",
@@ -358,7 +384,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "keyword.operator.assignment.jaiph" },
-            "4": { "name": "entity.name.tag.language.jaiph" },
+            "4": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "5": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "end": "^\\s*(''')(\\()(.*?)(\\))\\s*$",
@@ -379,7 +407,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "keyword.operator.assignment.jaiph" },
-            "4": { "name": "entity.name.tag.language.jaiph" },
+            "4": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "5": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "end": "^\\s*(''')(\\()(.*?)(\\))\\s*$",
@@ -400,7 +430,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "keyword.operator.assignment.jaiph" },
-            "4": { "name": "entity.name.tag.language.jaiph" },
+            "4": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "5": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "end": "^\\s*(''')(\\()(.*?)(\\))\\s*$",
@@ -421,7 +453,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "keyword.operator.assignment.jaiph" },
-            "4": { "name": "entity.name.tag.language.jaiph" },
+            "4": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "5": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "end": "^\\s*(''')(\\()(.*?)(\\))\\s*$",
@@ -442,7 +476,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "keyword.operator.assignment.jaiph" },
-            "4": { "name": "entity.name.tag.language.jaiph" },
+            "4": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "5": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "end": "^\\s*(''')(\\()(.*?)(\\))\\s*$",
@@ -463,7 +499,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "keyword.operator.assignment.jaiph" },
-            "4": { "name": "entity.name.tag.language.jaiph" },
+            "4": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "5": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "end": "^\\s*(''')(\\()(.*?)(\\))\\s*$",
@@ -484,7 +522,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "keyword.operator.assignment.jaiph" },
-            "4": { "name": "entity.name.tag.language.jaiph" },
+            "4": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "5": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "end": "^\\s*(''')(\\()(.*?)(\\))\\s*$",
@@ -505,7 +545,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "keyword.operator.assignment.jaiph" },
-            "4": { "name": "entity.name.tag.language.jaiph" },
+            "4": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "5": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "end": "^\\s*(''')(\\()(.*?)(\\))\\s*$",
@@ -526,7 +568,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "keyword.operator.assignment.jaiph" },
-            "4": { "name": "entity.name.tag.language.jaiph" },
+            "4": {
+              "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
+            },
             "5": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "end": "^\\s*(''')(\\()(.*?)(\\))\\s*$",
@@ -551,9 +595,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.prompt.jaiph" },
             "3": { "name": "entity.name.function.prompt.jaiph" },
-            "4": { "name": "variable.parameter.jaiph" },
+            "4": { "patterns": [{ "include": "#param-list" }] },
             "5": { "name": "keyword.control.use.jaiph" },
-            "6": { "name": "variable.other.env.jaiph" },
+            "6": { "name": "variable.other.constant.env.jaiph" },
             "7": { "name": "keyword.operator.assignment.jaiph" },
             "8": { "name": "punctuation.definition.string.begin.jaiph" }
           },
@@ -650,6 +694,16 @@
           }
         },
         {
+          "comment": "${CONST}: an ALL_CAPS name",
+          "name": "meta.interpolation.variable.jaiph",
+          "match": "(\\$\\{)([A-Z][A-Z0-9_]+)(\\})",
+          "captures": {
+            "1": { "name": "punctuation.definition.interpolation.begin.jaiph" },
+            "2": { "name": "variable.other.constant.jaiph" },
+            "3": { "name": "punctuation.definition.interpolation.end.jaiph" }
+          }
+        },
+        {
           "comment": "Variable: ${varName}",
           "name": "meta.interpolation.variable.jaiph",
           "match": "(\\$\\{)([A-Za-z_][A-Za-z0-9_]*)(\\})",
@@ -679,10 +733,10 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.def.jaiph" },
             "3": { "name": "entity.name.function.def.jaiph" },
-            "4": { "name": "variable.parameter.jaiph" },
+            "4": { "patterns": [{ "include": "#param-list" }] },
             "5": { "name": "punctuation.separator.type.jaiph" },
             "6": { "name": "punctuation.definition.array.begin.jaiph" },
-            "7": { "name": "entity.name.type.jaiph" },
+            "7": { "patterns": [{ "include": "#type-name" }] },
             "8": { "name": "punctuation.definition.array.end.jaiph" },
             "9": { "name": "keyword.operator.optional.jaiph" },
             "10": { "name": "punctuation.section.block.begin.jaiph" }
@@ -695,10 +749,10 @@
           "captures": {
             "1": { "name": "storage.type.def.jaiph" },
             "2": { "name": "entity.name.function.def.jaiph" },
-            "3": { "name": "variable.parameter.jaiph" },
+            "3": { "patterns": [{ "include": "#param-list" }] },
             "4": { "name": "punctuation.separator.type.jaiph" },
             "5": { "name": "punctuation.definition.array.begin.jaiph" },
-            "6": { "name": "entity.name.type.jaiph" },
+            "6": { "patterns": [{ "include": "#type-name" }] },
             "7": { "name": "punctuation.definition.array.end.jaiph" },
             "8": { "name": "keyword.operator.optional.jaiph" },
             "9": { "name": "punctuation.section.block.begin.jaiph" }
@@ -712,9 +766,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.prompt.jaiph" },
             "3": { "name": "entity.name.function.prompt.jaiph" },
-            "4": { "name": "variable.parameter.jaiph" },
+            "4": { "patterns": [{ "include": "#param-list" }] },
             "5": { "name": "keyword.control.use.jaiph" },
-            "6": { "name": "variable.other.env.jaiph" },
+            "6": { "name": "variable.other.constant.env.jaiph" },
             "7": { "name": "keyword.operator.assignment.jaiph" }
           }
         },
@@ -750,9 +804,11 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": { "name": "entity.name.tag.language.jaiph" },
+            "7": {
+              "name": "string.unquoted.script.jaiph meta.interpreter-tag.jaiph"
+            },
             "8": { "name": "string.unquoted.script.jaiph" }
           }
         },
@@ -765,7 +821,7 @@
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
             "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.env.jaiph" },
+            "5": { "name": "variable.other.constant.env.jaiph" },
             "6": { "name": "keyword.operator.assignment.jaiph" }
           }
         }
@@ -773,6 +829,21 @@
     },
     "variable-declaration": {
       "patterns": [
+        {
+          "comment": "top-level const NAME — a module constant",
+          "name": "meta.variable.jaiph",
+          "match": "^(const)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s*(:)\\s*(\\[)?\\s*((?:string|number|boolean)|(?:[a-z][A-Za-z0-9_]*\\.)?[A-Z][A-Za-z0-9_]*)\\s*(\\])?(\\?)?)?\\s*(=)",
+          "captures": {
+            "1": { "name": "storage.modifier.jaiph" },
+            "2": { "name": "variable.other.constant.jaiph" },
+            "3": { "name": "punctuation.separator.type.jaiph" },
+            "4": { "name": "punctuation.definition.array.begin.jaiph" },
+            "5": { "patterns": [{ "include": "#type-name" }] },
+            "6": { "name": "punctuation.definition.array.end.jaiph" },
+            "7": { "name": "keyword.operator.optional.jaiph" },
+            "8": { "name": "keyword.operator.assignment.jaiph" }
+          }
+        },
         {
           "comment": "const NAME [: Type[?]] =",
           "name": "meta.variable.jaiph",
@@ -782,7 +853,7 @@
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "punctuation.separator.type.jaiph" },
             "4": { "name": "punctuation.definition.array.begin.jaiph" },
-            "5": { "name": "entity.name.type.jaiph" },
+            "5": { "patterns": [{ "include": "#type-name" }] },
             "6": { "name": "punctuation.definition.array.end.jaiph" },
             "7": { "name": "keyword.operator.optional.jaiph" },
             "8": { "name": "keyword.operator.assignment.jaiph" }
@@ -799,7 +870,7 @@
           "captures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.type.jaiph" },
-            "3": { "name": "entity.name.type.jaiph" },
+            "3": { "patterns": [{ "include": "#type-name" }] },
             "4": { "name": "keyword.operator.assignment.jaiph" }
           }
         }
@@ -810,11 +881,11 @@
         {
           "comment": "A `: Type` annotation inside a type-declaration record body: scalars (string/number/boolean) or an uppercase/namespaced type name, optionally an array `[Type]` and/or optional `Type?`. A record LITERAL field value (`n: \"a\"`, `label: build()`) stays unmatched — its value is never a scalar keyword or an uppercase name.",
           "name": "meta.type.annotation.jaiph",
-          "match": "(:)\\s*(\\[)?\\s*((?:string|number|boolean)|(?:[a-z][A-Za-z0-9_]*\\.)?[A-Z][A-Za-z0-9_]*)\\s*(\\])?(\\?)?",
+          "match": "(:)\\s*(\\[)?\\s*((?:string|number|boolean)|(?:[a-z][A-Za-z0-9_]*\\.)?(?![A-Z][A-Z0-9_]+\\b)[A-Z][A-Za-z0-9_]*)\\s*(\\])?(\\?)?",
           "captures": {
             "1": { "name": "punctuation.separator.type.jaiph" },
             "2": { "name": "punctuation.definition.array.begin.jaiph" },
-            "3": { "name": "entity.name.type.jaiph" },
+            "3": { "patterns": [{ "include": "#type-name" }] },
             "4": { "name": "punctuation.definition.array.end.jaiph" },
             "5": { "name": "keyword.operator.optional.jaiph" }
           }
@@ -1087,7 +1158,7 @@
           "match": "\\b(returns)\\s+((?:[A-Za-z_][A-Za-z0-9_]*\\.)?[A-Za-z_][A-Za-z0-9_]*)\\b",
           "captures": {
             "1": { "name": "keyword.control.returns.jaiph" },
-            "2": { "name": "entity.name.type.jaiph" }
+            "2": { "patterns": [{ "include": "#type-name" }] }
           }
         },
         {
@@ -1103,7 +1174,12 @@
     "constants": {
       "patterns": [
         { "name": "constant.language.boolean.jaiph", "match": "\\b(true|false)\\b" },
-        { "name": "constant.numeric.integer.jaiph", "match": "\\b([0-9]+)\\b" }
+        { "name": "constant.numeric.integer.jaiph", "match": "\\b([0-9]+)\\b" },
+        {
+          "comment": "ALL_CAPS name (two or more characters): an env key or module constant",
+          "name": "variable.other.constant.jaiph",
+          "match": "\\b[A-Z][A-Z0-9_]+\\b"
+        }
       ]
     },
     "inline-script-oneline": {
@@ -1116,7 +1192,9 @@
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "variable.other.jaiph" },
             "3": { "name": "keyword.operator.assignment.jaiph" },
-            "4": { "name": "entity.name.tag.language.jaiph" },
+            "4": {
+              "name": "string.unquoted.script.jaiph meta.interpreter-tag.jaiph"
+            },
             "5": { "name": "string.unquoted.script.jaiph" },
             "6": { "name": "punctuation.section.parens.begin.jaiph" },
             "7": { "name": "variable.parameter.jaiph" },
@@ -1137,6 +1215,16 @@
             "3": { "name": "punctuation.accessor.dot.jaiph" },
             "4": { "name": "variable.other.member.jaiph" },
             "5": { "name": "punctuation.definition.variable.end.jaiph" }
+          }
+        },
+        {
+          "comment": "${CONST}: an ALL_CAPS name",
+          "name": "meta.interpolation.variable.jaiph",
+          "match": "(\\$\\{)([A-Z][A-Z0-9_]+)(\\})",
+          "captures": {
+            "1": { "name": "punctuation.definition.variable.begin.jaiph" },
+            "2": { "name": "variable.other.constant.jaiph" },
+            "3": { "name": "punctuation.definition.variable.end.jaiph" }
           }
         },
         {
@@ -1192,6 +1280,56 @@
         { "name": "keyword.operator.assignment.jaiph", "match": "(?<![<>=!])=(?![>=~])" },
         { "name": "punctuation.section.block.begin.jaiph", "match": "\\{" },
         { "name": "punctuation.section.block.end.jaiph", "match": "\\}" }
+      ]
+    },
+    "type-name": {
+      "patterns": [
+        {
+          "comment": "scalar builtins",
+          "match": "\\b(?:string|number|boolean)\\b",
+          "name": "entity.name.type.jaiph support.type.primitive.jaiph"
+        },
+        {
+          "comment": "named / imported type",
+          "match": "[A-Za-z_][A-Za-z0-9_.]*",
+          "name": "entity.name.type.jaiph"
+        }
+      ]
+    },
+    "param-list": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.jaiph",
+          "match": "\"(?:[^\"\\\\]|\\\\.)*\""
+        },
+        {
+          "comment": "name: [T]? — the type after the colon",
+          "match": "(:)\\s*(\\[*)\\s*((?:[A-Za-z_][A-Za-z0-9_]*\\.)?[A-Za-z_][A-Za-z0-9_]*)\\s*(\\]*)(\\?)?",
+          "captures": {
+            "1": { "name": "punctuation.separator.type.jaiph" },
+            "2": { "name": "punctuation.definition.array.begin.jaiph" },
+            "3": { "patterns": [{ "include": "#type-name" }] },
+            "4": { "name": "punctuation.definition.array.end.jaiph" },
+            "5": { "name": "keyword.operator.optional.jaiph" }
+          }
+        },
+        { "name": "keyword.operator.assignment.jaiph", "match": "=" },
+        {
+          "name": "constant.language.boolean.jaiph",
+          "match": "\\b(?:true|false)\\b"
+        },
+        {
+          "name": "constant.numeric.jaiph",
+          "match": "-?\\b[0-9]+(?:\\.[0-9]+)?\\b"
+        },
+        {
+          "name": "variable.other.constant.jaiph",
+          "match": "\\b[A-Z][A-Z0-9_]+\\b"
+        },
+        {
+          "name": "variable.parameter.jaiph",
+          "match": "[A-Za-z_][A-Za-z0-9_]*"
+        }
       ]
     }
   }

@@ -46,6 +46,8 @@
     --hl-comment: #6e7781;
     --hl-variable: #0969da;
     --hl-operator: #24292f;
+    --hl-type: #953800;
+    --hl-constant: #116329;
 
     /* Run output */
     --run-fail: #cf222e;
@@ -95,6 +97,8 @@
     --hl-comment: #8b949e;
     --hl-variable: #79c0ff;
     --hl-operator: #c9d1d9;
+    --hl-type: #ffa657;
+    --hl-constant: #7ee787;
 
     /* Run output */
     --run-fail: #ff7b72;
@@ -1305,6 +1309,16 @@ pre code .code-line::before {
 /* Operator */
 .ralph-operator {
     color: var(--hl-operator);
+}
+
+/* Type names: declared / imported types and the string, number, boolean builtins */
+.ralph-type {
+    color: var(--hl-type);
+}
+
+/* Constants: module consts, ALL_CAPS names, and env keys after `use` */
+.ralph-constant {
+    color: var(--hl-constant);
 }
 
 /* ── Doc-page navigation ── */

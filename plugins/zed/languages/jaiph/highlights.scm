@@ -20,11 +20,11 @@
   (quote_script)
 ] @string
 
-; Interpreter tag before a script body: `python3'''` … `'''`, `node'…'`.
-; Placed after the string rule so the tag, not the string scope, wins on the
-; tag's range inside a tagged one-line `quote_script`.
-(fenced_block language: (language) @tag)
-(quote_script language: (language) @tag)
+; Fenced script delimiters and their interpreter tag: `python3'''` … `'''`. The
+; tag is coloured like the fence it opens, as the one-line `node'…'` tag already
+; is (it sits inside the @string `quote_script`). The body is injected.
+(fenced_block "'''" @string)
+(fenced_block language: (language) @string)
 
 (regex) @string.regex
 
@@ -50,7 +50,13 @@
 ; type scope wins for those names (a later match overrides an earlier one). The
 ; callee rules below still win, so an uppercase call target stays a function.
 ((identifier) @type
-  (#match? @type "^[A-Z]"))
+  (#match? @type "^[A-Z]")
+  (#not-match? @type "^[A-Z][A-Z0-9_]+$"))
+
+; An ALL_CAPS name of two or more characters is a constant: an env key after
+; `use`, or a module `const` such as `LIMIT`. Never a type (excluded above).
+((identifier) @constant
+  (#match? @constant "^[A-Z][A-Z0-9_]+$"))
 
 ((identifier) @type.builtin
   (#match? @type.builtin "^(string|number|boolean)$"))
