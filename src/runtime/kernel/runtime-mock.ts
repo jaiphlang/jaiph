@@ -13,7 +13,6 @@ import type { Def, StepDef, TypeRef } from "../../types";
 import type { TypeExpr } from "../../prompt-schema";
 import { expandType, expandErrorMessage } from "../../type-world";
 import {
-  canonicalText,
   checkScriptText,
   checkValue,
   scriptReturnsLabel,
@@ -235,59 +234,17 @@ export function executeMockShellBody(deps: {
 // absent `: T?` return.
 
 /**
- * A scalar the runtime holds as text (a `number` / `boolean` parameter, loop
- * variable, or call result bound by name) reads back as its JSON value where `T`
- * declares that scalar: `"3"` → `3`, `"true"` → `true`. Only the exact canonical
- * text converts, so any other string stays a string and fails the check. Returns
- * `v` itself (no copy) when nothing converts.
- */
-function textScalarsToJson(v: RecordValue, type: TypeExpr): RecordValue {
-  if (typeof v === "string" && type.kind === "scalar") {
-    if (type.type === "boolean" && (v === "true" || v === "false")) return v === "true";
-    if (type.type === "number" && v.trim() !== "" && String(Number(v)) === v) return Number(v);
-    return v;
-  }
-  if (Array.isArray(v) && type.kind === "array") {
-    let out: RecordValue[] | undefined;
-    for (let i = 0; i < v.length; i += 1) {
-      const el = textScalarsToJson(v[i]!, type.element);
-      if (el !== v[i] && out === undefined) out = v.slice(0, i);
-      out?.push(el);
-    }
-    return out ?? v;
-  }
-  if (v !== null && typeof v === "object" && !Array.isArray(v) && type.kind === "record") {
-    const keys = Object.keys(v);
-    const converted = keys.map((key) => {
-      const field = type.fields.find((f) => f.name === key);
-      return field ? textScalarsToJson(v[key]!, field.type) : v[key]!;
-    });
-    if (converted.every((value, i) => value === v[keys[i]!])) return v;
-    const out: { [key: string]: RecordValue } = {};
-    keys.forEach((key, i) => {
-      Object.defineProperty(out, key, { value: converted[i]!, writable: true, enumerable: true, configurable: true });
-    });
-    return out;
-  }
-  return v;
-}
-
-/**
  * Check a completed typed def's `returnRecord` against its declared type. On a
- * match the record (with text-held scalars read as JSON) rides on; a mismatch
- * fails the def naming the field: `def "copy" returns C: ok expected boolean, got string`.
+ * match the record rides on unchanged; a mismatch fails the def naming the field:
+ * `def "copy" returns C: ok expected boolean, got string`.
  */
 export function checkDefReturn(world: TypeWorld, def: Def, filePath: string, r: StepResult): StepResult {
   if (r.status !== 0 || def.returnType === undefined || r.returnRecord === undefined) return r;
   const expanded = expandType(def.returnType, filePath, world);
   // An unresolvable type is a compile-time error; an unchecked `--raw` run passes through.
   if (!expanded.ok) return r;
-  const value = textScalarsToJson(r.returnRecord, expanded.type);
-  const checked = checkValue(value, expanded.type, "script");
-  if (checked.ok) {
-    // A converted text scalar changes the canonical JSON the return value carries.
-    return value === r.returnRecord ? r : { ...r, returnRecord: value, returnValue: canonicalText(value) };
-  }
+  const checked = checkValue(r.returnRecord, expanded.type, "script");
+  if (checked.ok) return r;
   const typeName = def.returnType.kind === "type_ref" ? def.returnType.name : "its declared type";
   return { ...r, status: 1, error: `def "${def.name}" returns ${typeName}: ${checked.message}` };
 }

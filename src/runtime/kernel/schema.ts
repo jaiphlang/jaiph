@@ -315,6 +315,7 @@ export function entryWireArg(type: TypeExpr, value: RecordValue): string {
 export interface EntryBindScope {
   vars: Map<string, string>;
   records?: Map<string, RecordValue>;
+  scalars?: Map<string, ScalarValue>;
 }
 
 // --- `jaiph test` bindings: a test block's consts, captures, and field reads,
@@ -361,15 +362,12 @@ export type TestCallResult = {
 /** A `jaiph test` field read's value: a record / array as `record` plus its canonical text. */
 export type TestReadResult = { ok: true; text: string; record?: RecordValue } | { ok: false; error: string; status?: number };
 
-/** Bind one checked typed parameter: a record / array into `records`, a scalar into `vars`. */
+/** Bind one checked typed parameter: a record / array into `records`, a number / boolean typed (see {@link bindValue}). */
 function bindCheckedParam(scope: EntryBindScope, name: string, value: RecordValue, type: TypeExpr): void {
   if (type.kind === "record") {
     bindTypedCapture((scope.records ??= new Map()), scope.vars, name, value as { [key: string]: RecordValue }, type.fields);
-  } else if (value !== null && typeof value === "object") {
-    (scope.records ??= new Map()).set(name, value);
-    scope.vars.delete(name);
   } else {
-    scope.vars.set(name, canonicalText(value));
+    bindValue(scope, name, value);
   }
 }
 
@@ -570,6 +568,34 @@ export function bindTypedCapture(
       vars.set(key, String(record[field.name]));
     }
   }
+}
+
+/** A `number` / `boolean` binding's typed value, held next to its text (runtime `Scope.scalars`). */
+export type ScalarValue = number | boolean;
+
+/**
+ * Bind `name` to a typed value: a record / array into `records`; a number /
+ * boolean as its canonical text in `vars` plus the value itself in `scalars`, so
+ * a copy by name keeps the JSON type while every text read is unchanged; a string
+ * as text only. The name is cleared from the other maps, so a rebind never leaves
+ * a stale value of the wrong kind.
+ */
+export function bindValue(scope: EntryBindScope, name: string, value: RecordValue): void {
+  if (value !== null && typeof value === "object") {
+    (scope.records ??= new Map()).set(name, value);
+    scope.vars.delete(name);
+    scope.scalars?.delete(name);
+    return;
+  }
+  bindText(scope, name, canonicalText(value));
+  if (typeof value === "number" || typeof value === "boolean") (scope.scalars ??= new Map()).set(name, value);
+}
+
+/** Bind `name` to plain text in `vars`, clearing any record / typed-scalar binding of it. */
+export function bindText(scope: EntryBindScope, name: string, text: string): void {
+  scope.records?.delete(name);
+  scope.scalars?.delete(name);
+  scope.vars.set(name, text);
 }
 
 /** A record value as text: a record / array widens to canonical JSON, a scalar to its text. */

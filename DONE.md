@@ -3371,3 +3371,55 @@ Both lines fail with `E_VALIDATE default for "e": "" is not one of "a" | "b"`, a
 
 - Compiler tests: the example above compiles. `f()` returns `none`, and the log shows `e is `.
 - Compiler test: `g(e ?? "c")` where `g(x: E)` is still `E_VALIDATE` and names `"c"`.
+
+## Store number and boolean values with their type instead of converting text
+
+Completed: 2026-12-16
+
+The runtime stores every scalar as text in `Scope.vars` (`Map<string, string>`), so a `number` or `boolean` value loses its type when it is bound to a name. Code that needs the JSON type converts the text back afterwards, at several separate sites, each covering only some cases. Store the typed value at bind time and remove the conversions.
+
+### Current behavior
+
+Where typed scalars become text:
+
+- `bindCheckedParam` in `src/runtime/kernel/schema.ts` binds a `number` / `boolean` parameter as `scope.vars.set(name, canonicalText(value))`.
+- `bindIterVar` in `src/runtime/kernel/node-workflow-runtime.ts` binds a `for` loop's scalar element the same way.
+- The comprehension and `fold` element binding (`bindCapture(…, canonicalText(element))` in the same file) does too.
+
+Where the text is converted back, each with its own rule:
+
+- `textScalarsToJson` in `src/runtime/kernel/runtime-mock.ts`. `checkDefReturn` uses it only when a def declares a return type, and it converts only the exact canonical text (`"3"`, `"true"`).
+- `typedCoalesceScalar` in `src/runtime/kernel/build-literal.ts` handles `x ?? <number/boolean literal>`.
+- The record-leaf case in `buildFieldValue` (same file) handles `{ n: r.n }`.
+
+The result is that a copied value's JSON type depends on the path it took:
+
+```jaiph
+def show(n: number, ok: boolean, nums: [number]) {
+  const y = { n: n, ok: ok }
+  log "${y}"                 # {"n":"3","ok":"true"}  — text, not 3 / true
+  const z = [v for v in nums]
+  log "${z}"                 # ["1","2"]  — text, though nums is [1,2]
+}
+```
+
+The same literal inside a def that declares a return type comes out as `{"n":3,"ok":true}`, because `checkDefReturn` converts it.
+
+### Required behavior
+
+- A name bound to a `number` or `boolean` value keeps that JSON type in the scope: a parameter, a `for` / comprehension / `fold` element, and a `const` bound from a typed scalar (`const m = n`, `const b = r.ok`). Pick the representation: an out-of-band typed-scalar map next to `vars` / `records` / `absent`, or widening the stored value type. Copy it everywhere the scope is cloned (`blockChildScope` and the other places that clone `records` and `absent`).
+- Every read that wants text gets the same text as today: interpolation (`${n}`), script and shell arguments, env exports, `if` / `match` subjects, numeric comparisons, index names (`xs[i]`), and `jaiph test` reads. `canonicalText` of the value is the text.
+- A record or array literal, a comprehension, a `send` payload, and a def return all copy the typed value: `{ n: n, ok: ok }` is `{"n":3,"ok":true}` and `[v for v in nums]` is `[1,2]`, with or without a declared return type.
+- Remove the conversions this makes redundant: `textScalarsToJson` and its use in `checkDefReturn` (keep the `checkValue` check itself), the text branch of `typedCoalesceScalar`, and anything else that rebuilds a scalar's type by parsing its text. A string that only looks like a number (a `string` parameter holding `"3"`) must stay a string.
+- No change for `string` values, records, arrays, handles or absent optionals.
+
+### Acceptance
+
+- Runtime tests (extend `src/runtime/kernel/node-workflow-runtime.literal-scalar-type.test.ts`):
+  - the example above logs `{"n":3,"ok":true}` and `[1,2]` in an untyped def;
+  - `{ n: count ?? 0 }` on a `count: number?` parameter is a number both when passed and when left off;
+  - a `string` parameter holding `"3"` copies as `"3"`;
+  - a typed def returning a string where its type says `boolean` still fails, naming the field.
+- Interpolation, script arguments, `if n > 2`, and `xs[i]` with `i: number` behave exactly as before; the existing tests for each must pass unchanged.
+- `grep -rn "textScalarsToJson" src` is empty.
+- An Unreleased CHANGELOG entry says that a `number` / `boolean` parameter or loop variable copied by name now keeps its JSON type in an untyped def (0.17.0 copied it as text). Do not edit the released 0.17.0 notes.

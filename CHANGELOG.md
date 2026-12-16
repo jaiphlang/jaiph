@@ -1,3 +1,9 @@
+# Unreleased
+
+## All changes
+
+- **Language — a `number` or `boolean` copied by name keeps its JSON type.** In 0.17.0 a `number` / `boolean` parameter or loop variable copied by bare name into a record or array literal was copied as text in a def without a declared return type: `{ n: n, ok: ok }` gave `{"n":"3","ok":"true"}` and `[v for v in nums]` gave `["1","2"]`, while the same literal in a typed def gave `{"n":3,"ok":true}`. Now the runtime keeps the value's type when it binds the name (a parameter, a `for` / comprehension / `fold` element, `const m = n`, `const b = r.ok`), so the copy is `{"n":3,"ok":true}` and `[1,2]` in any def. Text reads (`${n}`, script arguments, conditions, `xs[i]`) are unchanged, and a `string` parameter holding `"3"` still copies as `"3"`. A typed def that returns such a string where its type says `number` or `boolean` now fails the runtime return check, because the runtime no longer converts the text to a number or boolean. See [Language — record literals](docs/language.md#record-literals). Tests: `src/runtime/kernel/node-workflow-runtime.literal-scalar-type.test.ts`.
+
 # 0.17.0
 
 ## Summary
