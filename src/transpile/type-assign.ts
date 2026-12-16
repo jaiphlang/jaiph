@@ -17,7 +17,7 @@
  * here.
  */
 
-import type { ScalarType, TypeExpr, TypeField } from "../prompt-schema";
+import { unwrapOptional, type ScalarType, type TypeExpr, type TypeField } from "../prompt-schema";
 
 /** A field of an inferred record literal. */
 export interface InferField {
@@ -45,9 +45,8 @@ export function widen(t: TypeExpr): InferType {
   if (t.kind === "scalar") return { kind: "scalar", type: t.type };
   if (t.kind === "enum") return { kind: "enum", values: t.values };
   if (t.kind === "array") return { kind: "array", element: widen(t.element) };
-  if (t.kind === "record") {
-    return { kind: "record", fields: t.fields.map((f) => ({ name: f.name, optional: f.optional, type: widen(f.type) })) };
-  }
+  if (t.kind === "optional") return widen(t.type);
+  if (t.kind === "record") return { kind: "record", fields: widenFields(t.fields) };
   // type_ref should have been expanded; treat as an opaque string so a stray one
   // never crashes the checker (the validator reports the unresolved ref itself).
   return { kind: "scalar", type: "string" };
@@ -67,6 +66,7 @@ function describeTarget(t: TypeExpr): string {
   if (t.kind === "enum") return `one of ${t.values.map((v) => `"${v}"`).join(" | ")}`;
   if (t.kind === "record") return "an object";
   if (t.kind === "array") return "an array";
+  if (t.kind === "optional") return describeTarget(t.type);
   return t.alias ? `${t.alias}.${t.name}` : t.name;
 }
 
@@ -86,6 +86,8 @@ function expected(path: string, target: TypeExpr, source: InferType): AssignResu
  * Each row of the design's assignability table is one branch below.
  */
 export function assignable(source: InferType, target: TypeExpr, path = ""): AssignResult {
+  // An optional slot accepts a value of its definite type.
+  if (target.kind === "optional") return assignable(source, target.type, path);
   // `[]` fills any array; nothing else fills an array via this clause.
   if (source.kind === "empty_array") {
     return target.kind === "array" ? { ok: true } : expected(path, target, source);
@@ -138,7 +140,7 @@ export function assignable(source: InferType, target: TypeExpr, path = ""): Assi
       const sf = srcByName.get(tf.name);
       const fp = path ? `${path}.${tf.name}` : tf.name;
       if (sf === undefined) {
-        if (tf.optional) continue;
+        if (unwrapOptional(tf.type).optional) continue;
         return fail(path, `missing required field "${tf.name}"`);
       }
       const r = assignable(sf.type, tf.type, fp);
@@ -152,5 +154,8 @@ export function assignable(source: InferType, target: TypeExpr, path = ""): Assi
 
 /** A {@link TypeField} list as {@link InferField}s (used when a source is a named type). */
 export function widenFields(fields: TypeField[]): InferField[] {
-  return fields.map((f) => ({ name: f.name, optional: f.optional, type: widen(f.type) }));
+  return fields.map((f) => {
+    const { type, optional } = unwrapOptional(f.type);
+    return { name: f.name, optional, type: widen(type) };
+  });
 }

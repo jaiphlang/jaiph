@@ -805,7 +805,7 @@ describe("emitModule", () => {
   it("formats prompt with returns", () => {
     const source = [
       "export def main() {",
-      "  const result = prompt \"classify\" returns \"{ role: string }\"",
+      "  const result = prompt \"classify\" returns { role: string }",
       "  log result",
       "}",
       "",
@@ -824,13 +824,13 @@ describe("emitModule", () => {
       "",
     ].join("\n");
     assert.equal(roundTrip(source), source);
-    assert.equal(roundTrip(`script names = 'cat x' returns "[string]"\n`), "script names = 'cat x' returns [string]\n");
+    assert.equal(roundTrip(`script names = 'cat x' returns [string]\n`), "script names = 'cat x' returns [string]\n");
   });
 
   it("keeps a prompt's list schema quoted (a prompt has no unquoted list form)", () => {
     const source = [
       "export def main() {",
-      '  const xs = prompt "list" returns "[string]"',
+      '  const xs = prompt "list" returns [string]',
       "}",
       "",
     ].join("\n");
@@ -843,7 +843,7 @@ describe("emitModule", () => {
       "returns R",
       "",
       "script py = python3'print(1)'",
-      'returns "{ a: number }"',
+      'returns { a: number }',
       "",
       "script same = 'cat x' returns R",
       "",
@@ -1068,7 +1068,7 @@ describe("emitModule", () => {
   it("preserves bare dotted identifier return (does not rewrite as ${base.field})", () => {
     const source = [
       "export def main() {",
-      '  const r = prompt "go" returns "{ ok: bool }"',
+      '  const r = prompt "go" returns { ok: bool }',
       "  return r.ok",
       "}",
       "",

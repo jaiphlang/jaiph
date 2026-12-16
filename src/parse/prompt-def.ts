@@ -1,8 +1,8 @@
 import type { CoalesceDefault, PromptDef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import { createTrivia, type Trivia } from "./trivia";
-import { fail, parseParamList } from "./core";
-import { parseParamDefault } from "./param-default";
+import { fail } from "./core";
+import { closingParen, parseParamList } from "./param-list";
 import { parsePromptStep } from "./prompt";
 import { declHead, isPunct, type BodyCursor } from "./body-cursor";
 import { parseUseClauseKeys, useClauseAndEquals } from "./scripts";
@@ -15,7 +15,7 @@ import { parseUseClauseKeys, useClauseAndEquals } from "./scripts";
  *     multi
  *     line
  *   """
- *   returns "{ ... }"
+ *   returns { ... }
  *
  * The RHS uses the same body forms as a `prompt` step (double-quoted single
  * line or `"""…"""`), reusing `parsePromptStep`. The identifier-as-body form is
@@ -37,11 +37,12 @@ export function parsePromptDefBlock(
   // [export] prompt name (params) [use KEY …] = rhs. The parameter list runs
   // to the first `)` on the line.
   const head = declHead(toks, "prompt");
-  const open = head?.name.kind === "ident" ? toks[head.at + 2] : undefined;
-  const close = isPunct(open, "(") ? raw.indexOf(")", open!.col) : -1;
+  const openIdx = head?.name.kind === "ident" && isPunct(toks[head.at + 2], "(") ? head.at + 2 : -1;
+  const closeIdx = openIdx === -1 ? -1 : closingParen(toks, openIdx);
+  const close = closeIdx === -1 ? -1 : toks[closeIdx]!.col - 1;
   const eq = close === -1 ? null : useClauseAndEquals(raw, close + 1);
   if (!head || !eq) {
-    if (isPunct(open, "(")) {
+    if (openIdx !== -1) {
       fail(
         filePath,
         'named prompt definitions require = after the parameter list: prompt name(params) = "..."',
@@ -62,21 +63,16 @@ export function parsePromptDefBlock(
   // parameter defaults) may carry a type, since a default needs one to be checked.
   const paramTypes: Record<string, TypeExpr> = {};
   const paramDefaults: Record<string, CoalesceDefault> = {};
-  const params = parseParamList(
-    filePath,
-    raw.slice(open!.col, close),
-    lineNo,
-    open!.col + 1,
-    (_name, _typeText, typeLineNo) => {
-      fail(filePath, "prompt parameters are text", typeLineNo);
-    },
-    (paramName, typeText, defaultText, defLineNo, col, defaultCol) => {
-      const { type, value } = parseParamDefault(filePath, paramName, typeText, defaultText, defLineNo, col, defaultCol);
-      paramTypes[paramName] = type;
-      paramDefaults[paramName] = value;
-    },
-    { lenientNames: true },
-  );
+  const decls = parseParamList(filePath, raw, toks.slice(openIdx + 1, closeIdx), lineNo, {
+    types: "prompt parameters are text",
+    defaults: true,
+    lenientNames: true,
+  });
+  for (const p of decls) {
+    if (p.type !== undefined) paramTypes[p.name] = p.type;
+    if (p.default !== undefined) paramDefaults[p.name] = p.default;
+  }
+  const params = decls.map((p) => p.name);
   const useKeys = eq.use !== undefined ? parseUseClauseKeys(filePath, eq.use, lineNo) : undefined;
   const rhs = raw.slice(eq.afterEq).trim();
 
@@ -109,7 +105,6 @@ export function parsePromptDefBlock(
     comments: pendingComments,
     raw: body.raw,
     ...(body.returns !== undefined ? { returns: body.returns } : {}),
-    ...(body.returnsRef !== undefined ? { returnsRef: body.returnsRef } : {}),
     ...(useKeys ? { use: useKeys } : {}),
     loc: { line: lineNo, col: 1 },
   };

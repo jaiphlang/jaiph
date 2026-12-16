@@ -1,6 +1,6 @@
 import type { NodeTrivia, Trivia } from "../parser";
-import type { TypeExpr } from "../prompt-schema";
-import type { Arg, Coalesce, CoalesceDefault, CondCall, CondOperand, Condition, Expr, StepDef, TypeRef } from "../types";
+import { printType, type TypeExpr } from "../prompt-schema";
+import type { Arg, Coalesce, CoalesceDefault, CondCall, CondOperand, Condition, Expr, StepDef } from "../types";
 
 // Small formatter helpers shared by the module/declaration emitter (`emit.ts`)
 // and the step/expression emitter (`emit-steps.ts`). Kept in a dependency-free
@@ -120,17 +120,15 @@ export function emitCondition(cond: Condition): string {
 /**
  * Render a postfix fold's value: the `SOURCE fold (acc: T = init, x) {` head line
  * plus the body (rendered by `renderBody`, the step emitter's `emitSteps`) and the
- * closing `}` at `ci`. `renderType` renders the accumulator type (the step
- * emitter's `renderTypeInline`), kept a callback so this leaf stays off `emit-decls`.
+ * closing `}` at `ci`. The accumulator type prints through the one type printer.
  */
 export function emitFold(
   expr: Extract<Expr, { kind: "fold" }>,
-  renderType: (t: TypeExpr) => string,
   renderBody: (body: StepDef[]) => string[],
   ci: string,
 ): ValueLines {
   const src = expr.coalesce ? emitCoalesce(expr.coalesce) : expr.sourceVar;
-  const acc = `${expr.accName}: ${renderType(expr.accType)}${expr.accTypeOptional ? "?" : ""}`;
+  const acc = `${expr.accName}: ${printType(expr.accType)}`;
   const head = `${src} fold (${acc} = ${emitCoalesceDefault(expr.init)}, ${expr.elemName}) {`;
   return { head, tail: [...renderBody(expr.body), `${ci}}`] };
 }
@@ -236,34 +234,12 @@ export function decodeTripleQuotedInner(raw: string): string {
   return raw.slice(1, -1).replace(/\\"/g, '"');
 }
 
-/** Render a `returns <TypeName>` / `returns <alias>.<TypeName>` reference. */
-export function typeRefText(ref: TypeRef): string {
-  return ref.alias !== undefined ? `${ref.alias}.${ref.name}` : ref.name;
-}
-
 /**
- * Render a prompt's `returns` clause: an unquoted `returns <TypeName>` when it
- * names a type, or `returns "<schema>"`. The AST stores the schema with its
- * inner quotes decoded (the parser undoes `\"` → `"`); re-escape them so a
- * string enum (`status: "a" | "b"`) round-trips. Returns `""` when there is no
- * `returns`.
+ * Render a `returns` clause (`returns <type>`) through the one type printer;
+ * `""` when there is no `returns`.
  */
-export function returnsClause(spec: { returns?: string; returnsRef?: TypeRef }, prefix = " "): string {
-  if (spec.returnsRef !== undefined) return `${prefix}returns ${typeRefText(spec.returnsRef)}`;
-  if (!spec.returns) return "";
-  return `${prefix}returns "${spec.returns.replace(/"/g, '\\"')}"`;
-}
-
-/**
- * Render a script's `returns` clause: like {@link returnsClause}, but a list
- * schema prints unquoted (`returns [T]`), its canonical form. Only scripts
- * accept that form; a prompt's parser takes a quoted schema or a type name.
- */
-export function scriptReturnsClause(spec: { returns?: string; returnsRef?: TypeRef }, prefix = " "): string {
-  if (spec.returnsRef === undefined && spec.returns?.trim().startsWith("[")) {
-    return `${prefix}returns ${spec.returns.trim()}`;
-  }
-  return returnsClause(spec, prefix);
+export function returnsClause(spec: { returns?: TypeExpr }, prefix = " "): string {
+  return spec.returns !== undefined ? `${prefix}returns ${printType(spec.returns)}` : "";
 }
 
 export function emitRef(

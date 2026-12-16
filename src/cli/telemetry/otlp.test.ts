@@ -318,7 +318,7 @@ function writeFailedJournal(dir: string): void {
 }
 
 // Finding H-3: a tampered journal is never exported — verification runs before
-// any POST, so a broken chain returns "failed" without touching the network.
+// any POST, so a broken chain returns failed without touching the network.
 test("exportOtlpTraces: hard-fails without POSTing when the journal chain fails verification", async () => {
   const dir = mkdtempSync(join(tmpdir(), "jaiph-otlp-tamper-"));
   try {

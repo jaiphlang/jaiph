@@ -6,7 +6,8 @@
 
 import type { TestBlockDef } from "../types";
 import { createTrivia, type Trivia } from "./trivia";
-import { fail, parseParamList, rejectRemovedEscapes, SINGLE_QUOTE_MESSAGE, stripQuotes } from "./core";
+import { fail, rejectRemovedEscapes, SINGLE_QUOTE_MESSAGE, stripQuotes } from "./core";
+import { parseParamList } from "./param-list";
 import { parseMatchArms } from "./match";
 import { parseCompactMatchArms } from "./match-arms";
 import type { MatchArmDef } from "../types";
@@ -57,8 +58,8 @@ function parseMockHeader(t: TestLine, kind: "def" | "script"): { ref: string; pa
   if (!isPunct(t.toks[closeAt], ")") || closeAt !== t.toks.length - 2 || !isPunct(t.toks[closeAt + 1], "{")) {
     return null;
   }
-  const inner = t.raw.slice(next!.col, t.toks[closeAt]!.col - 1);
-  return { ref: ref.ref, params: inner.trim() ? parseParamList(t.filePath, inner, t.lineNo) : [] };
+  const params = parseParamList(t.filePath, t.raw, t.toks.slice(ref.next + 1, closeAt), t.lineNo);
+  return { ref: ref.ref, params: params.map((p) => p.name) };
 }
 
 /** Finish a `mock prompt { … }` block (multiline or compact): guard arm count, reject removed escapes, build the step. */

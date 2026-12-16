@@ -7,7 +7,7 @@
 // `validate-expr` dispatcher, injected to avoid an import cycle with it).
 
 import type { CondCall, CondCompare, Condition, Expr } from "../types";
-import type { TypeExpr } from "../prompt-schema";
+import { unwrapOptional, type TypeExpr } from "../prompt-schema";
 import { expandType } from "../type-world";
 import { checkCoalesceDefault } from "./validate-coalesce";
 import {
@@ -50,13 +50,14 @@ export function validateCondition(cond: Condition, loc: Loc, ctx: ValidatorCtx, 
 function callReturn(ref: string, ctx: ValidatorCtx): { type: TypeExpr; optional: boolean } | undefined {
   const local = ctx.refCtx.localDefsByName?.get(ref);
   const spec = local
-    ? { returnType: local.returnType, returnTypeOptional: local.returnTypeOptional, modulePath: ctx.ast.filePath }
+    ? { returnType: local.returnType, modulePath: ctx.ast.filePath }
     : ctx.localScripts.has(ref)
       ? undefined
       : resolveDefReturnSpec(ref, ctx.ast, ctx.refCtx);
   if (spec?.returnType !== undefined) {
-    const ex = expandType(spec.returnType, spec.modulePath, ctx.typeWorld);
-    return ex.ok ? { type: ex.type, optional: spec.returnTypeOptional === true } : undefined;
+    const slot = unwrapOptional(spec.returnType);
+    const ex = expandType(slot.type, spec.modulePath, ctx.typeWorld);
+    return ex.ok ? { type: ex.type, optional: slot.optional } : undefined;
   }
   const scriptType = ctx.resolveCallType?.(ref);
   return scriptType ? { type: scriptType, optional: false } : undefined;

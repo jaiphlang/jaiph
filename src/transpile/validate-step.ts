@@ -10,6 +10,7 @@
 import type { StepDef } from "../types";
 import {
   makeImportedKindLookup,
+  printType,
   resolveForSource,
   resolveScriptDef,
   validateChannelRef,
@@ -37,7 +38,6 @@ export {
 export { validateMatchExpr } from "./validate-match";
 export {
   ROUTE_REF_EXPECT,
-  parseSchemaFieldNames,
   resolveRouteTargetParams,
   resolveDefReturnSpec,
   resolvePromptDef,
@@ -202,10 +202,8 @@ function rejectTypedScriptPipelineStage(
 ): void {
   if (expr.kind !== "call") return;
   const script = resolveScriptDef(expr.callee.value, ctx.ast, ctx.refCtx);
-  if (!script || (script.returns === undefined && script.returnsRef === undefined)) return;
-  const t = script.returnsRef
-    ? (script.returnsRef.alias ? `${script.returnsRef.alias}.${script.returnsRef.name}` : script.returnsRef.name)
-    : script.returns;
+  if (!script?.returns) return;
+  const t = printType(script.returns);
   ctx.diag.error(
     ctx.ast.filePath,
     s.loc.line,

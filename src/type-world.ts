@@ -6,16 +6,16 @@
  * type expression into its definition — following `alias.Name` across module
  * boundaries — and reports the three resolution failures the validator turns
  * into `E_VALIDATE`: an unknown name, a non-exported imported type, and a
- * recursive type. The runtime calls `expandType` to turn a prompt's
- * `returns <TypeName>` into the concrete record it checks the agent JSON
- * against, exactly as a `returns "{ … }"` string.
+ * recursive type. The runtime calls `expandType` to turn a prompt's or
+ * script's `returns` type into the concrete record or list it checks output
+ * against.
  *
  * Layer-0 leaf: imports only the AST shapes (`./types`) and the type grammar
  * (`./prompt-schema`); no I/O, no graph type.
  */
 
-import type { jaiphModule, TypeRef } from "./types";
-import { parseScriptReturnsSchema, type TypeExpr } from "./prompt-schema";
+import type { jaiphModule } from "./types";
+import { printType, type TypeExpr } from "./prompt-schema";
 
 /** A module as seen by the resolver: its AST plus its import alias → path map. */
 export interface ModuleLike {
@@ -50,9 +50,14 @@ export function buildTypeWorld(modules: ReadonlyMap<string, ModuleLike>): TypeWo
   return world;
 }
 
+/**
+ * A resolution failure. `at` is the failing name's source position when that
+ * name is written in the expression being expanded itself (not inside a type
+ * it references), so a diagnostic can point at the token.
+ */
 export type ExpandError =
-  | { kind: "unknown"; name: string; inScope: string[] }
-  | { kind: "not_exported"; name: string; alias: string }
+  | { kind: "unknown"; name: string; inScope: string[]; at?: { line: number; col: number } }
+  | { kind: "not_exported"; name: string; alias: string; at?: { line: number; col: number } }
   | { kind: "cycle"; path: string[] };
 
 export type ExpandResult = { ok: true; type: TypeExpr } | { ok: false; error: ExpandError };
@@ -75,37 +80,45 @@ interface Frame {
  * Fully expand `type`, inlining every `type_ref` into its definition. `stack`
  * carries the type refs on the current resolution path (module-qualified keys
  * plus display names) so a reference that revisits a path member is reported as
- * a cycle. Returns the first resolution failure, or the expanded expression.
+ * a cycle. `own` is false inside a referenced type's body. Returns the first
+ * resolution failure, or the expanded expression.
  */
 export function expandType(
   type: TypeExpr,
   modulePath: string,
   world: TypeWorld,
   stack: Frame[] = [],
+  own = true,
 ): ExpandResult {
   if (type.kind === "scalar" || type.kind === "enum") return { ok: true, type };
+  if (type.kind === "optional") {
+    const inner = expandType(type.type, modulePath, world, stack, own);
+    if (!inner.ok) return inner;
+    return { ok: true, type: { kind: "optional", type: inner.type } };
+  }
   if (type.kind === "array") {
-    const el = expandType(type.element, modulePath, world, stack);
+    const el = expandType(type.element, modulePath, world, stack, own);
     if (!el.ok) return el;
     return { ok: true, type: { kind: "array", element: el.type } };
   }
   if (type.kind === "record") {
     const fields = [];
     for (const f of type.fields) {
-      const ft = expandType(f.type, modulePath, world, stack);
+      const ft = expandType(f.type, modulePath, world, stack, own);
       if (!ft.ok) return ft;
-      fields.push({ name: f.name, optional: f.optional, type: ft.type });
+      fields.push({ name: f.name, type: ft.type });
     }
     return { ok: true, type: { kind: "record", fields } };
   }
   // type_ref
   const targetMod = type.alias ? world.imports.get(modulePath)?.get(type.alias) : modulePath;
   const label = type.alias ? `${type.alias}.${type.name}` : type.name;
+  const at = own && type.loc ? { at: type.loc } : {};
   if (targetMod === undefined || !world.types.get(targetMod)?.has(type.name)) {
-    return { ok: false, error: { kind: "unknown", name: label, inScope: typesInScope(modulePath, world) } };
+    return { ok: false, error: { kind: "unknown", name: label, inScope: typesInScope(modulePath, world), ...at } };
   }
   if (type.alias !== undefined && !(world.exported.get(targetMod)?.has(type.name) ?? false)) {
-    return { ok: false, error: { kind: "not_exported", name: type.name, alias: type.alias } };
+    return { ok: false, error: { kind: "not_exported", name: type.name, alias: type.alias, ...at } };
   }
   const key = `${targetMod}::${type.name}`;
   const hit = stack.findIndex((f) => f.key === key);
@@ -113,7 +126,7 @@ export function expandType(
     return { ok: false, error: { kind: "cycle", path: [...stack.slice(hit).map((f) => f.name), type.name] } };
   }
   const body = world.types.get(targetMod)!.get(type.name)!;
-  const expanded = expandType(body, targetMod, world, [...stack, { key, name: type.name }]);
+  const expanded = expandType(body, targetMod, world, [...stack, { key, name: type.name }], false);
   // Carry the alias's declared name onto a record body so field-access
   // diagnostics can name the type (`not defined on Config`) rather than fall
   // back to "the record type". Anonymous (inline) records keep `name` unset.
@@ -128,40 +141,35 @@ export function checkTypeDecl(name: string, body: TypeExpr, modulePath: string, 
   return expandType(body, modulePath, world, [{ key: `${modulePath}::${name}`, name }]);
 }
 
-/** Expand a `returns <TypeName>` reference to its concrete type. */
-export function resolveReturnsRef(ref: TypeRef, modulePath: string, world: TypeWorld): ExpandResult {
-  const type: TypeExpr = ref.alias !== undefined
-    ? { kind: "type_ref", name: ref.name, alias: ref.alias }
-    : { kind: "type_ref", name: ref.name };
-  return expandType(type, modulePath, world);
+/** The name an expansion error is reported under: the type name for a `type_ref`, else the printed type. */
+function rootName(type: TypeExpr): string {
+  return type.kind === "type_ref" ? type.name : printType(type);
 }
 
 /**
- * Resolve a script's `returns` (a schema string or a `returns <TypeName>`) to the
- * concrete type its stdout is checked against: a record or a list `[T]`, with
- * every type name expanded. `type` is undefined for an untyped script. One rule
- * for the validator, the live script check, and the `mock script` check.
+ * Resolve a `returns` type to the concrete type output is checked against,
+ * with every type name expanded. A prompt returns a record; a script returns a
+ * record or a list `[T]`. `type` is undefined when there is no `returns`. One
+ * rule for the validator, the live prompt and script checks, and the `mock
+ * script` check.
  */
-export function resolveScriptReturnsType(
-  spec: { returns?: string; returnsRef?: TypeRef },
+export function resolveReturnsType(
+  returns: TypeExpr | undefined,
   modulePath: string,
   world: TypeWorld,
-): { ok: true; type?: TypeExpr } | { ok: false; code: "E_PARSE" | "E_SCHEMA" | "E_VALIDATE"; message: string } {
-  if (spec.returns !== undefined) {
-    const parsed = parseScriptReturnsSchema(spec.returns);
-    if (!parsed.ok) return parsed;
-    const ex = expandType(parsed.type, modulePath, world);
-    return ex.ok ? ex : { ok: false, code: "E_VALIDATE", message: expandErrorMessage(ex.error, spec.returns) };
-  }
-  if (spec.returnsRef === undefined) return { ok: true };
-  const ref = spec.returnsRef;
-  const res = resolveReturnsRef(ref, modulePath, world);
-  if (!res.ok) return { ok: false, code: "E_VALIDATE", message: expandErrorMessage(res.error, ref.name) };
-  if (res.type.kind !== "record" && res.type.kind !== "array") {
-    const label = ref.alias !== undefined ? `${ref.alias}.${ref.name}` : ref.name;
-    return { ok: false, code: "E_VALIDATE", message: `returns type "${label}" must be a record or a list` };
-  }
-  return res;
+  kind: "prompt" | "script",
+): { ok: true; type?: TypeExpr } | { ok: false; message: string; at?: { line: number; col: number } } {
+  if (returns === undefined) return { ok: true };
+  const res = expandType(returns, modulePath, world);
+  if (!res.ok) return { ok: false, message: expandErrorMessage(res.error, rootName(returns)), ...errorAt(res.error) };
+  if (res.type.kind === "record" || (kind === "script" && res.type.kind === "array")) return res;
+  const label = printType(returns);
+  return { ok: false, message: kind === "script" ? `returns type "${label}" must be a record or a list` : `returns type "${label}" must be a record` };
+}
+
+/** `{ at }` for an error that carries the failing name's position, else `{}`. */
+export function errorAt(error: ExpandError): { at?: { line: number; col: number } } {
+  return error.kind !== "cycle" && error.at ? { at: error.at } : {};
 }
 
 /** Render an {@link ExpandError} as the `E_VALIDATE` message text for `rootName`. */

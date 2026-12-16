@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createReadStream, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
-import type { TypeRef } from "../../types";
+import type { TypeExpr } from "../../prompt-schema";
 import { errText } from "../../errors";
 import { resolveInterpreterFromShebang } from "../../parser";
 import { killProcessTreeEscalating, spawnInOwnGroup, trackChildGroup } from "./portability";
@@ -334,12 +334,12 @@ function spawnAndCapture(
  */
 export async function runTypedScript(
   world: TypeWorld,
-  script: { name: string; returns?: string; returnsRef?: TypeRef },
+  script: { name: string; returns?: TypeExpr },
   filePath: string,
   io: StepIO | undefined,
   exec: (io: StepIO | undefined) => Promise<StepResult>,
 ): Promise<StepResult> {
-  if (script.returns === undefined && script.returnsRef === undefined) return exec(io);
+  if (script.returns === undefined) return exec(io);
   const chunks: Buffer[] = [];
   const teeIo: StepIO = {
     appendOut: (c) => {

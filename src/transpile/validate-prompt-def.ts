@@ -4,8 +4,7 @@ import { expandType, type TypeWorld } from "../type-world";
 // Re-exported so `validate.ts` reaches it through an already-imported module
 // (keeps that file's fan-out at the cap). Optional values.
 export { expandType };
-import { validatePromptReturnsSchema } from "./validate-prompt-schema";
-import { validateReturnsRef } from "./validate-types";
+import { validatePromptReturns } from "./validate-types";
 
 // Re-export the named-type validation helpers so `validate.ts` reaches them
 // through this already-imported module (keeps its import fan-out under the cap).
@@ -30,12 +29,7 @@ export function validatePromptDefBody(
   world: TypeWorld,
 ): void {
   diag.capture(() => {
-    if (prompt.returns !== undefined) {
-      validatePromptReturnsSchema(prompt.returns, filePath, prompt.loc.line, prompt.loc.col);
-    }
-    if (prompt.returnsRef !== undefined) {
-      validateReturnsRef(diag, filePath, prompt.returnsRef, prompt.loc, world);
-    }
+    if (prompt.returns !== undefined) validatePromptReturns(diag, filePath, prompt.returns, prompt.loc, world);
     const knownVars = new Set<string>([...baseKnownVars, ...prompt.params]);
     validateSimpleInterpolationIdentifiers(
       stripDoubleQuotes(prompt.raw),

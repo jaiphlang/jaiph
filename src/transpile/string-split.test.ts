@@ -51,7 +51,7 @@ function compileError(src: string): string {
 
 /** A `load` script returning the given JSON against the given `returns` schema. */
 function withLoad(json: string, schema: string, body: string[]): string {
-  return ["script load = '''", `  printf '${json}'`, "'''", `returns "${schema}"`, "export def main() {", "  const r = load()", ...body, "}", ""].join(
+  return ["script load = '''", `  printf '${json}'`, "'''", `returns ${schema}`, "export def main() {", "  const r = load()", ...body, "}", ""].join(
     "\n",
   );
 }

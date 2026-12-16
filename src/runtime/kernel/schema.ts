@@ -1,40 +1,30 @@
-// Runtime checker for typed prompts (returns '{ field: type }').
+// Runtime checker for typed prompts (`returns { field: type }`).
 //
-// The type grammar and its parser live in the shared leaf `src/prompt-schema.ts`
-// (also used by the compiler). This file owns the runtime-only concerns:
+// The parser hands the runtime a `TypeExpr` tree (`src/prompt-schema.ts`); no
+// type text is parsed here. This file owns the runtime-only concerns:
 // extracting a JSON object from the agent's raw text (`extractJson`), checking
 // and canonicalising it against a type (`checkValue` / `canonicalJson`), and
 // describing the shape to the agent (`describeSchema`).
 
-import { parseReturnsSchema, type TypeExpr, type TypeField, type SchemaField } from "../../prompt-schema";
-import type { Def, TypeRef } from "../../types";
-import { buildTypeWorld, expandErrorMessage, expandType, resolveReturnsRef, resolveScriptReturnsType, type TypeWorld } from "../../type-world";
+import { optionalParamNames, printType, unwrapOptional, type TypeExpr, type TypeField, type SchemaField } from "../../prompt-schema";
+import type { Def } from "../../types";
+import { buildTypeWorld, expandErrorMessage, expandType, resolveReturnsType, type TypeWorld } from "../../type-world";
 
 export { buildTypeWorld, type TypeWorld };
 
 /**
- * Resolve a prompt's `returns` to the schema fields the backend output is
- * checked against: parse a `"{ … }"` schema string, or expand a `returns
- * <TypeName>` reference against `modulePath`'s types in `world`. The compiler
- * already validated both, so a failure here is defensive.
+ * Resolve a prompt's `returns` type to the schema fields the backend output is
+ * checked against, expanding type names against `modulePath`'s types in
+ * `world`. The compiler already validated it, so a failure here is defensive.
  */
 export function resolveReturnsSchema(
-  returns: string | undefined,
-  returnsRef: TypeRef | undefined,
+  returns: TypeExpr | undefined,
   modulePath: string,
   world: TypeWorld,
 ): { ok: true; fields?: SchemaField[] } | { ok: false; error: string } {
-  if (returns !== undefined) {
-    const parsed = parseReturnsSchema(returns);
-    return parsed.ok ? { ok: true, fields: parsed.fields } : { ok: false, error: parsed.message };
-  }
-  if (returnsRef !== undefined) {
-    const res = resolveReturnsRef(returnsRef, modulePath, world);
-    if (!res.ok) return { ok: false, error: expandErrorMessage(res.error, returnsRef.name) };
-    if (res.type.kind !== "record") return { ok: false, error: `returns type "${returnsRef.name}" is not a record` };
-    return { ok: true, fields: res.type.fields };
-  }
-  return { ok: true, fields: undefined };
+  const res = resolveReturnsType(returns, modulePath, world, "prompt");
+  if (!res.ok) return { ok: false, error: res.message };
+  return { ok: true, fields: res.type?.kind === "record" ? res.type.fields : undefined };
 }
 
 /** A checked, canonical value: a scalar, an array, or a record. */
@@ -117,6 +107,7 @@ function whereAt(style: CheckStyle, path: string): string {
  * `style` selects the wording (prompt vs script); the path logic is identical.
  */
 function checkAt(path: string, v: unknown, type: TypeExpr, style: CheckStyle): CheckResult {
+  if (type.kind === "optional") return checkAt(path, v, type.type, style);
   const lead = style === "script" ? "" : "prompt response ";
   const where = whereAt(style, path);
   if (type.kind === "scalar") {
@@ -178,8 +169,9 @@ function checkAt(path: string, v: unknown, type: TypeExpr, style: CheckStyle): C
       // A key that is absent or `null` means absent; an absent required field is an
       // error. `hasOwn` (not `f.name in rec`) so an inherited member — `toString`,
       // `constructor` — never reads as a present field.
+      const slot = unwrapOptional(f.type);
       if (!hasOwn(rec, f.name) || rec[f.name] === null) {
-        if (f.optional) continue;
+        if (slot.optional) continue;
         return {
           ok: false,
           message: style === "script"
@@ -187,7 +179,7 @@ function checkAt(path: string, v: unknown, type: TypeExpr, style: CheckStyle): C
             : `prompt response is missing required field "${fp}"`,
         };
       }
-      const fv = checkAt(fp, rec[f.name], f.type, style);
+      const fv = checkAt(fp, rec[f.name], slot.type, style);
       if (!fv.ok) return fv;
       setField(out, f.name, fv.value);
     }
@@ -235,7 +227,8 @@ export function parseScriptResult(
 /** True for parameter types whose positional argument is raw command-line text,
  *  not a JSON value: `string` / `string?` and string-literal enums. Adding such a
  *  type to a parameter never changes how it is quoted on a `jaiph run` line. */
-function isRawTextEntryType(type: TypeExpr): boolean {
+function isRawTextEntryType(slot: TypeExpr): boolean {
+  const type = unwrapOptional(slot).type;
   return type.kind === "enum" || (type.kind === "scalar" && type.type === "string");
 }
 
@@ -243,6 +236,7 @@ function isRawTextEntryType(type: TypeExpr): boolean {
  *  malformed-JSON argument says what was expected (`expected number, got "x"`)
  *  instead of leaking the engine's JSON-parser text. */
 function expectedTypePhrase(type: TypeExpr): string {
+  if (type.kind === "optional") return expectedTypePhrase(type.type);
   if (type.kind === "scalar") return type.type;
   if (type.kind === "enum") return `one of ${type.values.map((v) => `"${v}"`).join(" | ")}`;
   if (type.kind === "array") return "an array";
@@ -266,10 +260,12 @@ export function checkEntryArg(
   world: TypeWorld,
   modulePath: string,
   paramName: string,
-  type: TypeExpr,
+  slot: TypeExpr,
   text: string,
 ): { ok: true; value: RecordValue; type: TypeExpr } | { ok: false; error: string } {
   const label = `argument "${paramName}"`;
+  // An optional parameter's value is checked against its definite type.
+  const type = unwrapOptional(slot).type;
   const expanded = expandType(type, modulePath, world);
   if (!expanded.ok) {
     const name = type.kind === "type_ref" ? type.name : "the declared type";
@@ -393,7 +389,7 @@ export function bindEntryArgs(
   // A defaulted parameter (`name: T = default`, parameter defaults) is an optional
   // entry slot: an omitted argument takes the default, applied by `executeDef` when
   // it binds the parameters. Here it is treated exactly like a `T?` optional.
-  const optional = new Set([...(def.paramOptional ?? []), ...Object.keys(def.paramDefaults ?? {})]);
+  const optional = new Set([...optionalParamNames(def.paramTypes), ...Object.keys(def.paramDefaults ?? {})]);
   for (let i = 0; i < def.params.length; i += 1) {
     const name = def.params[i]!;
     // An omitted parameter: a trailing argument left off the entry (fewer args than
@@ -405,11 +401,12 @@ export function bindEntryArgs(
       if (optional.has(name)) continue;
       return { ok: false, error: `missing argument "${name}"` };
     }
-    const declared = def.paramTypes?.[name];
-    if (declared === undefined) {
+    const slot = def.paramTypes?.[name];
+    if (slot === undefined) {
       scope.vars.set(name, args[i]!);
       continue;
     }
+    const declared = unwrapOptional(slot).type;
     const bound = bindTypedEntryArg(scope, world, filePath, name, declared, args[i]!);
     if (!bound.ok) return bound;
   }
@@ -468,8 +465,9 @@ function bindTypedEntryArg(
 export function materializeTypedParams(scope: EntryBindScope, def: Def, filePath: string, world: TypeWorld): void {
   if (def.paramTypes === undefined) return;
   for (const name of def.params) {
-    const declared = def.paramTypes[name];
-    if (declared === undefined) continue;
+    const slot = def.paramTypes[name];
+    if (slot === undefined) continue;
+    const declared = unwrapOptional(slot).type;
     const text = scope.vars.get(name);
     if (text === undefined) continue;
     const expanded = expandType(declared, filePath, world);
@@ -482,11 +480,8 @@ export function materializeTypedParams(scope: EntryBindScope, def: Def, filePath
 }
 
 /** `script "name" returns T` prefix for a typed script's runtime error messages. */
-export function scriptReturnsLabel(script: { name: string; returns?: string; returnsRef?: TypeRef }): string {
-  const t = script.returnsRef
-    ? (script.returnsRef.alias ? `${script.returnsRef.alias}.${script.returnsRef.name}` : script.returnsRef.name)
-    : script.returns;
-  return `script "${script.name}" returns ${t}`;
+export function scriptReturnsLabel(script: { name: string; returns?: TypeExpr }): string {
+  return `script "${script.name}" returns ${script.returns ? printType(script.returns) : ""}`;
 }
 
 /**
@@ -497,7 +492,7 @@ export function scriptReturnsLabel(script: { name: string; returns?: string; ret
  */
 export function checkScriptReturns(
   world: TypeWorld,
-  script: { name: string; returns?: string; returnsRef?: TypeRef },
+  script: { name: string; returns?: TypeExpr },
   filePath: string,
   text: string,
 ): { ok: true; value: RecordValue } | { ok: false; error: string } {
@@ -511,12 +506,12 @@ export function checkScriptReturns(
  */
 export function checkScriptText(
   world: TypeWorld,
-  script: { returns?: string; returnsRef?: TypeRef },
+  script: { returns?: TypeExpr },
   filePath: string,
   label: string,
   text: string,
 ): { ok: true; value: RecordValue } | { ok: false; error: string } {
-  const res = resolveScriptReturnsType(script, filePath, world);
+  const res = resolveReturnsType(script.returns, filePath, world, "script");
   if (!res.ok) return { ok: false, error: `${label}: ${res.message}` };
   const parsed = parseScriptResult(text, res.type ?? { kind: "record", fields: [] }, label);
   return parsed.ok ? { ok: true, value: parsed.value } : { ok: false, error: parsed.message };
@@ -524,6 +519,7 @@ export function checkScriptText(
 
 /** Canonicalise a value that already matches `type` (keys ordered, optionals/unknowns dropped). */
 function canonicalize(value: unknown, type: TypeExpr): RecordValue {
+  if (type.kind === "optional") return canonicalize(value, type.type);
   if (type.kind === "record") {
     const rec = (value ?? {}) as Record<string, unknown>;
     const out: { [key: string]: RecordValue } = {};
@@ -565,7 +561,7 @@ export function bindTypedCapture(
     const key = `${captureName}_${field.name}`;
     if (!Object.prototype.hasOwnProperty.call(record, field.name)) {
       scope.vars.set(key, "");
-    } else if (field.type.kind === "record" || field.type.kind === "array") {
+    } else if (unwrapOptional(field.type).type.kind === "record" || unwrapOptional(field.type).type.kind === "array") {
       scope.vars.set(key, canonicalJson(record[field.name], field.type));
     } else {
       scope.vars.set(key, String(record[field.name]));
@@ -619,11 +615,18 @@ export function canonicalText(value: RecordValue): string {
   return value !== null && typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
+/** `name: description`, with ` (optional)` after the name of an optional field. */
+function describeField(f: TypeField): string {
+  const { type, optional } = unwrapOptional(f.type);
+  return `${f.name}${optional ? " (optional)" : ""}: ${describeType(type)}`;
+}
+
 function describeFields(fields: TypeField[]): string {
-  return fields.map((f) => `${f.name}${f.optional ? " (optional)" : ""}: ${describeType(f.type)}`).join(", ");
+  return fields.map(describeField).join(", ");
 }
 
 function describeType(type: TypeExpr): string {
+  if (type.kind === "optional") return describeType(type.type);
   if (type.kind === "scalar") return type.type;
   if (type.kind === "enum") return `one of ${type.values.map((v) => `"${v}"`).join(", ")}`;
   if (type.kind === "record") return `an object with { ${describeFields(type.fields)} }`;
@@ -643,6 +646,6 @@ function describeType(type: TypeExpr): string {
 export function describeSchema(fields: TypeField[]): string {
   const head = "\n\nRespond with exactly one line of valid JSON (no markdown, no explanation)";
   if (fields.length === 0) return `${head}: {}`;
-  const lines = fields.map((f) => `- ${f.name}${f.optional ? " (optional)" : ""}: ${describeType(f.type)}`);
+  const lines = fields.map((f) => `- ${describeField(f)}`);
   return `${head} with these fields:\n${lines.join("\n")}`;
 }

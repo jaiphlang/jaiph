@@ -178,7 +178,7 @@ export function validateModuleInto(
   };
 
   // The resolved record type of a module-level or imported named prompt, for
-  // deep `r.a.b` access and enum checks: resolved from its `returns "{ … }"`
+  // deep `r.a.b` access and enum checks: resolved from its `returns` type
   // schema or its `returns <TypeName>` reference in the prompt's own module scope.
   const resolvePromptReturnType = (ref: string): TypeExpr | undefined => {
     const def = resolvePromptDef(ref, ast, refCtx);
@@ -209,8 +209,8 @@ export function validateModuleInto(
   // untyped def. Nested defs resolve from lexical scope in `validate-def-scope`.
   const resolveDefReturnOptional = (ref: string): TypeExpr | undefined => {
     const spec = resolveDefReturnSpec(ref, ast, refCtx);
-    if (!spec || spec.returnType === undefined || !spec.returnTypeOptional) return undefined;
-    const exp = expandType(spec.returnType, spec.modulePath, typeWorld);
+    if (spec?.returnType?.kind !== "optional") return undefined;
+    const exp = expandType(spec.returnType.type, spec.modulePath, typeWorld);
     return exp.ok ? exp.type : undefined;
   };
 

@@ -302,7 +302,7 @@ test("prompt retry: invalid JSON from prompt with returns schema is NOT retried"
       jh,
       [
         "export def main() {",
-        '  const r = prompt "x" returns "{ verdict: string }"',
+        '  const r = prompt "x" returns { verdict: string }',
         "}",
         "",
       ].join("\n"),

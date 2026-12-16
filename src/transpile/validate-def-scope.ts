@@ -1,6 +1,6 @@
 import type { Def, StepDef, Expr } from "../types";
 import type { TypeExpr } from "../prompt-schema";
-import { expandType, expandErrorMessage } from "../type-world";
+import { errorAt, expandType, expandErrorMessage } from "../type-world";
 import type { LiteralTypeCtx } from "./validate-literal";
 import { validatePromptDefBody } from "./validate-prompt-def";
 import { defReturnRecordType, returnsType, scriptReturnsType, validateScriptReturns } from "./validate-types";
@@ -8,7 +8,7 @@ import { constRecordType, isBooleanType, optionalUseMessage, resolveForSource, r
 import { checkFoldInit, checkFoldReturn, expandFoldAccType, foldElementType, rejectAsyncInFold } from "./validate-fold";
 import { checkParamDefault } from "./validate-param-default";
 import { validateDefConfig } from "./validate-config";
-import { annotationName, checkTypedReturn, constLiteralType, matchRecordType } from "./validate-const-type";
+import { annotationName, checkTypedReturn, constLiteralType, matchRecordType, unwrapOptional } from "./validate-const-type";
 // Re-exported so `validate.ts` reaches it through an already-imported module (fan-out cap).
 export { moduleConstTypes } from "./validate-const-type";
 import {
@@ -194,13 +194,13 @@ export function validateDef(
   // the per-return and definite-return checks so one error is not two.
   let returnTarget: TypeExpr | undefined;
   let returnTypeName = "";
-  if (def.returnType !== undefined) {
-    returnTypeName = annotationName(def.returnType);
-    const expanded = expandType(def.returnType, filePath, typeWorld);
+  const returnSlot = def.returnType !== undefined ? unwrapOptional(def.returnType) : undefined;
+  if (returnSlot !== undefined) {
+    returnTypeName = annotationName(returnSlot.type);
+    const expanded = expandType(returnSlot.type, filePath, typeWorld);
     if (!expanded.ok) {
-      diag.capture(() =>
-        diag.error(filePath, def.loc.line, def.loc.col, "E_VALIDATE", expandErrorMessage(expanded.error, returnTypeName)),
-      );
+      const at = errorAt(expanded.error).at ?? def.loc;
+      diag.capture(() => diag.error(filePath, at.line, at.col, "E_VALIDATE", expandErrorMessage(expanded.error, returnTypeName)));
     } else {
       returnTarget = expanded.type;
     }
@@ -262,8 +262,8 @@ export function validateDef(
   // The resolved record type of a prompt expr, for deep field access / enum
   // checks: a nested named prompt resolves from the visible scope first (so a
   // `returns` prompt declared inside a branch is typed only there), then the
-  // module-level resolver; an inline prompt carries its own `returns` /
-  // `returnsRef`. A prompt without `returns` is untyped (`undefined`).
+  // module-level resolver; an inline prompt carries its own `returns` type.
+  // A prompt without `returns` is untyped (`undefined`).
   const promptRecordType = (
     expr: Extract<Expr, { kind: "prompt" }>,
     scope: LexScope,
@@ -297,8 +297,8 @@ export function validateDef(
   const callReturnOptional = (ref: string, scope: LexScope): TypeExpr | undefined => {
     const local = flatLocals(scope).get(ref);
     if (local) {
-      if (local.kind === "def" && local.def.returnTypeOptional && local.def.returnType !== undefined) {
-        const exp = expandType(local.def.returnType, filePath, typeWorld);
+      if (local.kind === "def" && local.def.returnType?.kind === "optional") {
+        const exp = expandType(local.def.returnType.type, filePath, typeWorld);
         return exp.ok ? exp.type : undefined;
       }
       return undefined;
@@ -319,7 +319,7 @@ export function validateDef(
   const defReturnCheck: ReturnCheck = (s, scope) => {
     // Returning a bare optional value is only allowed in a `: T?` def; a definite
     // / untyped def needs `return <expr> ?? <default>`.
-    if (s.value.kind === "literal" && !def.returnTypeOptional) {
+    if (s.value.kind === "literal" && !returnSlot?.optional) {
       const path = wholeInterpolationPath(s.value.raw);
       if (path !== undefined) {
         const info = resolveSourceInfo(path, { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope) });
@@ -581,7 +581,6 @@ export function validateDef(
   // An optional parameter (`def greet(name: string?)`) is a `T?` source instead: its
   // definite type seeds `optionalTypes` (any kind), so a bare use in the body needs
   // `??` and the optional-value helpers treat it exactly like an optional capture.
-  const optionalParams = new Set(def.paramOptional ?? []);
   // Module record / array consts are record bindings in every def, unless a
   // parameter of the same name shadows them.
   const paramRecordTypes = new Map<string, TypeExpr>(
@@ -589,15 +588,15 @@ export function validateDef(
   );
   const paramOptionalTypes = new Map<string, TypeExpr>();
   const paramNumberVars = new Set<string>();
-  for (const [p, t] of Object.entries(def.paramTypes ?? {})) {
+  for (const [p, slot] of Object.entries(def.paramTypes ?? {})) {
+    const { type: t, optional } = unwrapOptional(slot);
     const expanded = expandType(t, filePath, typeWorld);
     if (!expanded.ok) {
-      diag.capture(() =>
-        diag.error(filePath, def.loc.line, def.loc.col, "E_VALIDATE", expandErrorMessage(expanded.error, annotationName(t))),
-      );
+      const at = errorAt(expanded.error).at ?? def.loc;
+      diag.capture(() => diag.error(filePath, at.line, at.col, "E_VALIDATE", expandErrorMessage(expanded.error, annotationName(t))));
       continue;
     }
-    if (optionalParams.has(p)) {
+    if (optional) {
       paramOptionalTypes.set(p, expanded.type);
     } else {
       paramRecordTypes.set(p, expanded.type);

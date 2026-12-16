@@ -282,7 +282,7 @@ export def uses_id(): R {
 }
 export def shadow(n: number) {
   if n == 3 {
-    const n = prompt "give" returns "{ a: string }"
+    const n = prompt "give" returns { a: string }
     return { v: n }
   }
   return "none"
@@ -294,7 +294,7 @@ export def prompt_shadow(x: string?) {
   return out
 }
 export def shadow_named(n: number) {
-  prompt ask() = "give" returns "{ a: string }"
+  prompt ask() = "give" returns { a: string }
   if n == 3 {
     const n = prompt ask()
     return { v: n }

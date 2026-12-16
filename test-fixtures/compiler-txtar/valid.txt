@@ -615,7 +615,7 @@ export def main() {
 # @expect ok
 --- input.jh
 export def main() {
-  const result = prompt "Analyse" returns "{ type: string, risk: string }"
+  const result = prompt "Analyse" returns { type: string, risk: string }
   return "${result}"
 }
 
@@ -624,14 +624,14 @@ export def main() {
 --- input.jh
 export def main() {
   const result = prompt "Analyse" \
-    returns "{ type: string, risk: string }"
+    returns { type: string, risk: string }
 }
 
 === prompt returns schema with a string enum field
 # @expect ok
 --- input.jh
 export def main() {
-  const review = prompt "Review" returns "{ status: \"approve\" | \"reject\" | \"unsure\" }"
+  const review = prompt "Review" returns { status: "approve" | "reject" | "unsure" }
   if review.status == "approve" {
     log "shipping"
   }
@@ -642,7 +642,7 @@ export def main() {
 # @expect ok
 --- input.jh
 export def main() {
-  const review = prompt "Review" returns "{ summary: string, key_changes: [{ path: string, start: number, end: number, note: string }] }"
+  const review = prompt "Review" returns { summary: string, key_changes: [{ path: string, start: number, end: number, note: string }] }
   return "${review.key_changes}"
 }
 
@@ -779,7 +779,7 @@ export def main() {
 # @expect ok
 --- input.jh
 export def main() {
-  const result = prompt "Analyse" returns "{ type: string, risk: string }"
+  const result = prompt "Analyse" returns { type: string, risk: string }
   log "type is ${result.type}"
 }
 
@@ -933,7 +933,7 @@ export def main() {
 --- input.jh
 export def main() {
   const text = "Analyse this"
-  const result = prompt text returns "{ type: string }"
+  const result = prompt text returns { type: string }
   return "${result}"
 }
 
@@ -996,7 +996,7 @@ export def main() {
 export def main() {
   const result = prompt """
 Analyze this input.
-""" returns "{ type: string }"
+""" returns { type: string }
   return "${result}"
 }
 
@@ -1325,7 +1325,7 @@ export def main() {
 # @expect ok
 --- input.jh
 export def main() {
-  const r = prompt "Classify" returns "{ verdict: string }"
+  const r = prompt "Classify" returns { verdict: string }
   if r.verdict == "ok" {
     log "approved"
   }
@@ -1335,7 +1335,7 @@ export def main() {
 # @expect ok
 --- input.jh
 export def main() {
-  const r = prompt "Classify" returns "{ verdict: string }"
+  const r = prompt "Classify" returns { verdict: string }
   const x = match r.verdict {
     "ok" => "approved"
     _ => "rejected"
@@ -1350,7 +1350,7 @@ script to_lower = '''
 printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
 '''
 export def main() {
-  const result = prompt "Classify" returns "{ role: string }"
+  const result = prompt "Classify" returns { role: string }
   const role_lc = to_lower(result.role)
   return "${role_lc}"
 }

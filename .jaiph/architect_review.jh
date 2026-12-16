@@ -64,7 +64,7 @@ def architect_agent_review(task) {
     Task to review:
     ${task}
   """
-  returns "{ verdict: string, updated_description: string }"
+  returns { verdict: string, updated_description: string }
 
   return """
     ${result.verdict}

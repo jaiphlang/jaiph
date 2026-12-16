@@ -21,24 +21,24 @@ function parseErr(src: string): { code: string; line: number; col: number; messa
 
 test("return type: no params", () => {
   const mod = parsejaiph("def tags(): Review {\n  return r\n}", "test.jh");
-  assert.deepEqual(mod.defs[0].returnType, { kind: "type_ref", name: "Review" });
+  assert.deepEqual(mod.defs[0].returnType, { kind: "type_ref", name: "Review", loc: { line: 1, col: 13 } });
 });
 
 test("return type: with params", () => {
   const mod = parsejaiph("def review(diff, note): Review {\n  return r\n}", "test.jh");
   assert.deepEqual(mod.defs[0].params, ["diff", "note"]);
-  assert.deepEqual(mod.defs[0].returnType, { kind: "type_ref", name: "Review" });
+  assert.deepEqual(mod.defs[0].returnType, { kind: "type_ref", name: "Review", loc: { line: 1, col: 25 } });
 });
 
 test("return type: export def", () => {
   const mod = parsejaiph("export def main(): Review {\n  return r\n}", "test.jh");
   assert.ok(mod.exports.includes("main"));
-  assert.deepEqual(mod.defs[0].returnType, { kind: "type_ref", name: "Review" });
+  assert.deepEqual(mod.defs[0].returnType, { kind: "type_ref", name: "Review", loc: { line: 1, col: 20 } });
 });
 
 test("return type: imported-type reference alias.Name", () => {
   const mod = parsejaiph("def review(): lib.Review {\n  return r\n}", "test.jh");
-  assert.deepEqual(mod.defs[0].returnType, { kind: "type_ref", name: "Review", alias: "lib" });
+  assert.deepEqual(mod.defs[0].returnType, { kind: "type_ref", name: "Review", alias: "lib", loc: { line: 1, col: 15 } });
 });
 
 test("return type: array and scalar forms", () => {
@@ -52,7 +52,7 @@ test("return type: inline record, its own braces are not the body", () => {
   const mod = parsejaiph("def mk(): { ok: boolean } {\n  return r\n}", "test.jh");
   assert.deepEqual(mod.defs[0].returnType, {
     kind: "record",
-    fields: [{ name: "ok", optional: false, type: { kind: "scalar", type: "boolean" } }],
+    fields: [{ name: "ok", type: { kind: "scalar", type: "boolean" } }],
   });
 });
 
@@ -62,7 +62,7 @@ test("return type: nested def carries its own return type", () => {
   const nested = mod.defs[0].steps.find((s) => s.type === "local_decl");
   assert.ok(nested && nested.type === "local_decl" && nested.decl.kind === "def");
   if (nested.type === "local_decl" && nested.decl.kind === "def") {
-    assert.deepEqual(nested.decl.def.returnType, { kind: "type_ref", name: "Review" });
+    assert.deepEqual(nested.decl.def.returnType, { kind: "type_ref", name: "Review", loc: { line: 2, col: 16 } });
   }
 });
 

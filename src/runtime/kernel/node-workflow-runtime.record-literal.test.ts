@@ -77,7 +77,7 @@ test("the responses example: a prompt field and a def field are both bound; a ne
       "}",
       "export def main() {",
       "  const responses = {",
-      '    agent2: prompt "hello" returns "{ hello: string }",',
+      '    agent2: prompt "hello" returns { hello: string },',
       "    report: ci_report()",
       "  }",
       '  return "${responses.agent2.hello} / ${responses.report}"',

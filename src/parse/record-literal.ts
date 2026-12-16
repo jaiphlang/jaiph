@@ -211,7 +211,7 @@ function parseValue(r: Reader): Expr {
       r.pos = r.line.length - named.rest.length;
       return value;
     }
-    const { step, next } = parsePromptStep(r.cursor, r.at, promptArg, col(r), undefined, r.trivia);
+    const { step, next, rest } = parsePromptStep(r.cursor, r.at, promptArg, col(r), undefined, r.trivia, true);
     if (step.type !== "exec" || step.body.kind !== "prompt") {
       fail(r.cursor.filePath, "invalid prompt field in record literal", valueLoc.line, valueLoc.col);
     }
@@ -224,7 +224,7 @@ function parseValue(r: Reader): Expr {
         ...(stepTrivia.rawBody !== undefined ? { rawBody: stepTrivia.rawBody } : {}),
       });
     }
-    repositionAfter(r, next, "");
+    repositionAfter(r, next, rest ?? "");
     return body;
   }
   if (head === "match" || head.startsWith("match ")) {

@@ -306,7 +306,7 @@ test("a nested def with a base case recurses on itself and returns the computed 
     "}",
   ]);
   try {
-    // Self-recursion runs three levels deep, then the base case returns "done".
+    // Self-recursion runs three levels deep, then the base case returns done.
     assert.equal(status, 0);
     assert.equal(value, "done");
   } finally {

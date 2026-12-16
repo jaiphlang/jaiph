@@ -544,7 +544,7 @@
     "prompt-triple-quoted": {
       "patterns": [
         {
-          "comment": "[export] prompt NAME(params) [use KEY …] = \"\"\"...\"\"\" [returns \"schema\"]",
+          "comment": "[export] prompt NAME(params) [use KEY …] = \"\"\"...\"\"\" [returns TYPE]",
           "name": "meta.declaration.prompt.triple-quoted.jaiph",
           "begin": "\\b(?:(export)\\s+)?(prompt)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(\"\"\")\\s*$",
           "beginCaptures": {
@@ -557,17 +557,16 @@
             "7": { "name": "keyword.operator.assignment.jaiph" },
             "8": { "name": "punctuation.definition.string.begin.jaiph" }
           },
-          "end": "^\\s*(\"\"\")(?:\\s+(returns)\\s+(\"(?:\\\\.|[^\"\\\\])*\"))?\\s*$",
+          "end": "^\\s*(\"\"\")(?:\\s+(returns)\\b.*)?$",
           "endCaptures": {
             "1": { "name": "punctuation.definition.string.end.jaiph" },
-            "2": { "name": "keyword.control.returns.jaiph" },
-            "3": { "name": "string.quoted.schema.jaiph" }
+            "2": { "name": "keyword.control.returns.jaiph" }
           },
           "contentName": "string.unquoted.prompt.jaiph",
           "patterns": [{ "include": "#string-interpolation" }]
         },
         {
-          "comment": "[const name =] prompt \"\"\"...\"\"\" [returns \"schema\"]",
+          "comment": "[const name =] prompt \"\"\"...\"\"\" [returns TYPE]",
           "name": "meta.prompt.triple-quoted.jaiph",
           "begin": "(?:(?:(const)\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*)?(prompt)\\s+(\"\"\")\\s*$",
           "beginCaptures": {
@@ -577,11 +576,10 @@
             "4": { "name": "keyword.control.command.jaiph" },
             "5": { "name": "punctuation.definition.string.begin.jaiph" }
           },
-          "end": "^\\s*(\"\"\")(?:\\s+(returns)\\s+(\"(?:\\\\.|[^\"\\\\])*\"))?\\s*$",
+          "end": "^\\s*(\"\"\")(?:\\s+(returns)\\b.*)?$",
           "endCaptures": {
             "1": { "name": "punctuation.definition.string.end.jaiph" },
-            "2": { "name": "keyword.control.returns.jaiph" },
-            "3": { "name": "string.quoted.schema.jaiph" }
+            "2": { "name": "keyword.control.returns.jaiph" }
           },
           "contentName": "string.unquoted.prompt.jaiph",
           "patterns": [{ "include": "#string-interpolation" }]
@@ -1086,20 +1084,20 @@
     "returns-clause": {
       "patterns": [
         {
-          "comment": "returns NAMED_TYPE — an unquoted named or imported type (returns Report / returns lib.Review).",
+          "comment": "returns NAMED_TYPE — a named or imported type (returns Report / returns lib.Review).",
           "name": "meta.returns.jaiph",
-          "match": "\\b(returns)\\s+((?:[a-z][A-Za-z0-9_]*\\.)?[A-Z][A-Za-z0-9_]*)\\b",
+          "match": "\\b(returns)\\s+((?:[A-Za-z_][A-Za-z0-9_]*\\.)?[A-Za-z_][A-Za-z0-9_]*)\\b",
           "captures": {
             "1": { "name": "keyword.control.returns.jaiph" },
             "2": { "name": "entity.name.type.jaiph" }
           }
         },
         {
+          "comment": "returns { … } / returns [T] — an inline type; its tokens scope like any type expression.",
           "name": "meta.returns.jaiph",
-          "match": "\\b(returns)\\b\\s*(\"(?:\\\\.|[^\"\\\\])*\")",
+          "match": "\\b(returns)\\b",
           "captures": {
-            "1": { "name": "keyword.control.returns.jaiph" },
-            "2": { "name": "string.quoted.schema.jaiph" }
+            "1": { "name": "keyword.control.returns.jaiph" }
           }
         }
       ]

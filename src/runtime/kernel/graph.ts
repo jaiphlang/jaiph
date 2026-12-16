@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { loadModuleGraph, type ModuleGraph } from "../../transpiler";
 import type { ScriptDef, Def, DefRef, PromptDef, LocalDecl, jaiphModule } from "../../types";
-import type { TypeExpr } from "../../prompt-schema";
+import { unwrapOptional, type TypeExpr } from "../../prompt-schema";
 import { expandType, type TypeWorld } from "../../type-world";
 
 export type RuntimeGraph = ModuleGraph;
@@ -35,7 +35,6 @@ function attachScriptImportStubs(ast: jaiphModule): void {
       // `returns` type so a typed `import script … returns T` checks its output.
       ...(si.use ? { use: si.use } : {}),
       ...(si.returns !== undefined ? { returns: si.returns } : {}),
-      ...(si.returnsRef !== undefined ? { returnsRef: si.returnsRef } : {}),
       loc: si.loc,
     });
   }
@@ -116,7 +115,7 @@ export function resolveScriptRef(graph: RuntimeGraph, fromFile: string, ref: str
 
 function returnTypeIsRecord(rt: TypeExpr | undefined, filePath: string, world: TypeWorld): boolean {
   if (rt === undefined) return false;
-  const ex = expandType(rt, filePath, world);
+  const ex = expandType(unwrapOptional(rt).type, filePath, world);
   return ex.ok && (ex.type.kind === "record" || ex.type.kind === "array");
 }
 
@@ -138,12 +137,12 @@ export function asyncHandleYieldsRecord(
   const local = locals?.get(ref);
   if (local) {
     if (local.kind === "def") return returnTypeIsRecord(local.def.returnType, fromFile, world);
-    if (local.kind === "script") return local.script.returns !== undefined || local.script.returnsRef !== undefined;
+    if (local.kind === "script") return local.script.returns !== undefined;
     return false;
   }
   const def = resolveDefRef(graph, fromFile, { value: ref, loc: { line: 1, col: 1 } });
   if (def) return returnTypeIsRecord(def.def.returnType, def.filePath, world);
   const sc = resolveScriptRef(graph, fromFile, ref);
-  if (sc) return sc.script.returns !== undefined || sc.script.returnsRef !== undefined;
+  if (sc) return sc.script.returns !== undefined;
   return false;
 }

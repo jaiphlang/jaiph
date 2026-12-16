@@ -65,9 +65,9 @@ test("array: element-wise; empty array fills any array type", () => {
 const review: TypeExpr = {
   kind: "record",
   fields: [
-    { name: "status", optional: false, type: enumAB },
-    { name: "changes", optional: false, type: { kind: "array", element: str } },
-    { name: "note", optional: true, type: str },
+    { name: "status", type: enumAB },
+    { name: "changes", type: { kind: "array", element: str } },
+    { name: "note", type: { kind: "optional", type: str } },
   ],
 };
 

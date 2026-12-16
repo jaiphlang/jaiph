@@ -65,7 +65,7 @@ A record comes from one of three places, and nowhere else.
    def check(file) {
      const results = {
        lint: lint(),
-       summary: prompt "Summarise ${file}" returns "{ text: string }",
+       summary: prompt "Summarise ${file}" returns { text: string },
        file: file,
      }
      log "${results}"
@@ -94,7 +94,13 @@ Going from a record to text cannot fail, so it happens on its own. Wherever a st
 
 ## Types match by shape
 
-Two types are compatible when their shapes match, not when their names match. A record must have every required field of the type it is used as, and no field the type lacks. A string literal such as `"approve"` fits both `string` and any enum that lists it, so an unannotated literal can still be passed where a field is an enum. Matching by shape is what lets named types, imported types, inline types, the older `returns "{ … }"` string schemas, and literals all work together without conversions.
+Two types are compatible when their shapes match, not when their names match. A record must have every required field of the type it is used as, and no field the type lacks. A string literal such as `"approve"` fits both `string` and any enum that lists it, so an unannotated literal can still be passed where a field is an enum. Matching by shape is what lets named types, imported types, inline types, and literals all work together without conversions.
+
+## One type grammar
+
+A type is written the same way everywhere: in a `type` declaration, on a def parameter or return, on a `const`, on a `fold` accumulator, on a channel, and after `returns`. So `returns { status: "approve" | "reject" }` reads exactly like `type R = { status: "approve" | "reject" }`, and an inline type can be moved into a named one without rewriting it. There is one way to write a type, so there is one parser, one printer, and one place for each error message, and a type error points at the token that caused it.
+
+Optionality is part of the type. `T?` means the same thing on a record field, a parameter, a def return, and a fold accumulator, and positions that cannot be optional reject it the same way everywhere. Names follow the same idea: `string`, `number`, and `boolean` are keywords, and every other name refers to a declared type and is checked against the declarations in scope, not guessed from its spelling. The exact grammar is in [Grammar — `prompt`](grammar.md#prompt).
 
 ## What is deliberately missing
 

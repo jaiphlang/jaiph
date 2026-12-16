@@ -72,7 +72,7 @@ test("lexer: a backslash not before a quote stays in the string", () => {
 });
 
 test("lexer: triple_string runs to the closer line and keeps text after the closer", () => {
-  const src = 'const x = """\n  line "one"\n  """\nprompt """\n  p\n""" returns "{ a: string }"\n';
+  const src = 'const x = """\n  line "one"\n  """\nprompt """\n  p\n""" returns { a: string }\n';
   assert.deepEqual(sig(src), [
     ["ident", "const"],
     ["ident", "x"],
@@ -81,7 +81,11 @@ test("lexer: triple_string runs to the closer line and keeps text after the clos
     ["ident", "prompt"],
     ["triple_string", '"""\n  p\n"""'],
     ["ident", "returns"],
-    ["string", '"{ a: string }"'],
+    ["punct", "{"],
+    ["ident", "a"],
+    ["punct", ":"],
+    ["ident", "string"],
+    ["punct", "}"],
   ]);
 });
 
@@ -169,12 +173,16 @@ test("lexer: ${…} outside a string is punct, ident, punct", () => {
 });
 
 test("lexer: backslash before a newline is a line-continuation punct", () => {
-  assert.deepEqual(sig('prompt "a" \\\n  returns "{ s: string }"'), [
+  assert.deepEqual(sig('prompt "a" \\\n  returns { s: string }'), [
     ["ident", "prompt"],
     ["string", '"a"'],
     ["punct", "\\"],
     ["ident", "returns"],
-    ["string", '"{ s: string }"'],
+    ["punct", "{"],
+    ["ident", "s"],
+    ["punct", ":"],
+    ["ident", "string"],
+    ["punct", "}"],
   ]);
   throwsAt("a \\ b", 1, 3, /unexpected character/);
 });

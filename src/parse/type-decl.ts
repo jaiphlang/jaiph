@@ -1,30 +1,13 @@
 import type { TypeDeclDef } from "../types";
-import { parseTypeExpr } from "../prompt-schema";
-import { fail, failTypeParse } from "./core";
+import { fail } from "./core";
 import { declHead, isPunct, type BodyCursor } from "./body-cursor";
+import { parseTypeSpan, typeTokensFrom } from "./type-expr";
 
 // Parse a top-level `[export] type Name = <type_expr>` declaration. `type` is a
 // contextual keyword (see `topLevelKeyword`): this parser runs only after the
 // dispatcher has confirmed the `type NAME =` shape. A record type may span
-// lines — the type source is collected by matching `{` / `[` brackets across
-// lines (string contents excluded) — and the grammar itself is the shared type
-// grammar in `src/prompt-schema.ts`.
-
-/** Net bracket depth of `s` (`{`/`[` minus `}`/`]`), ignoring `"…"` strings. */
-function bracketDepth(s: string): number {
-  let depth = 0;
-  let inStr = false;
-  for (let i = 0; i < s.length; i += 1) {
-    const c = s[i];
-    if (inStr) {
-      if (c === "\\" && s[i + 1] === '"') i += 1;
-      else if (c === '"') inStr = false;
-    } else if (c === '"') inStr = true;
-    else if (c === "{" || c === "[") depth += 1;
-    else if (c === "}" || c === "]") depth -= 1;
-  }
-  return depth;
-}
+// lines while a `{` / `[` is open; the grammar is the one type parser
+// (`type-expr.ts`).
 
 export function parseTypeDeclBlock(
   cursor: BodyCursor,
@@ -33,7 +16,6 @@ export function parseTypeDeclBlock(
 ): { typeDecl: TypeDeclDef; next: number; exported: boolean } {
   const filePath = cursor.filePath;
   const lineNo = cursor.lineNo(at);
-  const raw = cursor.text(at);
   const toks = cursor.lineTokensOf(at);
 
   const head = declHead(toks, "type");
@@ -44,32 +26,21 @@ export function parseTypeDeclBlock(
   const exported = head!.at === 1;
   const nameTok = head!.name;
 
+  // Naming rule (checked here, once): a declared type name starts uppercase.
+  // References are not checked by case; the type world resolves them by name.
   if (!/^[A-Z]/.test(nameTok.text)) {
     const capitalized = nameTok.text.charAt(0).toUpperCase() + nameTok.text.slice(1);
     fail(filePath, `type names start with an uppercase letter: ${capitalized}`, lineNo, nameTok.col);
   }
 
-  // Collect the type-expression source: the rest of this line, plus following
-  // lines while a record / array bracket is still open.
-  const afterEq = eq!.col - 1 + eq!.text.length;
-  let source = raw.slice(afterEq);
-  let last = at;
-  while (bracketDepth(source) > 0 && !cursor.atEnd(cursor.next(last))) {
-    last = cursor.next(last);
-    source += "\n" + cursor.text(last);
-  }
-
-  const typeStartCol = afterEq + (source.length - source.trimStart().length) + 1;
-  const parsed = parseTypeExpr(source);
-  if (!parsed.ok) {
-    failTypeParse(filePath, parsed.code, parsed.message, lineNo, typeStartCol);
-  }
+  const { toks: typeToks, next } = typeTokensFrom(cursor, eq!.offset + eq!.text.length);
+  const type = parseTypeSpan(filePath, typeToks, 0, typeToks.length, "reject");
 
   const typeDecl: TypeDeclDef = {
     name: nameTok.text,
-    type: parsed.type,
+    type,
     loc: { line: lineNo, col: 1 },
     ...(pendingComments.length ? { comments: [...pendingComments] } : {}),
   };
-  return { typeDecl, next: cursor.next(last), exported };
+  return { typeDecl, next, exported };
 }

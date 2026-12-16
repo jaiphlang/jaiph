@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { printType } from "../prompt-schema";
 import { parsePromptStep } from "./prompt";
 import { createTrivia } from "./trivia";
 import { BodyCursor } from "./body-cursor";
@@ -50,11 +51,11 @@ test("parsePromptStep: parses captured prompt", () => {
 });
 
 test("parsePromptStep: parses prompt with returns schema (double-quoted)", () => {
-  const lines = ['  prompt "Classify" returns "{ type: string }"'];
-  const result = parsePromptStep(...src(lines, 0), '"Classify" returns "{ type: string }"', 3, undefined, trivia);
+  const lines = ['  prompt "Classify" returns { type: string }'];
+  const result = parsePromptStep(...src(lines, 0), '"Classify" returns { type: string }', 3, undefined, trivia);
   const body = unwrapPrompt(result.step);
   assert.equal(body.raw, '"Classify"');
-  assert.equal(body.returns, "{ type: string }");
+  assert.equal(printType(body.returns!), "{ type: string }");
 });
 
 test("parsePromptStep: rejects single-quoted returns schema", () => {
@@ -91,12 +92,12 @@ test("parsePromptStep: parses bare identifier prompt", () => {
 });
 
 test("parsePromptStep: parses identifier prompt with returns", () => {
-  const lines = ['  prompt myVar returns "{ type: string }"'];
-  const result = parsePromptStep(...src(lines, 0), 'myVar returns "{ type: string }"', 3, undefined, trivia);
+  const lines = ['  prompt myVar returns { type: string }'];
+  const result = parsePromptStep(...src(lines, 0), 'myVar returns { type: string }', 3, undefined, trivia);
   const body = unwrapPrompt(result.step);
   assert.equal(trivia.getNode(body)?.bodyKind, "identifier");
   assert.equal(trivia.getNode(body)?.bodyIdentifier, "myVar");
-  assert.equal(body.returns, "{ type: string }");
+  assert.equal(printType(body.returns!), "{ type: string }");
 });
 
 test("parsePromptStep: parses captured identifier prompt", () => {
@@ -145,12 +146,12 @@ test("parsePromptStep: triple-quoted block may be followed by returns on the nex
     '  answer = prompt """',
     "Hello",
     '"""',
-    'returns "{ role: string }"',
+    'returns { role: string }',
   ];
   const result = parsePromptStep(...src(lines, 0), '"""', 3, "answer", trivia);
   const body = unwrapPrompt(result.step);
   assert.equal(trivia.getNode(body)?.bodyKind, "triple_quoted");
-  assert.equal(body.returns, "{ role: string }");
+  assert.equal(printType(body.returns!), "{ role: string }");
   assert.equal(result.next, src(lines, 4)[1]);
 });
 
@@ -158,12 +159,12 @@ test("parsePromptStep: triple-quoted block may close with returns on same line",
   const lines = [
     '  answer = prompt """',
     "Hello",
-    '""" returns "{ role: string }"',
+    '""" returns { role: string }',
   ];
   const result = parsePromptStep(...src(lines, 0), '"""', 3, "answer", trivia);
   const body = unwrapPrompt(result.step);
   assert.equal(trivia.getNode(body)?.bodyKind, "triple_quoted");
-  assert.equal(body.returns, "{ role: string }");
+  assert.equal(printType(body.returns!), "{ role: string }");
   assert.equal(result.next, src(lines, 3)[1]);
 });
 
@@ -219,19 +220,27 @@ test("parsePromptStep: invalid text after prompt string throws", () => {
   );
 });
 
-test("parsePromptStep: unterminated returns schema throws", () => {
-  const lines = ['  prompt "Hello" returns "{ type: string'];
+test("parsePromptStep: quoted returns schema is E_PARSE with the unquoted hint", () => {
+  const lines = ['  prompt "Hello" returns "{ type: string }"'];
   assert.throws(
-    () => parsePromptStep(...src(lines, 0), '"Hello" returns "{ type: string', 3, undefined, trivia),
-    /unterminated returns schema/,
+    () => parsePromptStep(...src(lines, 0), '"Hello" returns "{ type: string }"', 3, undefined, trivia),
+    /E_PARSE returns takes an unquoted type, not a string: returns \{ type: string \}/,
+  );
+});
+
+test("parsePromptStep: unterminated inline record returns throws", () => {
+  const lines = ['  prompt "Hello" returns { type: string'];
+  assert.throws(
+    () => parsePromptStep(...src(lines, 0), '"Hello" returns { type: string', 3, undefined, trivia),
+    /E_PARSE/,
   );
 });
 
 test("parsePromptStep: returns with double-quoted schema", () => {
-  const lines = ['  prompt "Classify" returns "{ type: string }"'];
-  const result = parsePromptStep(...src(lines, 0), '"Classify" returns "{ type: string }"', 3, undefined, trivia);
+  const lines = ['  prompt "Classify" returns { type: string }'];
+  const result = parsePromptStep(...src(lines, 0), '"Classify" returns { type: string }', 3, undefined, trivia);
   const body = unwrapPrompt(result.step);
-  assert.equal(body.returns, "{ type: string }");
+  assert.equal(printType(body.returns!), "{ type: string }");
 });
 
 // === parsePromptStep: bare ${name} interpolation ref ===
@@ -252,11 +261,11 @@ test("parsePromptStep: parses bare ${name.field} interpolation ref", () => {
 });
 
 test("parsePromptStep: parses ${name} with returns schema", () => {
-  const lines = ['  prompt ${myVar} returns "{ type: string }"'];
-  const result = parsePromptStep(...src(lines, 0), '${myVar} returns "{ type: string }"', 3, undefined, trivia);
+  const lines = ['  prompt ${myVar} returns { type: string }'];
+  const result = parsePromptStep(...src(lines, 0), '${myVar} returns { type: string }', 3, undefined, trivia);
   const body = unwrapPrompt(result.step);
   assert.equal(body.raw, '"${myVar}"');
-  assert.equal(body.returns, "{ type: string }");
+  assert.equal(printType(body.returns!), "{ type: string }");
 });
 
 test("parsePromptStep: rejects unclosed ${model interpolation ref", () => {

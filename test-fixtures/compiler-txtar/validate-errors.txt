@@ -47,11 +47,11 @@ export def main() {
   example()
 }
 
-=== unsupported type in returns schema
-# @expect error E_SCHEMA "unsupported type in returns schema:" @2:3
+=== unknown type name in a returns record
+# @expect error E_VALIDATE "unknown type "array"" @2:44
 --- input.jh
 export def main() {
-  const result = prompt "x" returns "{ foo: array }"
+  const result = prompt "x" returns { foo: array }
 }
 
 === workflow raw shell that names a script must use run
@@ -153,7 +153,7 @@ export def main() {
 # @expect error E_VALIDATE "${result.bogus}: field" @3:3
 --- input.jh
 export def main() {
-  const result = prompt "Analyse" returns "{ type: string, risk: string }"
+  const result = prompt "Analyse" returns { type: string, risk: string }
   log "bad field ${result.bogus}"
 }
 
@@ -253,39 +253,39 @@ export def main() {
   check()
 }
 
-=== returns schema cannot be empty
-# @expect error E_SCHEMA "returns schema cannot be empty" @2:3
+=== returns needs a type
+# @expect error E_PARSE "returns needs a type: returns { field: type }, returns [T] or returns TypeName" @2:36
 --- input.jh
 export def main() {
-  const result = prompt "classify" returns ""
+  const result = prompt "classify" returns 
 }
 
-=== returns schema rejects a type reference
-# @expect error E_PARSE "type names are not allowed inside a returns string" @2:3
+=== returns record field names an unknown type reference
+# @expect error E_VALIDATE "unknown type "Review"" @2:54
 --- input.jh
 export def main() {
-  const result = prompt "classify" returns "{ review: Review }"
+  const result = prompt "classify" returns { review: Review }
 }
 
 === returns schema rejects an unquoted type-union
-# @expect error E_PARSE "enum values must be quoted string literals" @2:3
+# @expect error E_PARSE "enum values must be quoted string literals" @2:54
 --- input.jh
 export def main() {
-  const result = prompt "classify" returns "{ status: string | number }"
+  const result = prompt "classify" returns { status: string | number }
 }
 
-=== returns schema rejects malformed entry
-# @expect error E_SCHEMA "invalid returns schema entry: expected" @2:3
+=== returns record rejects a malformed field
+# @expect error E_PARSE "invalid record field: expected "fieldName: type" (got badentry)" @2:55
 --- input.jh
 export def main() {
-  const result = prompt "classify" returns "{ badentry }"
+  const result = prompt "classify" returns { badentry }
 }
 
-=== returns schema rejects unsupported type
-# @expect error E_SCHEMA "unsupported type in returns schema:" @2:3
+=== returns record rejects a lowercase unknown type name
+# @expect error E_VALIDATE "unknown type "object"" @2:51
 --- input.jh
 export def main() {
-  const result = prompt "classify" returns "{ foo: array }"
+  const result = prompt "classify" returns { foo: object }
 }
 
 === run in workflow targeting a rule via import
@@ -946,7 +946,7 @@ export def main() {
 # @expect error E_VALIDATE "${r.bogus}: field" @3:3
 --- input.jh
 export def main() {
-  const r = prompt "Classify" returns "{ verdict: string }"
+  const r = prompt "Classify" returns { verdict: string }
   if r.bogus == "ok" {
     log "ok"
   }
@@ -968,7 +968,7 @@ export def main() {
 # @expect error E_VALIDATE "${r.bogus}: field" @3:13
 --- input.jh
 export def main() {
-  const r = prompt "Classify" returns "{ verdict: string }"
+  const r = prompt "Classify" returns { verdict: string }
   const x = match r.bogus {
     "ok" => "approved"
     _ => "rejected"
@@ -994,7 +994,7 @@ script to_lower = '''
 printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
 '''
 export def main() {
-  const result = prompt "Classify" returns "{ role: string }"
+  const result = prompt "Classify" returns { role: string }
   to_lower(result.bogus)
 }
 
@@ -1005,7 +1005,7 @@ script to_lower = '''
 printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
 '''
 export def main() {
-  const result = prompt "Classify" returns "{ role: string }"
+  const result = prompt "Classify" returns { role: string }
   to_lower(${result.role})
 }
 
@@ -1097,8 +1097,18 @@ export def main() {
   log "ok"
 }
 
+=== unknown type deep inside an inline parameter type points at the name
+# @expect error E_VALIDATE "unknown type "strin"" @1:16
+--- input.jh
+def f(r: { a: [strin] }) {
+  log "x"
+}
+export def main() {
+  log "x"
+}
+
 === unknown type in returns reference
-# @expect error E_VALIDATE "unknown type" @2:3
+# @expect error E_VALIDATE "unknown type" @2:32
 --- input.jh
 export def main() {
   const r = prompt "x" returns Nope
@@ -1251,11 +1261,11 @@ export def main(r: { __proto__: string }) {
   log "done"
 }
 
-=== reserved field name in a returns schema string
+=== reserved field name in a returns type
 # @expect error E_VALIDATE "field name "constructor" is reserved"
 --- input.jh
 export def main() {
-  const r = prompt "hi" returns "{ constructor: string }"
+  const r = prompt "hi" returns { constructor: string }
   log "done"
 }
 
@@ -1277,19 +1287,19 @@ export def main() {
   sink({ prototype: "x" })
 }
 
-=== optional field as name?: T in a returns string is rejected
-# @expect error E_PARSE "optional is written on the type: name: T?" @2:3
+=== optional field as name?: T in a returns type is rejected
+# @expect error E_PARSE "optional is written on the type: name: T?" @2:43
 --- input.jh
 export def main() {
-  const result = prompt "x" returns "{ note?: string }"
+  const result = prompt "x" returns { note?: string }
   log "done"
 }
 
-=== optional array element [T?] in a returns string is rejected
-# @expect error E_VALIDATE "array elements cannot be optional" @2:3
+=== optional array element [T?] in a returns type is rejected
+# @expect error E_VALIDATE "array elements cannot be optional" @2:52
 --- input.jh
 export def main() {
-  const result = prompt "x" returns "{ tags: [string?] }"
+  const result = prompt "x" returns { tags: [string?] }
   log "done"
 }
 

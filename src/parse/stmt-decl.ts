@@ -49,9 +49,7 @@ export function tryParseLocalDef(c: BlockCtx): BlockResult | null {
     comments: [],
     steps: [],
     ...(header.returnType !== undefined ? { returnType: header.returnType } : {}),
-    ...(header.returnTypeOptional ? { returnTypeOptional: true } : {}),
     ...(header.paramTypes !== undefined ? { paramTypes: header.paramTypes } : {}),
-    ...(header.paramOptional !== undefined ? { paramOptional: header.paramOptional } : {}),
     ...(header.paramDefaults !== undefined ? { paramDefaults: header.paramDefaults } : {}),
     loc,
   };

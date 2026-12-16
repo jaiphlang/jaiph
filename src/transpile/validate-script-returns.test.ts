@@ -174,7 +174,7 @@ test("every list returns form compiles (primitive, enum, record, named list, quo
       "script d = 'x' returns [Kind]",
       "script e = 'x' returns [R]",
       "script f = 'x' returns Names",
-      `script g = 'x' returns "[string]"`,
+      `script g = 'x' returns [string]`,
     ],
     ["a()", "b()", "c()", "d()", "e()", "f()", "g()"],
   );
@@ -198,10 +198,10 @@ test("returns naming a scalar type is E_VALIDATE (a record or a list)", () => {
   );
 });
 
-test('returns "string" is E_PARSE (a record or a list)', () => {
+test("returns string is E_VALIDATE (a record or a list)", () => {
   assert.throws(
-    () => listProgram([`script s = 'x' returns "string"`], ["s()"]),
-    /a script returns schema must be a record like \{ field: type, … \} or a list like \[T\]/,
+    () => listProgram([`script s = 'x' returns string`], ["s()"]),
+    /E_VALIDATE returns type "string" must be a record or a list/,
   );
 });
 

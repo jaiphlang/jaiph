@@ -1,54 +1,82 @@
-import type { TypeRef } from "../types";
-import { fail, SINGLE_QUOTE_MESSAGE } from "./core";
+import type { TypeExpr } from "../prompt-schema";
+import { decodeQuotedInner, fail, SINGLE_QUOTE_MESSAGE } from "./core";
+import type { Token } from "./lexer";
+import type { BodyCursor } from "./body-cursor";
+import { parseTypeAt, typeTokensFrom } from "./type-expr";
 
 /**
- * Shared `returns` clause parsing for the declaration forms (scripts and
- * prompts). A `returns` is written one of two ways, the same everywhere in the
- * language: an unquoted reference to a named type (`returns Config`,
- * `returns lib.Config`), or a double-quoted record schema (`returns "{ … }"`).
- * The quoted string may itself hold an inline record type; a bare `{ … }`
- * without quotes is not a `returns` form.
+ * The one `returns` clause, shared by scripts, `import script`, named prompts
+ * and prompt steps: `returns <type_expr>`, the same unquoted grammar as `type`
+ * and `def f(): T` (`returns { status: "a" | "b" }`, `returns [Item]`,
+ * `returns Review`). What a prompt or script may return (a record; a script may
+ * also return a list) is the validator's rule, not the grammar's.
  */
 
-/**
- * Match an unquoted `returns <TypeName>` / `returns <alias>.<TypeName>` clause.
- * The type name must start with an uppercase letter; the alias (an imported
- * module) may be any identifier. Returns the reference or null (a quoted schema
- * or anything else is handled by the caller's existing paths).
- */
-export function matchReturnsTypeRef(trimmed: string): TypeRef | null {
-  const m = trimmed.match(/^returns\s+(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Z][A-Za-z0-9_]*)\s*$/);
-  if (!m) return null;
-  return m[1] !== undefined ? { name: m[2]!, alias: m[1] } : { name: m[2]! };
+/** The removed quoted form `returns "…"`: `E_PARSE` with the unquoted spelling as a hint. */
+function quotedReturnsMessage(inner: string): string {
+  const hint = decodeQuotedInner(inner).replace(/\s+/g, " ").trim();
+  return `returns takes an unquoted type, not a string: returns ${hint || "{ field: type }"}`;
 }
 
 /**
- * Parse a single-line `returns` clause on a script declaration: a type
- * reference, a quoted schema string, or an unquoted list `[T]`. `trimmed` is
- * the already-trimmed text that begins with `returns`. A single-quoted schema or any other shape is
- * `E_PARSE` at (`lineNo`, `col`).
+ * Parse the clause from tokens: `toks[at]` is the `returns` keyword. Returns
+ * the type and the index of the first token after it. A quoted string
+ * (`returns "{ … }"`) or a single-quoted one is `E_PARSE` at that token.
  */
-export function parseScriptReturnsClause(
-  filePath: string,
-  lineNo: number,
-  col: number,
-  trimmed: string,
-): { returns?: string; returnsRef?: TypeRef } {
-  const typeRef = matchReturnsTypeRef(trimmed);
-  if (typeRef) return { returnsRef: typeRef };
-  const m = trimmed.match(/^returns\s+"((?:[^"\\]|\\.)*)"\s*$/);
-  if (m) return { returns: m[1]!.replace(/\\"/g, '"') };
-  // An unquoted list `returns [T]` (scripts only) is kept as its schema text, the
-  // same AST as the quoted `returns "[T]"`; the validator checks its shape.
-  const list = trimmed.match(/^returns\s+(\[.*\])\s*$/);
-  if (list) return { returns: list[1]! };
-  if (/^returns\s+'/.test(trimmed)) {
-    fail(filePath, SINGLE_QUOTE_MESSAGE, lineNo, col);
+export function parseReturnsTokens(filePath: string, toks: Token[], at: number): { returns: TypeExpr; next: number } {
+  const kw = toks[at]!;
+  const first = toks[at + 1];
+  if (!first || first.kind === "comment" || first.kind === "newline") {
+    fail(filePath, "returns needs a type: returns { field: type }, returns [T] or returns TypeName", kw.line, kw.col);
   }
-  fail(
-    filePath,
-    'returns must be a quoted schema, a list or a type name: returns "{ field: type }", returns [T] or returns TypeName',
-    lineNo,
-    col,
-  );
+  if (first.kind === "string" || first.kind === "triple_string") {
+    fail(filePath, quotedReturnsMessage(first.text.replace(/^"+|"+$/g, "")), first.line, first.col);
+  }
+  if (first.kind === "script_oneline" || first.text.startsWith("'")) {
+    fail(filePath, SINGLE_QUOTE_MESSAGE, first.line, first.col);
+  }
+  const { type, next } = parseTypeAt(filePath, toks, at + 1, "reject");
+  return { returns: type, next };
+}
+
+/**
+ * A `returns` clause whose keyword starts at source offset `offset`. A record
+ * type may continue over later lines while a `{` / `[` is open; a trailing `#`
+ * comment may follow it. Returns the type and the position after its last line.
+ * In a record-literal field (`inField`), a `,` or `}` after the type ends it
+ * and is returned as `rest` (the rest of that line) for the literal reader.
+ */
+export function parseReturnsAt(
+  cursor: BodyCursor,
+  offset: number,
+  inField = false,
+): { returns: TypeExpr; next: number; rest?: string } {
+  const filePath = cursor.filePath;
+  // A quoted schema may have spanned lines; name the fix before the lexer
+  // reports an unterminated string.
+  const afterKw = cursor.source.slice(offset + "returns".length);
+  const lead = afterKw.length - afterKw.trimStart().length;
+  if (afterKw.trimStart().startsWith('"')) {
+    const at = offset + "returns".length + lead;
+    const lineAt = cursor.lineStartAt(at);
+    const m = /^"((?:[^"\\]|\\.)*)"/.exec(cursor.source.slice(at));
+    fail(filePath, quotedReturnsMessage(m ? m[1]! : ""), cursor.lineNo(lineAt), at - lineAt + 1);
+  }
+  const { toks, next } = typeTokensFrom(cursor, offset);
+  const res = parseReturnsTokens(filePath, toks, 0);
+  const extra = toks[res.next];
+  if (extra && inField && (extra.text === "," || extra.text === "}")) {
+    const lineAt = cursor.lineStartAt(extra.offset);
+    return { returns: res.returns, next, rest: cursor.text(lineAt).slice(extra.offset - lineAt) };
+  }
+  if (extra && extra.kind !== "comment") {
+    fail(filePath, `unexpected "${extra.text.slice(0, 40)}" after the type`, extra.line, extra.col);
+  }
+  return { returns: res.returns, next };
+}
+
+/** Source offset of the first non-space character of the line at `at`. */
+export function lineContentOffset(cursor: BodyCursor, at: number): number {
+  const text = cursor.text(at);
+  return at + (text.length - text.trimStart().length);
 }

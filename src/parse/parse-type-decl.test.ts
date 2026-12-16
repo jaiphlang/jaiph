@@ -29,8 +29,8 @@ test("parse: single-line record type", () => {
   assert.deepEqual(t.type, {
     kind: "record",
     fields: [
-      { name: "path", optional: false, type: { kind: "scalar", type: "string" } },
-      { name: "note", optional: true, type: { kind: "scalar", type: "string" } },
+      { name: "path", type: { kind: "scalar", type: "string" } },
+      { name: "note", type: { kind: "optional", type: { kind: "scalar", type: "string" } } },
     ],
   });
 });
@@ -51,8 +51,8 @@ test("parse: multi-line record type with trailing separator and type reference",
   assert.deepEqual(review.type, {
     kind: "record",
     fields: [
-      { name: "status", optional: false, type: { kind: "enum", values: ["approve", "reject"] } },
-      { name: "changes", optional: false, type: { kind: "array", element: { kind: "type_ref", name: "Change" } } },
+      { name: "status", type: { kind: "enum", values: ["approve", "reject"] } },
+      { name: "changes", type: { kind: "array", element: { kind: "type_ref", name: "Change", loc: { line: 4, col: 13 } } } },
     ],
   });
 });
@@ -80,8 +80,8 @@ test("parse: a prompt returns an unquoted type reference (local and imported)", 
   const a = steps[0] as Extract<typeof steps[number], { type: "const" }>;
   const b = steps[1] as Extract<typeof steps[number], { type: "const" }>;
   assert.equal(a.value.kind, "prompt");
-  assert.deepEqual(a.value.kind === "prompt" ? a.value.returnsRef : undefined, { name: "Review" });
-  assert.deepEqual(b.value.kind === "prompt" ? b.value.returnsRef : undefined, { name: "Review", alias: "lib" });
+  assert.deepEqual(a.value.kind === "prompt" ? a.value.returns : undefined, { kind: "type_ref", name: "Review", loc: { line: 3, col: 32 } });
+  assert.deepEqual(b.value.kind === "prompt" ? b.value.returns : undefined, { kind: "type_ref", name: "Review", alias: "lib", loc: { line: 4, col: 32 } });
 });
 
 // --- contextual keyword: `type` is not reserved -----------------------------

@@ -1,7 +1,7 @@
 import type { ChannelDef, DefRef } from "../types";
 import type { Token } from "./lexer";
-import { parseTypeExpr } from "../prompt-schema";
-import { fail, failTypeParse, isRef } from "./core";
+import { fail, isRef } from "./core";
+import { parseTypeSpan } from "./type-expr";
 import { adjacent, isPunct, tokenizeLine } from "./body-cursor";
 
 const INVALID_CHANNEL =
@@ -67,18 +67,11 @@ export function parseChannelLine(
   if (isPunct(toks[2], ":")) {
     const colonTok = toks[2]!;
     const arrowIdx = routeArrowIndex(toks, 3);
-    const typeToks = toks.slice(3, arrowIdx >= 0 ? arrowIdx : undefined);
-    const lastTok = typeToks[typeToks.length - 1];
-    const typeEnd = arrowIdx >= 0 ? toks[arrowIdx]!.col - 1 : lastTok ? lastTok.col - 1 + lastTok.text.length : colonTok.col;
-    const typeText = raw.slice(colonTok.col, typeEnd).trim();
-    if (typeText === "") {
+    const typeEnd = arrowIdx >= 0 ? arrowIdx : toks.length;
+    if (typeEnd === 3) {
       fail(filePath, "channel payload type is empty; write: channel <name>: <Type>", lineNo, colonTok.col);
     }
-    const parsed = parseTypeExpr(typeText);
-    if (!parsed.ok) {
-      failTypeParse(filePath, parsed.code, parsed.message, lineNo, colonTok.col + 1);
-    }
-    payloadType = parsed.type;
+    payloadType = parseTypeSpan(filePath, toks, 3, typeEnd, "reject");
     afterIdx = arrowIdx >= 0 ? arrowIdx : toks.length;
   }
 

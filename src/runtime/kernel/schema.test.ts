@@ -1,13 +1,14 @@
 import { describe, it } from "node:test";
 import * as assert from "node:assert/strict";
 import { extractJson, checkValue, canonicalJson, describeSchema } from "./schema";
-import { parseReturnsSchema, type TypeExpr } from "../../prompt-schema";
+import type { TypeExpr } from "../../prompt-schema";
+import { parsejaiph } from "../../parser";
 
 /** Parse a schema string to a record type (fails the test if it is malformed). */
 function recordType(raw: string): TypeExpr {
-  const parsed = parseReturnsSchema(raw);
-  assert.ok(parsed.ok, `schema should parse: ${raw}`);
-  return { kind: "record", fields: parsed.fields };
+  const t = parsejaiph(`type T = ${raw}\n`, "schema.jh").types![0].type;
+  assert.equal(t.kind, "record", `schema should be a record: ${raw}`);
+  return t;
 }
 
 /** The error message of a failing check (fails the test if the check succeeds). */
@@ -233,9 +234,8 @@ describe("canonicalJson", () => {
 describe("describeSchema", () => {
   it("describes scalars, enums, and arrays of records in plain words", () => {
     const schema = '{ name: string, status: "approve" | "reject", rows: [{ path: string, kind: "add" | "del" }] }';
-    const parsed = parseReturnsSchema(schema);
-    assert.ok(parsed.ok);
-    const text = describeSchema(parsed.fields);
+    const t = recordType(schema);
+    const text = describeSchema(t.kind === "record" ? t.fields : []);
     assert.match(text, /Respond with exactly one line of valid JSON/);
     assert.match(text, /- name: string/);
     assert.match(text, /- status: one of "approve", "reject"/);
@@ -244,9 +244,8 @@ describe("describeSchema", () => {
 
   it("describes nested records, arrays of scalars, and optional fields", () => {
     const schema = "{ meta: { owner: string, tags: [string] }, note: string? }";
-    const parsed = parseReturnsSchema(schema);
-    assert.ok(parsed.ok);
-    const text = describeSchema(parsed.fields);
+    const t = recordType(schema);
+    const text = describeSchema(t.kind === "record" ? t.fields : []);
     assert.match(text, /- meta: an object with \{ owner: string, tags: an array of string \}/);
     assert.match(text, /- note \(optional\): string/);
   });

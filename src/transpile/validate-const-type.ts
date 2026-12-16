@@ -8,7 +8,9 @@
 import type { Diagnostics } from "../diagnostics";
 import type { Expr, jaiphModule, MatchExprDef, SourceLoc, StepDef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
-import { expandType, expandErrorMessage, type TypeWorld } from "../type-world";
+// Re-exported so `validate-def-scope.ts` reaches it through an already-imported module (fan-out cap).
+export { unwrapOptional } from "../prompt-schema";
+import { errorAt, expandType, expandErrorMessage, type TypeWorld } from "../type-world";
 import { classifyLiteralField } from "../literal-field";
 import { parseFieldPath } from "../field-path";
 import { checkLiteralAgainst, inferExprType, inferLiteralType, matchArmsType, toTypeExpr, type LiteralTypeCtx } from "./validate-literal";
@@ -28,6 +30,7 @@ export function annotationName(t: TypeExpr): string {
   if (t.kind === "scalar") return t.type;
   if (t.kind === "array") return `[${annotationName(t.element)}]`;
   if (t.kind === "enum") return t.values.map((v) => `"${v}"`).join(" | ");
+  if (t.kind === "optional") return annotationName(t.type);
   return "the declared type";
 }
 
@@ -47,7 +50,8 @@ function checkAnnotatedConst(
   const annotation = s.annotation!;
   const expanded = expandType(annotation, filePath, typeWorld);
   if (!expanded.ok) {
-    diag.error(filePath, s.loc.line, s.loc.col, "E_VALIDATE", expandErrorMessage(expanded.error, annotationName(annotation)));
+    const at = errorAt(expanded.error).at ?? s.loc;
+    diag.error(filePath, at.line, at.col, "E_VALIDATE", expandErrorMessage(expanded.error, annotationName(annotation)));
     return undefined;
   }
   const expandedType = expanded.type;
