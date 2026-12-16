@@ -12,9 +12,17 @@ import { parseTypeAt, typeTokensFrom } from "./type-expr";
  * also return a list) is the validator's rule, not the grammar's.
  */
 
-/** The removed quoted form `returns "…"`: `E_PARSE` with the unquoted spelling as a hint. */
+/**
+ * The removed quoted form `returns "…"`: `E_PARSE` with the unquoted spelling
+ * as a one-line hint. `#` comments are dropped (a comment line, or a trailing
+ * comment with no quote after it): on one line they would hide the rest.
+ */
 function quotedReturnsMessage(inner: string): string {
-  const hint = decodeQuotedInner(inner).replace(/\s+/g, " ").trim();
+  const hint = decodeQuotedInner(inner)
+    .replace(/^[ \t]*#.*$/gm, "")
+    .replace(/[ \t]#[^"\n]*$/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
   return `returns takes an unquoted type, not a string: returns ${hint || "{ field: type }"}`;
 }
 
@@ -36,7 +44,8 @@ export function parseReturnsTokens(filePath: string, toks: Token[], at: number):
     fail(filePath, SINGLE_QUOTE_MESSAGE, first.line, first.col);
   }
   const { type, next } = parseTypeAt(filePath, toks, at + 1, "reject");
-  return { returns: type, next };
+  // The type's own position, so a wrong shape (not a record) is reported there.
+  return { returns: { ...type, loc: { line: first.line, col: first.col } }, next };
 }
 
 /**

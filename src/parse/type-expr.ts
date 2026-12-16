@@ -248,15 +248,37 @@ export function typeTokensFrom(cursor: BodyCursor, offset: number): { toks: Toke
   const lineAt = cursor.lineStartAt(offset);
   const toks: Token[] = [];
   let depth = 0;
+  let open: Token | undefined;
+  // No script tokens: a `'` in a type is the type parser's error to name
+  // (single quotes, an unexpected character), not an unterminated script.
   for (const tok of lex(cursor.source, cursor.filePath, {
     start: offset,
     startAt: { line: cursor.lineNo(lineAt), col: offset - lineAt + 1 },
+    scripts: false,
   })) {
     if (tok.kind === "newline" && depth <= 0) break;
-    if (isPunct(tok, "{") || isPunct(tok, "[")) depth += 1;
-    else if (isPunct(tok, "}") || isPunct(tok, "]")) depth -= 1;
+    if (isPunct(tok, "{") || isPunct(tok, "[")) {
+      if (depth === 0) open = tok;
+      depth += 1;
+    } else if (isPunct(tok, "}") || isPunct(tok, "]")) {
+      depth -= 1;
+      if (depth === 0 && open && closesOutdented(cursor, open, tok)) cursor.typeClosedOutdented = { kind: open.text === "{" ? "record" : "list", line: open.line, col: open.col };
+    }
     toks.push(tok);
   }
   const last = toks[toks.length - 1];
   return { toks, next: cursor.next(last ? cursor.closeOf(last) : lineAt) };
+}
+
+/**
+ * True when `close` starts a later line left of the indent of the line `open`
+ * is on: the shape of a record left open whose `}` is really the enclosing
+ * block's. The parse goes on; an unterminated block names `open` as the likely cause.
+ */
+function closesOutdented(cursor: BodyCursor, open: Token, close: Token): boolean {
+  if (close.line === open.line) return false;
+  const closeLine = cursor.text(cursor.lineStartAt(close.offset));
+  const openLine = cursor.text(cursor.lineStartAt(open.offset));
+  const indent = (text: string): number => text.length - text.trimStart().length;
+  return indent(closeLine) === close.col - 1 && close.col - 1 < indent(openLine);
 }

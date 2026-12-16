@@ -22,7 +22,7 @@ export type TokenKind =
   | "raw_body"
   | "newline"
   | "comment"
-  /** A character no other kind accepts; produced only with `{ lenient: true }`. */
+  /** A character no other kind accepts (`{ lenient: true }`), or a `'` under `{ scripts: false }`. */
   | "other";
 
 export interface Token {
@@ -347,7 +347,7 @@ export function* lex(source: string, filePath: string, options: LexOptions = {})
       push("punct", pos, pos + punct.length, startLine, startCol);
       continue;
     }
-    if (options.lenient) {
+    if (options.lenient || ch === "'") {
       push("other", pos, pos + 1, startLine, startCol);
       continue;
     }

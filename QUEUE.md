@@ -19,29 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Clearer type error messages and positions after the TypeExpr rework #dev-ready
-
-An old-vs-new compiler differential of the TypeExpr rework (0ddf92a8) found these message/position problems. None changes what a valid program does.
-
-### Current behavior
-
-1. **Unterminated `'` in a type.** The main lexer reads `'` as a one-line script before the type parser sees it:
-   - `const r = prompt "x" returns '{ a: string` (no closing quote) → `unterminated one-line script: no closing '`. Before: `single-quoted strings are not supported; use double quotes`.
-   - `type R = { a: 'x }` → the same script message. Before: `unexpected character "'" in type`.
-   With the closing quote present it already says "single-quoted strings are not supported".
-2. **"must be a record" points at the statement, not the type.** `const r = prompt "x" returns [{ a: string }]` and `returns string` report `E_VALIDATE returns type "…" must be a record` at the statement start (`2:3`); `script s = 'echo 1' returns string` at `1:1`. The type node carries a location now; point at it. The message also nests quotes badly: `returns type "["{ role: string }"]"`.
-3. **Unclosed multi-line record.** A prompt `returns { a: string` whose next line is the def's own `}` takes that brace as the record's and reports `E_PARSE unterminated block, expected "}"` at the def line. Add a hint naming where the record was opened (line:col of its `{`).
-4. **Quoted-form hint flattens newlines.** For a multi-line quoted `returns "…"` containing a `# c` comment line, the `E_PARSE` hint suggests `returns { # c role: string }`, which comments out the rest when pasted. Keep line breaks, or drop comments from the hint.
-
-### Required behavior
-
-Each case gets a message that names the real problem at the token that caused it, as listed above.
-
-### Acceptance
-
-- `test-fixtures/compiler-txtar/parse-errors.txt` / `validate-errors.txt` cases for each, with exact line:col.
-- `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh` pass. Unreleased CHANGELOG entry.
-
 ## Review and fix the follow-up fixes (nested-def scope, mock returns, type-checker fixes, type error messages) #dev-ready
 
 Review the four tasks above as landed, and the earlier fix commit 60ded402 (nested-def static types, dotted-field `match` arms, escaped-quote `if` operands, def-header stray-token error).

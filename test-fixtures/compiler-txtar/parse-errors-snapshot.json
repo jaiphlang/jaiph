@@ -2378,5 +2378,40 @@
     "col": 20,
     "code": "E_VALIDATE",
     "message": "a type cannot be optional; write ? where the type is used"
+  },
+  "returns type with an unterminated single quote": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 32,
+    "code": "E_PARSE",
+    "message": "single-quoted strings are not supported; use double quotes (\"...\") instead"
+  },
+  "type declaration with an unterminated single quote": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 15,
+    "code": "E_PARSE",
+    "message": "unexpected character \"'\" in type"
+  },
+  "unclosed multi-line returns record names where it opened": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 1,
+    "code": "E_PARSE",
+    "message": "unterminated block, expected \"}\" (the record type opened at 2:32 may have taken it; close that type first)"
+  },
+  "quoted multi-line returns hint drops comment lines": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 32,
+    "code": "E_PARSE",
+    "message": "returns takes an unquoted type, not a string: returns { role: string }"
+  },
+  "quoted multi-line returns hint drops trailing comments": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 32,
+    "code": "E_PARSE",
+    "message": "returns takes an unquoted type, not a string: returns { role: string, n: number }"
   }
 }

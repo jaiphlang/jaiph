@@ -3186,3 +3186,42 @@ type Maybe = string?
 export def main() {
   log "x"
 }
+
+=== returns type with an unterminated single quote
+# @expect error E_PARSE "single-quoted strings are not supported; use double quotes" @2:32
+--- input.jh
+export def main() {
+  const r = prompt "x" returns '{ a: string
+}
+
+=== type declaration with an unterminated single quote
+# @expect error E_PARSE "unexpected character "'" in type" @1:15
+--- input.jh
+type R = { a: 'x }
+
+=== unclosed multi-line returns record names where it opened
+# @expect error E_PARSE "unterminated block, expected "}" (the record type opened at 2:32 may have taken it; close that type first)" @1:1
+--- input.jh
+export def main() {
+  const r = prompt "x" returns { a: string
+}
+
+=== quoted multi-line returns hint drops comment lines
+# @expect error E_PARSE "returns takes an unquoted type, not a string: returns { role: string }" @2:32
+--- input.jh
+export def main() {
+  const r = prompt "x" returns "{
+    # c
+    role: string
+  }"
+}
+
+=== quoted multi-line returns hint drops trailing comments
+# @expect error E_PARSE "returns takes an unquoted type, not a string: returns { role: string, n: number }" @2:32
+--- input.jh
+export def main() {
+  const r = prompt "x" returns "{
+    role: string, # trailing
+    n: number
+  }"
+}

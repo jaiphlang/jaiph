@@ -1214,6 +1214,51 @@
       "message": "def \"main\" has no return type, so return false needs one: def main(…): boolean; or return \"false\" for text"
     }
   ],
+  "validate-errors.txt > prompt returns a list: reported at the type": [
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 32,
+      "code": "E_VALIDATE",
+      "message": "returns type [{ a: string }] must be a record"
+    }
+  ],
+  "validate-errors.txt > prompt returns a scalar: reported at the type": [
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 32,
+      "code": "E_VALIDATE",
+      "message": "returns type string must be a record"
+    }
+  ],
+  "validate-errors.txt > prompt returns a list of enum records: label is not double-quoted": [
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 32,
+      "code": "E_VALIDATE",
+      "message": "returns type [{ role: \"a\" | \"b\" }] must be a record"
+    }
+  ],
+  "validate-errors.txt > script returns a scalar: reported at the type": [
+    {
+      "file": "input.jh",
+      "line": 1,
+      "col": 29,
+      "code": "E_VALIDATE",
+      "message": "returns type string must be a record or a list"
+    }
+  ],
+  "validate-errors.txt > named type returns a non-record: name stays quoted, reported at the name": [
+    {
+      "file": "input.jh",
+      "line": 3,
+      "col": 32,
+      "code": "E_VALIDATE",
+      "message": "returns type \"S\" must be a record"
+    }
+  ],
   "validate-errors-multi-module.txt > duplicate import alias": [
     {
       "file": "main.jh",
