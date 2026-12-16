@@ -32,7 +32,7 @@ function readIfCondition(filePath: string, text: string, lineNo: number, col: nu
 }
 
 const INVALID_IF =
-  'invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is ==, !=, =~, !~, <, <=, >, or >= and operand is "string", /regex/, or a number';
+  'invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is a name, field path, or call, op is ==, !=, =~, !~, <, <=, >, or >=, and operand is "string", /regex/, or a number; join comparisons with && or ||, group them with ( ... ), negate a group with !( ... )';
 
 /**
  * Parse one `if` / `else if` arm and its body, recursing into `else if` chains.

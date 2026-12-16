@@ -1143,6 +1143,7 @@
     "operators": {
       "patterns": [
         { "comment": "optional-coalesce `??` (matched before the comparison ops so it is never split)", "name": "keyword.operator.coalesce.jaiph", "match": "\\?\\?" },
+        { "comment": "a /regex/ operand after =~ / !~ anywhere in a condition (inside parentheses, after && / ||), so its `|` / `(` / `)` are not operators", "match": "(=~|!~)(\\s*)(/(?:\\\\.|[^/\\\\])+/)", "captures": { "1": { "name": "keyword.operator.comparison.jaiph" }, "3": { "name": "string.regexp.jaiph" } } },
         { "name": "keyword.operator.comparison.jaiph", "match": "==|!=|=~|!~" },
         { "comment": "condition combinators: `&&` / `||`, and `!` negating a parenthesized group (`!=` / `!~` are matched above)", "name": "keyword.operator.logical.jaiph", "match": "&&|\\|\\||!(?=\\s*\\()" },
         { "comment": "numeric comparisons; the lookbehind keeps the `>` of `->`/`=>` out, and `<(?!-)` keeps the deprecated `<-` from being split", "name": "keyword.operator.comparison.jaiph", "match": "(?<![-=<>!])(<=|>=|<(?!-)|>)" },

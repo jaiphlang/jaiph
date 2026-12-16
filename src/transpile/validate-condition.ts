@@ -16,6 +16,7 @@ import {
   checkSubjectLeaf,
   isNumberType,
   leafLabel,
+  optionalOperandMessage,
   optionalUseMessage,
   resolveSourceInfo,
   resolveSubjectLeaf,
@@ -79,7 +80,7 @@ function validateCompare(c: CondCompare, loc: Loc, ctx: ValidatorCtx, validateVa
     // A call on the right of an ordering operator must return a definite `number`.
     validateValue(callExpr(operand.call), operand.call.callee.loc, ctx);
     const ret = callReturn(operand.call.callee.value, ctx);
-    if (ret?.optional) err(optionalUseMessage(operand.call.text));
+    if (ret?.optional) err(optionalOperandMessage(operand.call.text, operator));
     else if (!ret || !isNumberType(ret.type)) {
       err(`"${operand.call.text}" is a ${ret ? leafLabel(ret.type) : "string"}; ${operator} compares numbers`);
     }

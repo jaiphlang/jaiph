@@ -119,9 +119,23 @@ test("a bare boolean is E_PARSE with the `== true` hint, for a field and a call"
   assert.match(parseErr('(r.ok) || a == "x"'), /E_PARSE if needs a comparison: if r\.ok == true/);
 });
 
+test("a bare coalesced boolean is E_PARSE with the `== true` hint, keeping its default", () => {
+  assert.match(parseErr("r.done ?? false"), /E_PARSE if needs a comparison: if r\.done \?\? false == true \{ … \}/);
+  assert.match(parseErr('a == "x" || is_src(f) ?? false'), /E_PARSE if needs a comparison: if is_src\(f\) \?\? false == true/);
+  assert.throws(
+    () => firstStep(["const out = [x for x in r.files if x.ok ?? true]"]),
+    /E_PARSE if needs a comparison: if x\.ok \?\? true == true/,
+  );
+});
+
 test("an unclosed group or a dangling operator is E_PARSE", () => {
   assert.match(parseErr('(a == "x"'), /E_PARSE invalid if syntax/);
   assert.match(parseErr('a == "x" &&'), /E_PARSE invalid if syntax/);
+  // The generic message describes the compound grammar, not the old single `<identifier>` form.
+  assert.match(
+    parseErr('(a == "x"'),
+    /expected: if <subject> <op> <operand> \{ \.\.\. \} where subject is a name, field path, or call, .*join comparisons with && or \|\|, group them with \( \.\.\. \), negate a group with !\( \.\.\. \)$/,
+  );
 });
 
 test("operand pairing is still checked inside a compound condition", () => {

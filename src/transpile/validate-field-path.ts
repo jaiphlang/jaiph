@@ -224,6 +224,16 @@ export function optionalUseMessage(path: string): string {
 }
 
 /**
+ * The error for an optional `number` operand on the right of `<` / `<=` / `>` /
+ * `>=`: `??` is not part of the operand grammar, so the hint swaps the sides
+ * (mirroring the operator) to put the optional value on the left, where `??` is allowed.
+ */
+export function optionalOperandMessage(path: string, operator: CondOperator): string {
+  const mirrored = operator === "<" ? ">" : operator === "<=" ? ">=" : operator === ">" ? "<" : operator === ">=" ? "<=" : operator;
+  return `"${path}" is optional, and ?? is not allowed on the right of ${operator}; swap the sides: ${path} ?? <default> ${mirrored} …`;
+}
+
+/**
  * Validate a field / index / length reference `path` (`r.a.b`, `xs[0]`,
  * `xs.length`, `r.rows[0].cells[2]`). `module` is the builtin record (scalar
  * fields only). A non-record base is "not a typed prompt capture". In a `use`
@@ -441,7 +451,7 @@ export function checkCondOperandRef(
     return;
   }
   if (info.kind === "typed" && info.optional) {
-    err(optionalUseMessage(path));
+    err(optionalOperandMessage(path, operator));
     return;
   }
   if (info.kind === "plain" || !isNumberType(info.type)) {

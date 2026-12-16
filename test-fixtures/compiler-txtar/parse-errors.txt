@@ -265,7 +265,7 @@ export def main() {
 }
 
 === if keyword with old syntax produces error
-# @expect error E_PARSE "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is " @2:3
+# @expect error E_PARSE "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is " @2:3
 --- input.jh
 export def main() {
   if run ready() {
@@ -346,7 +346,7 @@ export def main() {
 }
 
 === if keyword with not produces error
-# @expect error E_PARSE "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is " @6:3
+# @expect error E_PARSE "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is " @6:3
 --- input.jh
 def gate() {
   gate_impl()
@@ -701,7 +701,7 @@ export def main() {
 }
 
 === if keyword in workflow with args produces error
-# @expect error E_PARSE "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is " @5:3
+# @expect error E_PARSE "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is " @5:3
 --- input.jh
 def check(a, b) {
   return "ok"
@@ -744,7 +744,7 @@ export def main() {
 }
 
 === if keyword with else branch produces error
-# @expect error E_PARSE "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is " @5:3
+# @expect error E_PARSE "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is " @5:3
 --- input.jh
 def ready() {
   return "ok"
@@ -1212,7 +1212,7 @@ export def main() {
 }
 
 === if keyword at top of workflow produces error
-# @expect error E_PARSE "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is " @2:3
+# @expect error E_PARSE "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is " @2:3
 --- input.jh
 export def main() {
   if run ready() {
@@ -1516,7 +1516,7 @@ export def main() {
 }
 
 === if keyword after other steps produces error
-# @expect error E_PARSE "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is " @3:3
+# @expect error E_PARSE "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is " @3:3
 --- input.jh
 export def main() {
   log "start"
@@ -2603,7 +2603,7 @@ export def main(x) {
 }
 
 === else if without a condition is E_PARSE
-# @expect error E_PARSE "invalid if syntax; expected: if <identifier> <op> <operand> { ... } where op is " @4:10
+# @expect error E_PARSE "invalid if syntax; expected: if <subject> <op> <operand> { ... } where subject is " @4:10
 --- input.jh
 export def main(x) {
   if x == "a" {
