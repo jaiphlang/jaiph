@@ -72,7 +72,8 @@ export interface LexOptions {
 // `??` is the optional-value coalesce operator (optional values).
 // `<` `<=` `>` `>=` are the numeric ordering comparisons in `if` / filter
 // conditions (arithmetic stays out of the language; compute it in a script).
-const PUNCTS = ["=>", "->", "==", "!=", "=~", "!~", "<=", ">=", "${", "??", "(", ")", "{", "}", "[", "]", ",", "=", ".", "|", ";", ":", "?", "<", ">", "$"];
+// `&&` `||` combine conditions and `!` negates a parenthesized condition group.
+const PUNCTS = ["=>", "->", "==", "!=", "=~", "!~", "<=", ">=", "${", "??", "&&", "||", "(", ")", "{", "}", "[", "]", ",", "=", ".", "|", ";", ":", "?", "<", ">", "$", "!"];
 
 const IDENT_START = /[A-Za-z_]/;
 const IDENT_CHAR = /[A-Za-z0-9_]/;

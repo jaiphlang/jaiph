@@ -20,7 +20,7 @@ import {
   validateStringComprehensions,
   validateTypedCallArgs,
 } from "./validate-literal-refs";
-export { validateStringComprehensions, validateTypedChannelSend } from "./validate-literal-refs";
+export { validateCondition, validateStringComprehensions, validateTypedChannelSend } from "./validate-literal-refs";
 import {
   calleeOptionalSlots,
   checkSubjectLeaf,

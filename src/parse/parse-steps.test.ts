@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parsejaiph } from "../parser";
-import type { StepDef } from "../types";
+import type { CondCompare, StepDef } from "../types";
 
 /**
  * After Refactor 2 the per-host catch/recover parsers (`parseEnsureStep`,
@@ -484,17 +484,19 @@ test('if: string operand keeps `\\"` as an escaped quote', () => {
   const step = parseOneWorkflowStep(['if x == "a\\"b" {', '  log "y"', "}"]);
   assert.equal(step.type, "if");
   if (step.type !== "if") return;
-  assert.equal(step.operand.kind, "string_literal");
-  assert.equal(step.operator, "==");
+  const cmp = step.cond as CondCompare;
+  assert.equal(cmp.operand.kind, "string_literal");
+  assert.equal(cmp.operator, "==");
 });
 
 test('if: regex operand keeps `\\/` as a non-terminating slash', () => {
   const step = parseOneWorkflowStep(['if x =~ /a\\/b/ {', '  log "y"', "}"]);
   assert.equal(step.type, "if");
   if (step.type !== "if") return;
-  assert.equal(step.operand.kind, "regex");
-  if (step.operand.kind !== "regex") return;
-  assert.equal(step.operand.source, "a\\/b");
+  const cmp = step.cond as CondCompare;
+  assert.equal(cmp.operand.kind, "regex");
+  if (cmp.operand.kind !== "regex") return;
+  assert.equal(cmp.operand.source, "a\\/b");
 });
 
 test("else if: else if on its own line (not attached to closing brace) is E_PARSE", () => {

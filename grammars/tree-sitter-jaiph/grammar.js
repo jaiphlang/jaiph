@@ -65,10 +65,11 @@ module.exports = grammar({
     // The send form is `->` only; `<-` is E_PARSE in the language, so it is not
     // an operator token (highlighters must not surface it as a send arrow).
     // `??` is the optional-coalesce; `|` joins string-enum / match alternands;
-    // `< <= > >=` are the numeric comparisons. Multi-char operators precede
-    // their single-char prefixes so maximal-munch keeps `->`/`<=` whole.
+    // `< <= > >=` are the numeric comparisons; `&&` / `||` combine conditions and
+    // `!` negates a parenthesized condition group. Multi-char operators precede
+    // their single-char prefixes so maximal-munch keeps `->`/`<=`/`||`/`!=` whole.
     operator: ($) =>
-      choice("->", "=>", "==", "!=", "=~", "!~", "<=", ">=", "??", "<", ">", "|", "="),
+      choice("->", "=>", "==", "!=", "=~", "!~", "<=", ">=", "??", "&&", "||", "<", ">", "|", "!", "="),
 
     // Integer or decimal, optionally negative (`7`, `0.5`, `-1`). The leading
     // `-` never swallows the `-` of `->`, because a digit must follow.

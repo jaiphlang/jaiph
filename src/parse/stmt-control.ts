@@ -1,63 +1,34 @@
 // Control-flow statements in a def body: `if` / `else if` / `else`, `for … in`,
 // and a standalone `match`. Bodies recurse through `c.parse.body`.
 
-import type { Coalesce } from "../types";
+import type { Coalesce, Condition } from "../types";
 import { fail } from "./core";
-import { COALESCE_DEFAULT_MSG, parseCoalesceDefault, singleTokenDefault } from "./data-literal";
+import { parseCoalesceDefault } from "./data-literal";
 import { parseMatchAfterKeyword } from "./match";
 import { adjacent, isPunct, keyOf } from "./body-cursor";
 import { afterKeyword, execStep, isKeywordForm, type BlockCtx, type BlockResult } from "./block-ctx";
 import { SliceLexer, type SliceMode } from "./slice-lexer";
-import { COND_OPERATORS, ORDERING_OPERATORS, checkOperandCompat, readCondOperand, readPathHops, type CondOperand, type CondOperator } from "./if-condition";
-
-type IfOperator = CondOperator;
-type IfCondition = { subject: string; operator: IfOperator; operand: CondOperand; coalesce?: Coalesce };
+import { parseCallRef } from "./call-args";
+import { COND_OPERATORS, readCondition } from "./if-condition";
 
 const OPERATORS = COND_OPERATORS;
 const PAIR: SliceMode = { triple: "pair" };
 
 /**
- * The condition `if <subject> <op> <operand> {` from its tokens: `text` is the
- * line from the `if` keyword on, at line `lineNo`, column `col`. The subject
- * is an identifier or `a.b`; the operand a `"…"` string, `/…/` regex, a number,
- * `true` / `false`, or a `number` field path (per operator); `{` ends the line. Null when the line
- * is not that shape.
+ * The condition of `if <condition> {` from its tokens: `text` is the line from
+ * the `if` keyword on, at line `lineNo`, column `col`. The condition is the shared
+ * grammar of `if-condition.ts` (comparisons, calls, `&&` / `||`, `!( … )`,
+ * parentheses); `{` ends the line. Null when the line is not that shape.
  */
-function readIfCondition(filePath: string, text: string, lineNo: number, col: number): IfCondition | null {
+function readIfCondition(filePath: string, text: string, lineNo: number, col: number): Condition | null {
   const L = new SliceLexer(filePath, text, lineNo, col, 0);
   const kw = L.at(0, PAIR);
-  const head = kw && L.at(L.end(kw), PAIR);
-  if (kw?.kind !== "ident" || kw.text !== "if" || head?.kind !== "ident" || adjacent(kw, head)) return null;
-  const path = readPathHops(L, head, PAIR);
-  if (!path) return null;
-  let last = path.last;
-  const subject = path.text;
-  // `if <subject> ?? <default> <op> …` (optional values): `??` binds tighter than
-  // the comparison, so the coalesced value is the subject.
-  let coalesce: Coalesce | undefined;
-  const maybeOp = L.at(L.end(last), PAIR);
-  if (maybeOp?.kind === "punct" && maybeOp.text === "??") {
-    const defTok = L.at(L.end(maybeOp), PAIR);
-    const def = defTok ? singleTokenDefault(defTok) : null;
-    if (!defTok || !def) {
-      fail(filePath, COALESCE_DEFAULT_MSG, maybeOp.line, maybeOp.col);
-    }
-    coalesce = {
-      source: subject,
-      sourceLoc: { line: head.line, col: head.col },
-      opLoc: { line: maybeOp.line, col: maybeOp.col },
-      default: def,
-    };
-    last = defTok;
-  }
-  const op = L.at(L.end(last), PAIR);
-  if (op?.kind !== "punct" || !OPERATORS.includes(op.text) || adjacent(last, op)) return null;
-  const operator = op.text as IfOperator;
-  const read = readCondOperand(L, op, ORDERING_OPERATORS.includes(operator));
+  if (kw?.kind !== "ident" || kw.text !== "if" || !/\s/.test(text.charAt(L.end(kw)))) return null;
+  const read = readCondition(L, L.end(kw), { filePath, readCall: parseCallRef, anchorCol: col });
   if (!read) return null;
   const brace = L.at(read.afterPos, PAIR);
   if (!isPunct(brace, "{") || L.at(L.end(brace!), PAIR)) return null;
-  return { subject, operator, operand: read.operand, ...(coalesce ? { coalesce } : {}) };
+  return read.cond;
 }
 
 const INVALID_IF =
@@ -84,8 +55,6 @@ function parseIfArm(c: BlockCtx, headAt: number, isElseIf: boolean): BlockResult
   if (!cond) {
     fail(c.filePath, INVALID_IF, headNo, ifCol);
   }
-  const { subject, operator, operand, coalesce } = cond;
-  checkOperandCompat(c.filePath, operator, operand, headNo, ifCol);
   const thenResult = c.parse.body(c, c.cursor.next(headAt), headNo, {
     allowElseTerminator: true,
     inNestedDef: c.opts?.inNestedDef,
@@ -95,10 +64,7 @@ function parseIfArm(c: BlockCtx, headAt: number, isElseIf: boolean): BlockResult
   }
   const base = {
     type: "if" as const,
-    subject,
-    operator,
-    operand,
-    ...(coalesce ? { coalesce } : {}),
+    cond,
     body: thenResult.steps,
     loc: ifLoc,
   };
@@ -129,9 +95,10 @@ export function tryParseIf(c: BlockCtx): BlockResult | null {
 
 /**
  * A malformed `if` that `readIfCondition` rejected: say which part is wrong.
- * `if <name> {` lacks a comparison (a boolean is tested with `== true`);
- * `if <name> <op> <bareword> {` has a right operand that is not a literal. Any other shape (bad subject,
- * unterminated operand, old command form) keeps the generic message.
+ * (`if <name> {` — no comparison — and `!` before a bare comparison are reported
+ * by the condition reader itself.) `if <name> <op> <bareword> {` has a right
+ * operand that is not a literal. Any other shape (bad subject, unterminated
+ * operand, old command form) keeps the generic message.
  */
 function diagnoseIf(c: BlockCtx): never {
   const toks = c.tokens;
@@ -149,15 +116,6 @@ function diagnoseIf(c: BlockCtx): never {
   // Index of the token after the subject (`name` or `name.field`).
   let i = 2;
   if (isPunct(toks[2], ".") && toks[3]?.kind === "ident") i = 4;
-  if (toks[1]?.kind === "ident" && isPunct(toks[i], "{") && i === toks.length - 1) {
-    const subject = i === 4 ? `${toks[1].text}.${toks[3]!.text}` : toks[1].text;
-    fail(
-      c.filePath,
-      `if needs a comparison: if ${subject} == true { … } for a boolean, or if ${subject} == "value" { … }`,
-      c.innerNo,
-      toks[1].col,
-    );
-  }
   const operand = toks[i + 1];
   if (
     toks[i]?.kind === "punct" &&

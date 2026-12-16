@@ -3535,3 +3535,52 @@ Some of them may not have landed. Review whatever did.
 - Every fix has a test that fails without it.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
 - An Unreleased CHANGELOG entry for any user-visible fix.
+
+## Let conditions call defs and scripts and combine with &&, || and parentheses
+
+Completed: 2026-12-16
+
+An `if` condition, and a comprehension's `if` filter (which uses the same grammar), can only compare one name or field path with a literal. A condition cannot call a def or script, and cannot combine comparisons, so a program has to nest `if`s or compute a helper field first. Add calls as comparison subjects, `&&` / `||`, `!` on a group, and parentheses.
+
+### Current behavior
+
+The grammar is `<subject> <op> <operand>`. The subject is a bare name or a field path (with `.length`, `[i]`, `.join(sep)`, `?? <default>`). The operators are `==`, `!=`, `=~`, `!~`, `<`, `<=`, `>`, `>=`. The shared reader is `readPathHops` / `readCondOperand` / `checkOperandCompat` in `src/parse/if-condition.ts`, used by `if` / `else if` in `src/parse/stmt-control.ts` and by the comprehension filter in `src/parse/comprehension.ts`. The rules are documented in `docs/language.md` under "`if` — conditional guard" and "Comprehensions".
+
+- `if is_src(f) == true {` is `E_PARSE`.
+- `if a == "x" && b == "y" {` is `E_PARSE`.
+- `[f.path for f in r.files if is_src(f) == true]` is `E_PARSE`.
+
+### Required behavior
+
+- **Call subjects.** A comparison's subject may be a call to a def or a script (local, imported `alias.name`, or nested), with the same argument rules as a call statement. The call's static return type decides which operators apply, exactly as for a field of that type:
+  - `boolean`: `== true` / `== false` / `!=`
+  - `number`: numeric operators
+  - `string` or enum: string and regex operators, with enum literals checked
+  - a record or array: `E_VALIDATE` (compare a field, as today)
+  
+  An untyped call is a string. A call whose return type is optional (`T?`) needs `?? <default>`, as a field does. A call can also be on the right side of a numeric operator (`if r.n < limit(x)`).
+- **No bare booleans.** A condition is always a comparison. `if r.ok {` and `if is_src(f) {` stay errors whose message suggests `== true`. Booleans are compared explicitly.
+- **`&&` and `||`.** Combine comparisons. `&&` binds tighter than `||`. Evaluation is left to right and short-circuits: the right side, and any call in it, does not run when the left side decides the result.
+- **Parentheses** group sub-conditions to any depth: `if (a == "x" || b == "y") && c(z) == true {`.
+- **`!` negates a parenthesized group only:** `if !(a == "x" || b == "y") {`. `!` before a bare comparison (`!a == "x"`) is `E_PARSE` with a hint to add parentheses. `!=` is unchanged.
+- **Where it applies.** The same grammar works for `if`, `else if`, and a comprehension filter. In a filter, the loop variable is in scope for every part.
+- **Run tree.** A call in a condition runs as a step and appears in the run tree under the `if`, or under the element's `[i]` node in a comprehension, with its real name (`script is_src`, `def ready`). A failing call fails the `if` or the element the way a failing call statement does. A call skipped by short-circuit leaves no node.
+- **Async handles.** These are resolved before the comparison, as today.
+- **Tooling.** `jaiph format` round-trips every new form (spacing: one space around `&&` / `||`, none inside parentheses). The tree-sitter grammar and the VS Code / Zed highlighting accept the new forms.
+
+### Acceptance
+
+- Parser and validator tests for each rule above:
+  - a call subject of each return type, with valid and invalid operators;
+  - precedence (`a || b && c` groups as `a || (b && c)`);
+  - parentheses, `!(…)`, and `!` without parentheses;
+  - a bare boolean, with the `== true` hint;
+  - an optional return needing `??`;
+  - `&&` in a comprehension filter, using the loop variable.
+- Runtime tests:
+  - short-circuit: a script with a side effect, on the right of `&&` after a false left side, never runs, and the same for `||` after a true left side;
+  - a failing call in a condition fails the step;
+  - a comprehension filter calling a typed def keeps the right elements and shows one node per call.
+- `jaiph format` round-trip tests for the new forms.
+- docs/language.md: the `if` and comprehension sections describe the grammar, precedence, short-circuiting, and the explicit-boolean rule. docs/grammar.md is updated if it lists the condition grammar.
+- An Unreleased CHANGELOG entry.

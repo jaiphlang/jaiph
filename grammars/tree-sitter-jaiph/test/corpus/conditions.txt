@@ -1,0 +1,37 @@
+==================
+Condition with a call subject, && / || and parentheses
+==================
+
+if (a == "x" || b == "y") && is_src(f) == true {
+}
+
+---
+
+(source_file
+  (identifier)
+  (operator)
+  (string)
+  (operator)
+  (identifier)
+  (operator)
+  (string)
+  (operator)
+  (identifier)
+  (identifier)
+  (operator))
+
+==================
+Negated condition group
+==================
+
+if !(n < limit(x)) {
+}
+
+---
+
+(source_file
+  (operator)
+  (identifier)
+  (operator)
+  (identifier)
+  (identifier))

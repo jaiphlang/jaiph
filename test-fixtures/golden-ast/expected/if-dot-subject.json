@@ -26,6 +26,14 @@
               "type": "say"
             }
           ],
+          "cond": {
+            "operand": {
+              "kind": "string_literal",
+              "value": "ok"
+            },
+            "operator": "==",
+            "subject": "r.verdict"
+          },
           "elseBody": [
             {
               "level": "log",
@@ -36,12 +44,6 @@
               "type": "say"
             }
           ],
-          "operand": {
-            "kind": "string_literal",
-            "value": "ok"
-          },
-          "operator": "==",
-          "subject": "r.verdict",
           "type": "if"
         }
       ]

@@ -9,22 +9,15 @@
  */
 import type { StepDef } from "../types";
 import {
-  checkCondOperandRef,
-  checkPlainSubjectNumeric,
-  checkSubjectLeaf,
   makeImportedKindLookup,
-  optionalUseMessage,
   resolveForSource,
   resolveScriptDef,
-  resolveSourceInfo,
-  resolveSubjectLeaf,
   validateChannelRef,
   validateCoalesce,
   validateDotFieldRefs,
   validateInlineStringCaptures,
-  validateSubjectForwardConst,
 } from "./validate-step-helpers";
-import { validateExpr, validateNamedPromptReturnsCapture, validateStringComprehensions, validateTypedChannelSend } from "./validate-expr";
+import { validateCondition, validateExpr, validateNamedPromptReturnsCapture, validateStringComprehensions, validateTypedChannelSend } from "./validate-expr";
 import { lookupKind, type RefTargetKind } from "./validate-ref-resolution";
 import { validatePromptStepReturns } from "./validate-prompt-schema";
 import {
@@ -298,42 +291,8 @@ function validateExecStep(s: StepDef, ctx: ValidatorCtx): void {
 
 function validateIfStep(s: StepDef, ctx: ValidatorCtx): void {
   if (s.type !== "if") return;
-  if (s.operand.kind === "regex") {
-    try {
-      new RegExp(s.operand.source);
-    } catch {
-      ctx.diag.error(
-        ctx.ast.filePath,
-        s.loc.line,
-        s.loc.col,
-        "E_VALIDATE",
-        `invalid regex in if condition: /${s.operand.source}/`,
-      );
-    }
-  }
-  // A `number`-typed name / field path on the right (ordering comparisons) must be a number.
-  checkCondOperandRef(s.operand, s.operator, s.loc, ctx);
-  const probe = { kind: "if" as const, operator: s.operator, operand: s.operand };
-  // `if subject ?? default <op> operand` (optional values): validate the coalesce
-  // and check the comparison against the source's definite type `T`.
-  if (s.coalesce) {
-    const t = validateCoalesce(s.coalesce, ctx);
-    if (t) checkSubjectLeaf({ kind: "leaf", type: t, name: s.subject }, s.loc, ctx, probe);
-    return;
-  }
-  const info = resolveSourceInfo(s.subject, ctx);
-  if (info.kind === "typed" && info.optional) {
-    ctx.diag.error(ctx.ast.filePath, s.loc.line, s.loc.col, "E_VALIDATE", optionalUseMessage(s.subject));
-    return;
-  }
-  const leaf = resolveSubjectLeaf(s.subject, s.loc, ctx);
-  if (leaf.kind === "leaf") {
-    checkSubjectLeaf(leaf, s.loc, ctx, probe);
-  } else if (leaf.kind === "plain") {
-    // A bare non-record subject is a string unless it is a known `number` binding.
-    checkPlainSubjectNumeric(s.subject, s.operator, s.operand, s.loc, ctx);
-  }
-  validateSubjectForwardConst(s.subject, s.loc, ctx);
+  // The condition is evaluated in the enclosing scope, before the body.
+  validateCondition(s.cond, s.loc, ctx, (v, loc, c) => validateExpr(v, loc, "exec", c));
 }
 
 function validateForEachStep(s: StepDef, ctx: ValidatorCtx): void {

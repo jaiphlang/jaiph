@@ -223,7 +223,7 @@ function handleSend(step: Extract<StepDef, { type: "send" }>, ctx: Ctx, cur: Inc
 }
 
 function handleIf(step: Extract<StepDef, { type: "if" }>, ctx: Ctx, cur: Incoming[]): Incoming[] {
-  const node = newNode(ctx.b, ctx.sub, "decision", { kw: "if", text: conditionText(step) });
+  const node = newNode(ctx.b, ctx.sub, "decision", { kw: "if", text: conditionText(step.cond) });
   connect(ctx.b, cur, node);
   const yes = walk(step.body, ctx, [{ id: node, label: "yes" }]);
   const no = step.elseBody ? walk(step.elseBody, ctx, [{ id: node, label: "no" }]) : [{ id: node, label: "no" }];

@@ -61,23 +61,32 @@ export function validateCoalesce(coalesce: Coalesce, ctx: ValidatorCtx, inString
     ctx.diag.error(file, line, col, "E_VALIDATE", `"${coalesce.source}" is never missing; remove ?? and its default`);
     return srcType;
   }
-  // A bare-name default must name a definite in-scope binding (rule 5).
+  checkCoalesceDefault(coalesce, srcType, ctx, inString);
+  return info.type;
+}
+
+/**
+ * Rule 5 for a coalesce whose source is optional with definite type `srcType`: a
+ * bare-name default must name an in-scope binding, and (outside a string
+ * interpolation, where the value is only printed) the default must be assignable
+ * to `srcType`. Shared with a `f(x) ?? <default>` condition subject.
+ */
+export function checkCoalesceDefault(coalesce: Coalesce, srcType: TypeExpr, ctx: ValidatorCtx, inString = false): void {
+  const file = ctx.ast.filePath;
+  const { line, col } = coalesce.opLoc;
   if (coalesce.default.kind === "name") {
     const name = coalesce.default.name;
     const known = ctx.knownVars.has(name) || ctx.recordTypes.has(name) || ctx.optionalTypes?.has(name);
     if (!known) {
       ctx.diag.error(file, line, col, "E_VALIDATE", `default for "${coalesce.source}": unknown name "${name}"`);
-      return srcType;
+      return;
     }
   }
-  // In a string interpolation the value is only printed: any default is fine.
-  if (inString) return srcType;
-  // The default must be assignable to the source's declared definite type (rule 5).
+  if (inString) return;
   const res = checkLiteralAgainst(defaultExpr(coalesce.default), srcType, litCtxOf(ctx));
   if (!res.ok) {
     ctx.diag.error(file, line, col, "E_VALIDATE", `default for "${coalesce.source}": ${res.message}`);
   }
-  return info.type;
 }
 
 /**

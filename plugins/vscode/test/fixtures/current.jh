@@ -167,6 +167,12 @@ export def tour() {
     log "tiny"
   }
 
+  if (total > 0 || total == 0) && check_deps(task) == "ok" {
+    log "combined"
+  } else if !(total < 10) {
+    log "large"
+  }
+
   const names = [c.path for c in r.changes if total >= 1]
   log "${names.join(", ")}"
 

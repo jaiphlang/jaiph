@@ -176,7 +176,10 @@ export default [
       // or a typed value) clears the other forms through schema.ts `clearName` /
       // `bindAbsent`; a nested def inherits the enclosing records, and a nested
       // prompt's parameters shadow enclosing records / scalars / absences (`typedWithout`).
-      "max-lines": ["error", { max: 2436, skipBlankLines: true, skipComments: true }],
+      // 2436 -> 2434: compound conditions — `if` and comprehension filters evaluate
+      // through condition-eval.ts `evalCondition` (short-circuit `&&` / `||`, calls)
+      // behind one `conditionHost`, replacing the two inline subject/operand paths.
+      "max-lines": ["error", { max: 2434, skipBlankLines: true, skipComments: true }],
     },
   },
   {

@@ -1,4 +1,4 @@
-import type { Arg, Expr, MatchArmBody, MatchPatternDef, StepDef } from "../types";
+import type { Arg, Condition, Expr, MatchArmBody, MatchPatternDef } from "../types";
 
 /**
  * Label text helpers for the graph builder. Everything here returns raw text;
@@ -110,16 +110,22 @@ export function patternText(p: MatchPatternDef): string {
   return p.patterns.map(patternText).join(" | ");
 }
 
-/** `subject == "value"` / `subject =~ /re/` / `subject < 7` for an `if` diamond. */
-export function conditionText(step: Extract<StepDef, { type: "if" }>): string {
-  const o = step.operand;
+/** `subject == "value"` / `f(x) == true && n < 7` / `!(…)` for an `if` diamond. */
+export function conditionText(cond: Condition): string {
+  if ("kind" in cond) {
+    if (cond.kind === "and") return `${conditionText(cond.left)} && ${conditionText(cond.right)}`;
+    if (cond.kind === "or") return `${conditionText(cond.left)} || ${conditionText(cond.right)}`;
+    return cond.kind === "not" ? `!(${conditionText(cond.cond)})` : `(${conditionText(cond.cond)})`;
+  }
+  const o = cond.operand;
   let operand: string;
   if (o.kind === "string_literal") operand = `"${o.value}"`;
   else if (o.kind === "regex") operand = `/${o.source}/`;
   else if (o.kind === "number") operand = o.raw;
   else if (o.kind === "boolean") operand = String(o.value);
+  else if (o.kind === "number_call") operand = o.call.text;
   else operand = o.path;
-  return `${step.subject} ${step.operator} ${operand}`;
+  return `${cond.subject} ${cond.operator} ${operand}`;
 }
 
 /** A returned plain value is named on the edge to end only when it is short. */

@@ -1,8 +1,8 @@
 // Runtime behaviour of list comprehensions: sequential order, the filter, an empty
 // source, async concurrency / input-order results, first-by-index failure, the
 // `run.max_async` cap, per-element `[i]` run-tree nodes whose call/prompt child
-// keeps its real name, and comprehensions nested in a record literal and passed as
-// a call argument.
+// keeps its real name, a filter that calls a def (its calls nest under the element's
+// node), and comprehensions nested in a record literal and passed as a call argument.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -121,6 +121,57 @@ test("the filter skips an element — and that element runs no step", async () =
       const children = events.filter((e) => e.type === "STEP_START" && e.parent_id === el.id);
       assert.deepEqual(children.map((c) => `${c.kind} ${c.name}`), ["script mark"]);
     }
+  });
+});
+
+test("a filter calling a typed def keeps the right elements; one node per call under [i]", async () => {
+  await withTempDir(async (root) => {
+    const src = [
+      "type F = { n: string, src: boolean }",
+      "def is_src(f: F): boolean {",
+      "  return f.src",
+      "}",
+      "script mark = 'printf %s \"$1\"'",
+      "export def main() {",
+      '  const xs: [F] = [{ n: "a", src: true }, { n: "b", src: false }, { n: "c", src: true }]',
+      '  const out = [mark(x.n) for x in xs if is_src(x) == true && x.n != "c"]',
+      "  return out",
+      "}",
+      "",
+    ].join("\n");
+    const { status, returned, events } = await runProgramWithEvents(root, src);
+    assert.equal(status, 0);
+    assert.equal(returned, '["a"]');
+    // Every element's filter calls `is_src` inside that element's `[i]` node; the
+    // element itself runs only where the filter holds. `x.n != "c"` short-circuits
+    // nothing here (it is the right side), so each element has exactly one `is_src`.
+    const elements = events.filter((e) => e.type === "STEP_START" && e.kind === "comprehension");
+    assert.deepEqual(elements.map((e) => e.index), [0, 1, 2]);
+    const childrenOf = (id: string): string[] =>
+      events.filter((e) => e.type === "STEP_START" && e.parent_id === id).map((c) => `${c.kind} ${c.name}`);
+    assert.deepEqual(elements.map((el) => childrenOf(el.id)), [
+      ["def is_src", "script mark"],
+      ["def is_src"],
+      ["def is_src"],
+    ]);
+  });
+});
+
+test("a failing call in a filter fails the comprehension at that element", async () => {
+  await withTempDir(async (root) => {
+    const src = [
+      "script check = 'test \"$1\" != b || exit 4; echo ok'",
+      "export def main() {",
+      '  const xs: [string] = ["a", "b", "c"]',
+      '  const out = [x for x in xs if check(x) == "ok"]',
+      "  return out",
+      "}",
+      "",
+    ].join("\n");
+    const { status, events } = await runProgramWithEvents(root, src);
+    assert.notEqual(status, 0);
+    const ends = events.filter((e) => e.type === "STEP_END" && e.kind === "comprehension");
+    assert.deepEqual(ends.map((e) => [e.index, e.status === 0]), [[0, true], [1, false]]);
   });
 });
 

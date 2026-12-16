@@ -2,20 +2,13 @@
 // of `validate-expr.ts` (analyzability line cap). The element validator is passed
 // in as `validateValue` to avoid an import cycle with `validate-expr`.
 
-import type { ComprehensionFilter, Expr } from "../types";
+import type { Expr } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import { isFieldPath } from "../field-path";
 import { isBooleanType, resolveForSource } from "./validate-field-path";
-import {
-  checkCondOperandRef,
-  checkPlainSubjectNumeric,
-  checkSubjectLeaf,
-  optionalUseMessage,
-  resolveSourceInfo,
-  resolveSubjectLeaf,
-  validateCoalesce,
-  validateSubjectForwardConst,
-} from "./validate-step-helpers";
+import { optionalUseMessage, resolveSourceInfo, validateCoalesce } from "./validate-step-helpers";
+import { validateCondition } from "./validate-condition";
+export { validateCondition };
 import type { ValidatorCtx } from "./validate-step-ctx";
 
 /**
@@ -32,7 +25,8 @@ export function validateComprehension(
 ): void {
   const elementType = resolveComprehensionSource(expr, ctx);
   const childCtx = comprehensionChildCtx(ctx, expr.iterVar, elementType);
-  if (expr.filter) validateComprehensionFilter(expr.filter, expr.sourceLoc, childCtx);
+  // The filter is the `if` grammar with the loop variable in scope (calls included).
+  if (expr.filter) validateCondition(expr.filter, expr.sourceLoc, childCtx, validateValue);
   validateValue(expr.element, expr.loc, childCtx);
   // An array cannot hold an absent value: a bare `T?` field / index element needs `??`.
   const el = expr.element;
@@ -78,35 +72,4 @@ function comprehensionChildCtx(ctx: ValidatorCtx, iterVar: string, el: TypeExpr 
   }
   if (el && el.kind === "scalar" && el.type === "number") numberVars.add(iterVar);
   return { ...ctx, knownVars, recordTypes, numberVars };
-}
-
-/** Validate a comprehension `if` filter: same checks as a block `if` condition, loop var in scope. */
-function validateComprehensionFilter(
-  filter: ComprehensionFilter,
-  loc: { line: number; col: number },
-  ctx: ValidatorCtx,
-): void {
-  if (filter.operand.kind === "regex") {
-    try {
-      new RegExp(filter.operand.source);
-    } catch {
-      ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", `invalid regex in if condition: /${filter.operand.source}/`);
-    }
-  }
-  checkCondOperandRef(filter.operand, filter.operator, loc, ctx);
-  const probe = { kind: "if" as const, operator: filter.operator, operand: filter.operand };
-  if (filter.coalesce) {
-    const t = validateCoalesce(filter.coalesce, ctx);
-    if (t) checkSubjectLeaf({ kind: "leaf", type: t, name: filter.subject }, loc, ctx, probe);
-    return;
-  }
-  const info = resolveSourceInfo(filter.subject, ctx);
-  if (info.kind === "typed" && info.optional) {
-    ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", optionalUseMessage(filter.subject));
-    return;
-  }
-  const leaf = resolveSubjectLeaf(filter.subject, loc, ctx);
-  if (leaf.kind === "leaf") checkSubjectLeaf(leaf, loc, ctx, probe);
-  else if (leaf.kind === "plain") checkPlainSubjectNumeric(filter.subject, filter.operator, filter.operand, loc, ctx);
-  validateSubjectForwardConst(filter.subject, loc, ctx);
 }

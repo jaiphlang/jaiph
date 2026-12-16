@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parsejaiph } from "../parser";
-import type { Expr, StepDef } from "../types";
+import type { CondCompare, Expr, StepDef } from "../types";
 
 function steps(body: string[]): StepDef[] {
   const src = ["export def main(r, xs) {", ...body.map((l) => `  ${l}`), "}"].join("\n");
@@ -22,6 +22,12 @@ function parseErr(body: string[]): string | null {
   }
 }
 
+/** The single comparison of an `if` step. */
+function ifCompare(s: StepDef): CondCompare {
+  assert.equal(s.type, "if");
+  return (s as Extract<StepDef, { type: "if" }>).cond as CondCompare;
+}
+
 function constValue(body: string[]): Expr {
   const s = steps(body)[0]!;
   assert.equal(s.type, "const");
@@ -29,14 +35,14 @@ function constValue(body: string[]): Expr {
 }
 
 test("`if r.ok == true` parses a boolean operand", () => {
-  const s = steps(["if r.ok == true {", '  log "x"', "}"])[0] as Extract<StepDef, { type: "if" }>;
+  const s = ifCompare(steps(["if r.ok == true {", '  log "x"', "}"])[0]!);
   assert.equal(s.subject, "r.ok");
   assert.equal(s.operator, "==");
   assert.deepEqual(s.operand, { kind: "boolean", value: true });
 });
 
 test("`if r.ok != false` parses a boolean operand", () => {
-  const s = steps(["if r.ok != false {", '  log "x"', "}"])[0] as Extract<StepDef, { type: "if" }>;
+  const s = ifCompare(steps(["if r.ok != false {", '  log "x"', "}"])[0]!);
   assert.equal(s.operator, "!=");
   assert.deepEqual(s.operand, { kind: "boolean", value: false });
 });
@@ -47,11 +53,11 @@ test("`else if r.ok == false` parses a boolean operand", () => {
     { type: "if" }
   >;
   const nested = s.elseBody![0] as Extract<StepDef, { type: "if" }>;
-  assert.deepEqual(nested.operand, { kind: "boolean", value: false });
+  assert.deepEqual(ifCompare(nested).operand, { kind: "boolean", value: false });
 });
 
 test("`if r.ok ?? false == true` keeps the coalesce subject", () => {
-  const s = steps(["if r.ok ?? false == true {", '  log "x"', "}"])[0] as Extract<StepDef, { type: "if" }>;
+  const s = ifCompare(steps(["if r.ok ?? false == true {", '  log "x"', "}"])[0]!);
   assert.equal(s.coalesce?.source, "r.ok");
   assert.deepEqual(s.operand, { kind: "boolean", value: true });
 });
@@ -65,7 +71,7 @@ test("a comprehension filter accepts `== true`", () => {
 
 test("a comprehension filter accepts `!= false`", () => {
   const c = constValue(["const ids = [x.id for x in xs if x.ok != false]"]) as Extract<Expr, { kind: "comprehension" }>;
-  assert.deepEqual(c.filter?.operand, { kind: "boolean", value: false });
+  assert.deepEqual((c.filter as CondCompare).operand, { kind: "boolean", value: false });
 });
 
 test("match takes `true` / `false` arm patterns", () => {

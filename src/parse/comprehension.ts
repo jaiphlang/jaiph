@@ -4,22 +4,24 @@
 // multi-line values); this module reads the `for … in … [if …]` tail from the
 // single line the element ended on. The `if` filter reuses the shared `if`
 // condition grammar (`if-condition.ts`), so a comprehension filter accepts
-// exactly what a block `if` does.
+// exactly what a block `if` does. A filter may call a def / script, so every
+// entry point takes the call-args parser (`readCall`) from its caller — the
+// call-argument grammar contains comprehensions, so it cannot be imported here.
 
 import type { ComprehensionFilter, Coalesce, CoalesceDefault, Expr, SourceLoc } from "../types";
-import { BodyCursor, adjacent, isPunct } from "./body-cursor";
+import { BodyCursor, isPunct } from "./body-cursor";
 import { fail } from "./core";
-import { comprehensionInterpLength, decodeJoinSep } from "../field-path";
-import { parseCoalesceDefault, parseDataLiteralTokens, readCoalesceDefault, singleTokenDefault } from "./data-literal";
+import { comprehensionInterpLength } from "../field-path";
+import { parseCoalesceDefault, parseDataLiteralTokens, readCoalesceDefault } from "./data-literal";
 export { parseDataLiteralTokens } from "./data-literal";
 import { SliceLexer, type SliceMode } from "./slice-lexer";
-import { COND_OPERATORS, ORDERING_OPERATORS, checkOperandCompat, readCondOperand, readPathHops } from "./if-condition";
-import { tokenize, type Token } from "./lexer";
+import { readCondition, readPathHops, type ReadCall } from "./if-condition";
+import type { Token } from "./lexer";
 
 const PAIR: SliceMode = { triple: "pair" };
 
 const COMP_SYNTAX =
-  "invalid comprehension; expected: [ <expr> for <name> in <source> [ if <subject> <op> <operand> ] ]";
+  "invalid comprehension; expected: [ <expr> for <name> in <source> [ if <condition> ] ]";
 
 /**
  * Parse the comprehension tail on the line at `at`, starting at 0-based column
@@ -32,6 +34,7 @@ export function parseComprehensionTail(
   startPos: number,
   element: Expr,
   loc: SourceLoc,
+  readCall: ReadCall,
 ): { value: Expr; afterPos: number } {
   const line = cursor.text(at);
   const lineNo = cursor.lineNo(at);
@@ -69,13 +72,14 @@ export function parseComprehensionTail(
     after = def.last;
   }
 
-  // Optional `if <subject> <op> <operand>` filter (reuses the `if` grammar).
+  // Optional `if <condition>` filter (reuses the `if` grammar).
   let filter: ComprehensionFilter | undefined;
   let next = L.at(L.end(after), PAIR);
   if (next?.kind === "ident" && next.text === "if") {
-    const f = readFilter(L, L.end(next), cursor.filePath, lineNo);
-    filter = f.filter;
-    next = L.at(f.afterPos, PAIR);
+    const f = readCondition(L, L.end(next), { filePath: cursor.filePath, readCall });
+    if (!f) bad(L.end(next));
+    filter = f!.cond;
+    next = L.at(f!.afterPos, PAIR);
   }
 
   if (!isPunct(next, "]")) bad(next ? next.offset : line.length);
@@ -115,7 +119,7 @@ export function tokensAreComprehension(toks: Token[]): boolean {
  * line, so it supports the full source / coalesce / filter grammar. `source` is
  * the string the tokens index into.
  */
-export function parseComprehensionFromTokens(toks: Token[], source: string, filePath: string): Expr {
+export function parseComprehensionFromTokens(toks: Token[], source: string, filePath: string, readCall: ReadCall): Expr {
   const open = toks[0]!;
   let depth = 0;
   let forIdx = -1;
@@ -133,7 +137,7 @@ export function parseComprehensionFromTokens(toks: Token[], source: string, file
   const forTok = toks[forIdx]!;
   const at = cursor.lineStartAt(forTok.offset);
   const loc: SourceLoc = { line: open.line, col: open.col };
-  return parseComprehensionTail(cursor, at, forTok.offset - at, element, loc).value;
+  return parseComprehensionTail(cursor, at, forTok.offset - at, element, loc, readCall).value;
 }
 
 /**
@@ -188,50 +192,6 @@ function readDefault(
   return { value: parseCoalesceDefault(toks, filePath, opTok), last };
 }
 
-/** Read the `<subject> [?? <default>] <op> <operand>` of an `if` filter, from `pos`. */
-function readFilter(
-  L: SliceLexer,
-  pos: number,
-  filePath: string,
-  lineNo: number,
-): { filter: ComprehensionFilter; afterPos: number } {
-  const bad = (p: number): never => fail(filePath, COMP_SYNTAX, lineNo, p + 1);
-  const subjBase = L.at(pos, PAIR);
-  if (subjBase?.kind !== "ident") bad(pos);
-  const subjPath = readPathHops(L, subjBase!, PAIR);
-  if (!subjPath) bad(subjBase!.offset);
-  const subject = subjPath!.text;
-  let last = subjPath!.last;
-
-  // `if <subject> ?? <default> <op> …`: `??` binds tighter than the comparison.
-  let coalesce: Coalesce | undefined;
-  const maybeOp = L.at(L.end(last), PAIR);
-  if (isPunct(maybeOp, "??")) {
-    const defTok = L.at(L.end(maybeOp!), PAIR);
-    const def = defTok ? singleTokenDefault(defTok) : null;
-    if (!defTok || !def) bad(maybeOp!.offset);
-    coalesce = {
-      source: subject,
-      sourceLoc: { line: lineNo, col: subjBase!.col },
-      opLoc: { line: lineNo, col: maybeOp!.col },
-      default: def!,
-    };
-    last = defTok!;
-  }
-
-  const op = L.at(L.end(last), PAIR);
-  if (op?.kind !== "punct" || !COND_OPERATORS.includes(op.text) || adjacent(last, op)) bad(op ? op.offset : last.offset);
-  const operator = op!.text as ComprehensionFilter["operator"];
-  const read = readCondOperand(L, op!, ORDERING_OPERATORS.includes(operator));
-  if (!read) bad(op!.offset);
-  checkOperandCompat(filePath, operator, read!.operand, lineNo, subjBase!.col);
-  return { filter: { subject, operator, operand: read!.operand, ...(coalesce ? { coalesce } : {}) }, afterPos: read!.afterPos };
-}
-
-/** The `E_PARSE` message for an illegal suffix after a `${[ … ]}` comprehension. */
-const STRING_COMP_SUFFIX_MSG =
-  "a comprehension in ${…} may be followed only by .join(sep) or .length";
-
 /** One `${[ … ].join(";")}` comprehension interpolation located in string content. */
 export interface StringComprehensionMatch {
   /** Offset of the `$` of `${` in the scanned content. */
@@ -265,62 +225,3 @@ export function scanStringComprehensions(content: string): StringComprehensionMa
   return out;
 }
 
-/** What may follow the `]` of a `${[ … ]}` comprehension interpolation. */
-export type StringComprehensionSuffix =
-  | { kind: "none" }
-  | { kind: "length" }
-  | { kind: "join"; sep: string; sepIsName: boolean };
-
-/** A parsed `${[ … ].join(sep)}` comprehension interpolation: the element expr plus its suffix. */
-export interface ParsedStringComprehension {
-  expr: Expr;
-  suffix: StringComprehensionSuffix;
-}
-
-/**
- * Parse the inside of a `${ … }` comprehension interpolation (`inner`, the text
- * between the braces): a `[ … ]` comprehension optionally followed by `.join(sep)`
- * or `.length`. A bad shape is `E_PARSE`. The comprehension itself is parsed by the
- * shared token parser, so a `${…}` comprehension accepts exactly what a bracket
- * comprehension does, with the same field / source rules applied by the validator.
- */
-export function parseStringComprehension(inner: string, filePath: string): ParsedStringComprehension {
-  const toks = tokenize(inner, filePath);
-  const first = toks[0];
-  if (!first || !(first.kind === "punct" && first.text === "[")) {
-    fail(filePath, STRING_COMP_SUFFIX_MSG, first?.line ?? 1, first?.col ?? 1);
-  }
-  let depth = 0;
-  let closeIdx = -1;
-  for (let i = 0; i < toks.length; i += 1) {
-    const t = toks[i]!;
-    if (t.kind === "punct" && (t.text === "[" || t.text === "{" || t.text === "(")) depth += 1;
-    else if (t.kind === "punct" && (t.text === "]" || t.text === "}" || t.text === ")")) {
-      depth -= 1;
-      if (depth === 0) {
-        closeIdx = i;
-        break;
-      }
-    }
-  }
-  if (closeIdx === -1) fail(filePath, STRING_COMP_SUFFIX_MSG, first!.line, first!.col);
-  const expr = parseComprehensionFromTokens(toks.slice(0, closeIdx + 1), inner, filePath);
-  const suffix = parseJoinLengthSuffix(toks.slice(closeIdx + 1), filePath, first!);
-  return { expr, suffix };
-}
-
-/** Parse the `.join(sep)` / `.length` suffix (or none) after a `${[ … ]}` comprehension. */
-function parseJoinLengthSuffix(toks: Token[], filePath: string, anchor: Token): StringComprehensionSuffix {
-  if (toks.length === 0) return { kind: "none" };
-  const bad = (): never => fail(filePath, STRING_COMP_SUFFIX_MSG, toks[0]?.line ?? anchor.line, toks[0]?.col ?? anchor.col);
-  if (!isPunct(toks[0], ".")) bad();
-  const name = toks[1];
-  if (name?.kind !== "ident") bad();
-  if (name.text === "length" && toks.length === 2) return { kind: "length" };
-  if (name.text === "join" && isPunct(toks[2], "(") && isPunct(toks[toks.length - 1], ")") && toks.length === 5) {
-    const sep = toks[3]!;
-    if (sep.kind === "string") return { kind: "join", sep: decodeJoinSep(sep.text.slice(1, -1)), sepIsName: false };
-    if (sep.kind === "ident") return { kind: "join", sep: sep.text, sepIsName: true };
-  }
-  return bad();
-}
