@@ -426,8 +426,9 @@ export function validateDef(
         // module-script collision check is skipped (unlike a `const`).
         checkBinding(scope, name, s.decl.kind, s.loc, true);
         // A nested def / prompt body closes over the enclosing names visible at
-        // this declaration point — snapshot them before registering the decl.
-        const inheritedKnownVars = flatVars(scope);
+        // this declaration point (an enclosing `catch` / `recover` binding too, as
+        // the runtime's snapshot holds it) — snapshot them before registering the decl.
+        const inheritedKnownVars = new Set([...flatVars(scope), ...(recoverBindings ?? [])]);
         if (s.decl.kind === "def") {
           // Self-recursion: the def's own name is visible inside its body (but
           // NOT its later siblings, which are added to `scope.locals` only when
@@ -464,11 +465,12 @@ export function validateDef(
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
         if (s.catch) {
           const catchSteps = "single" in s.catch ? [s.catch.single] : s.catch.block;
-          descend(catchSteps, childScope(scope), new Set([s.catch.bindings.failure]), returnCheck);
+          // An enclosing `catch` / `recover` binding stays visible in a nested one.
+          descend(catchSteps, childScope(scope), new Set([...(recoverBindings ?? []), s.catch.bindings.failure]), returnCheck);
         }
         if (s.recover) {
           const recoverSteps = "single" in s.recover ? [s.recover.single] : s.recover.block;
-          descend(recoverSteps, childScope(scope), new Set([s.recover.bindings.failure]), returnCheck);
+          descend(recoverSteps, childScope(scope), new Set([...(recoverBindings ?? []), s.recover.bindings.failure]), returnCheck);
         }
         continue;
       }

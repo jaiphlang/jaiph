@@ -3929,3 +3929,21 @@ Each case gets a message that names the real problem at the token that caused it
 
 - `test-fixtures/compiler-txtar/parse-errors.txt` / `validate-errors.txt` cases for each, with exact line:col.
 - `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh` pass. Unreleased CHANGELOG entry.
+
+## Review and fix the follow-up fixes (nested-def scope, mock returns, type-checker fixes, type error messages)
+
+Completed: 2026-12-16
+
+Review the four tasks above as landed, and the earlier fix commit 60ded402 (nested-def static types, dotted-field `match` arms, escaped-quote `if` operands, def-header stray-token error).
+
+### What to do
+
+- Read each commit's diff. For every change, write adversarial `.jh` programs and run them with `jaiph run --raw` and `jaiph test`: nested defs inside comprehensions, `for`, `fold`, `catch`/`recover`, async branches, recursion, nested-in-nested; mocks of imported defs; record/array returns with number/boolean fields.
+- Check that the validator and the runtime agree on every name's type and value inside a nested def.
+- Check `jaiph format` round-trips every new form, and that docs examples still compile.
+- Fix every confirmed finding in this task, each with a test that fails without it. A finding left unfixed goes in the completion notes with a reason.
+
+### Acceptance
+
+- `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh` pass.
+- An Unreleased CHANGELOG entry for any user-visible fix.
