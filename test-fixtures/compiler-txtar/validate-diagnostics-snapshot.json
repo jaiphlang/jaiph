@@ -905,7 +905,7 @@
       "line": 3,
       "col": 12,
       "code": "E_VALIDATE",
-      "message": "for iterates arrays only; \"s\" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that"
+      "message": "for iterates arrays only; \"s\" is a string. Loop over its lines with for x in s.lines(), or have the producing script or prompt declare returns { items: [string] } and iterate that"
     }
   ],
   "validate-errors.txt > for over an untyped parameter is rejected (arrays only)": [
@@ -914,7 +914,7 @@
       "line": 2,
       "col": 12,
       "code": "E_VALIDATE",
-      "message": "for iterates arrays only; \"s\" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that"
+      "message": "for iterates arrays only; \"s\" is a string. Loop over its lines with for x in s.lines(), or have the producing script or prompt declare returns { items: [string] } and iterate that"
     }
   ],
   "validate-errors.txt > for over an untyped call capture is rejected (arrays only)": [
@@ -923,7 +923,7 @@
       "line": 4,
       "col": 12,
       "code": "E_VALIDATE",
-      "message": "for iterates arrays only; \"out\" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that"
+      "message": "for iterates arrays only; \"out\" is a string. Loop over its lines with for x in out.lines(), or have the producing script or prompt declare returns { items: [string] } and iterate that"
     }
   ],
   "validate-errors.txt > for over an interpolated string is rejected (arrays only)": [
@@ -932,7 +932,7 @@
       "line": 3,
       "col": 12,
       "code": "E_VALIDATE",
-      "message": "for iterates arrays only; \"s\" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that"
+      "message": "for iterates arrays only; \"s\" is a string. Loop over its lines with for x in s.lines(), or have the producing script or prompt declare returns { items: [string] } and iterate that"
     }
   ],
   "validate-errors.txt > for over a module-level const (env ref) is rejected (arrays only)": [
@@ -941,7 +941,7 @@
       "line": 3,
       "col": 12,
       "code": "E_VALIDATE",
-      "message": "for iterates arrays only; \"PATHS\" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that"
+      "message": "for iterates arrays only; \"PATHS\" is a string. Loop over its lines with for x in PATHS.lines(), or have the producing script or prompt declare returns { items: [string] } and iterate that"
     }
   ],
   "validate-errors.txt > field access on a record element rejects an unknown field": [

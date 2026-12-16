@@ -179,7 +179,10 @@ export default [
       // 2436 -> 2434: compound conditions — `if` and comprehension filters evaluate
       // through condition-eval.ts `evalCondition` (short-circuit `&&` / `||`, calls)
       // behind one `conditionHost`, replacing the two inline subject/operand paths.
-      "max-lines": ["error", { max: 2434, skipBlankLines: true, skipComments: true }],
+      // 2434 -> 2432: string split — record-path.ts `readRecordText` now takes the
+      // scope (a `.lines()` / `.split` base reads its text binding), so the subject
+      // read drops its `scope.records` guard.
+      "max-lines": ["error", { max: 2432, skipBlankLines: true, skipComments: true }],
     },
   },
   {

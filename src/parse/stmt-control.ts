@@ -9,7 +9,7 @@ import { adjacent, isPunct, keyOf } from "./body-cursor";
 import { afterKeyword, execStep, isKeywordForm, type BlockCtx, type BlockResult } from "./block-ctx";
 import { SliceLexer, type SliceMode } from "./slice-lexer";
 import { parseCallRef } from "./call-args";
-import { COND_OPERATORS, readCondition } from "./if-condition";
+import { COND_OPERATORS, readCondition, readMethodHopTokens } from "./if-condition";
 
 const OPERATORS = COND_OPERATORS;
 const PAIR: SliceMode = { triple: "pair" };
@@ -151,13 +151,21 @@ export function tryParseFor(c: BlockCtx): BlockResult | null {
     return null;
   }
   // The source is a bare identifier or a dotted field reference (`r.a.b`, any
-  // depth). Segments must be adjacent (no spaces), matching dotted access elsewhere.
+  // depth), optionally through method hops (`out.lines()`, `s.split(",")`).
+  // Segments must be adjacent (no spaces), matching dotted access elsewhere.
   let source = base.text;
   let i = 4;
   while (isPunct(toks[i], ".") && adjacent(toks[i - 1]!, toks[i]!)) {
     const field = toks[i + 1];
     if (field?.kind !== "ident" || !adjacent(toks[i]!, field)) {
       fail(c.filePath, FOR_SYNTAX, c.innerNo, forLoc.col);
+    }
+    const method = readMethodHopTokens(toks, i + 1);
+    if (method === "malformed") fail(c.filePath, FOR_SYNTAX, c.innerNo, forLoc.col);
+    if (method !== null) {
+      source += method.text;
+      i = method.next;
+      continue;
     }
     source += `.${field.text}`;
     i += 2;

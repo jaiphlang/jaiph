@@ -30,7 +30,7 @@ import { buildStepDisplayParamPairs } from "./format-params";
 import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import { interpolateDefMetadata, resolveModuleMetadata, type ConfigRefReader } from "../../config";
 import { extractJson, checkValue, bindTypedCapture, bindAbsent, bindEntryArgs, clearName, bindText, bindValue, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, withTestBindings, ABSENT_ARG, type RecordValue, type ScalarValue, type TestBindings, type TestCallResult, type TestReadResult, type TypeWorld } from "./schema";
-import { bindTypedConst, literalScalar, readRecordText, readRecordValue, readTypedValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, STRING_COALESCE_SRC } from "./record-path";
+import { bindTypedConst, literalScalar, readRecordText, readRecordValue, readTypedValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, splitsBaseText, STRING_COALESCE_SRC } from "./record-path";
 import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, buildFieldValue, buildModuleConsts, moduleConstRecords, RECLIT_FIELD_CAPTURE, type LiteralBuildHost, type BuildResult, type FieldResult, type ModuleConsts } from "./build-literal";
@@ -437,10 +437,8 @@ export class NodeWorkflowRuntime {
       const hr = await this.resolveHandleVar(scope, base);
       if (hr.status !== 0) return { ok: false, result: hr };
     }
-    if (scope.records) {
-      const recText = readRecordText(scope.records, base, hops);
-      if (recText !== undefined) return { ok: true, value: recText };
-    }
+    const recText = readRecordText(scope, base, hops);
+    if (recText !== undefined) return { ok: true, value: recText };
     // A dotted / indexed subject on a non-record base is compiler-rejected; "" is defensive.
     const baseVal = scope.vars.get(base) ?? scope.env?.[base] ?? "";
     return { ok: true, value: hops.length === 0 ? baseVal : "" };
@@ -463,7 +461,7 @@ export class NodeWorkflowRuntime {
       const field = hops[0]?.kind === "field" ? hops[0].name : undefined;
       return { present: true, text: this.resolveModuleField(scope.filePath, field) };
     }
-    if (scope.records?.has(base) || (hops.length === 0 && scope.scalars?.has(base))) {
+    if (scope.records?.has(base) || (hops.length === 0 && scope.scalars?.has(base)) || splitsBaseText(hops)) {
       const v = readTypedValue(scope, base, hops);
       if (v === undefined) return { present: false };
       if (v !== null && typeof v !== "string") return { present: true, record: v };
@@ -1155,7 +1153,7 @@ export class NodeWorkflowRuntime {
     // data: it is appended as-is and never scanned for `${…}`, so output that
     // happens to contain `${secret}` cannot read Jaiph variables or the env.
     const fill = (text: string): string =>
-      interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records), scope.declaredParamNames);
+      interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope), scope.declaredParamNames);
     // Spans resolved as data (not re-scanned): inline `${ref(args)}` captures and
     // `${path ?? default}` coalesces (optional values). They never overlap — a
     // capture has `()`, a coalesce has `??`. Resolved left to right.
@@ -1391,7 +1389,7 @@ export class NodeWorkflowRuntime {
       const hr = await this.resolveHandleVar(scope, base);
       if (hr.status !== 0) return { ok: false, result: hr };
     }
-    const value = scope.records ? readRecordValue(scope.records, base, hops) : undefined;
+    const value = readRecordValue(scope, base, hops);
     return { ok: true, elements: Array.isArray(value) ? value : [] };
   }
 
@@ -2260,7 +2258,7 @@ export class NodeWorkflowRuntime {
         const ref = `\${${arg.name}}`;
         const handleErr = await this.resolveHandlesInInput(scope, ref);
         if (handleErr) return handleErr;
-        resolved.push(interpolate(ref, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records), scope.declaredParamNames));
+        resolved.push(interpolate(ref, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope), scope.declaredParamNames));
         continue;
       }
       if (arg.kind === "record_lit") {
@@ -2301,7 +2299,7 @@ export class NodeWorkflowRuntime {
       const text = decodeCallArgLiteral(arg.raw);
       const handleErr = await this.resolveHandlesInInput(scope, text);
       if (handleErr) return handleErr;
-      resolved.push(interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope.records), scope.declaredParamNames));
+      resolved.push(interpolate(text, scope.vars, scope.env, undefined, this.moduleFieldFor(scope), recordPathResolver(scope), scope.declaredParamNames));
     }
     return resolved;
   }
@@ -3113,7 +3111,7 @@ export class NodeWorkflowRuntime {
     const node = this.graph.modules.get(filePath);
     if (!node) return vars;
     // A string const may interpolate an earlier record / array const (`"hi ${roster}"`).
-    const readRecord = recordPathResolver(this.moduleConsts?.get(filePath));
+    const readRecord = recordPathResolver({ records: this.moduleConsts?.get(filePath) });
     for (const envDecl of node.ast.envDecls ?? []) {
       // A record / array const is a record binding (`moduleConstRecords`), not text:
       // drop an inherited same-named var so the name is bound in one place only.

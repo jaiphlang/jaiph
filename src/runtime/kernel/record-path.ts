@@ -4,14 +4,14 @@
 // agent-analyzability line cap. The value model and `canonicalText` live in
 // `schema.ts`; this module only walks already-parsed values (no JSON re-parse).
 
-import { FIELD_PATH_SRC, STRING_COALESCE_SRC, parseFieldPath, resolveIndexNames, type PathHop } from "../../field-path";
+import { FIELD_PATH_SRC, STRING_COALESCE_SRC, parseFieldPath, resolveIndexNames, splitsBaseText, type PathHop } from "../../field-path";
 import { classifyLiteralField } from "../../literal-field";
 import { bindValue, canonicalText, type EntryBindScope, type RecordValue, type ScalarValue } from "./schema";
 
 // Re-export the field-path grammar primitives the kernel interpreter also needs
 // (path split, index-name resolution, the `${…}` path regex), so the interpreter
 // reaches them through this one record-path module instead of a second import.
-export { FIELD_PATH_SRC, STRING_COALESCE_SRC, parseFieldPath, resolveIndexNames };
+export { FIELD_PATH_SRC, STRING_COALESCE_SRC, parseFieldPath, resolveIndexNames, splitsBaseText };
 
 /**
  * Walk `hops` into a record / array value; `undefined` means absent (a missing
@@ -20,7 +20,9 @@ export { FIELD_PATH_SRC, STRING_COALESCE_SRC, parseFieldPath, resolveIndexNames 
  * value substituted by the caller); `.length` on an array yields its element count
  * (a `number`). On a record, `.length` is an ordinary field access. A `.join(sep)`
  * hop (separator already resolved to a concrete string by the caller) joins an array
- * of scalars into a string, each element rendered as its canonical text.
+ * of scalars into a string, each element rendered as its canonical text; a
+ * `.lines()` / `.split(sep)` hop splits a string into a string array (the text is
+ * split as is, never parsed as JSON).
  */
 function walkRecord(value: RecordValue, hops: PathHop[]): RecordValue | undefined {
   let cur: RecordValue = value;
@@ -37,6 +39,13 @@ function walkRecord(value: RecordValue, hops: PathHop[]): RecordValue | undefine
       cur = cur.map((e) => canonicalText(e)).join(hop.sep);
       continue;
     }
+    if (hop.kind === "lines" || hop.kind === "split") {
+      if (typeof cur !== "string") return undefined;
+      if (hop.kind === "lines") cur = splitLines(cur);
+      else if (hop.sep === "") throw new Error(".split needs a non-empty separator");
+      else cur = cur.split(hop.sep);
+      continue;
+    }
     if (hop.name === "length" && Array.isArray(cur)) {
       cur = cur.length;
       continue;
@@ -51,49 +60,69 @@ function walkRecord(value: RecordValue, hops: PathHop[]): RecordValue | undefine
 }
 
 /**
- * The value at `base` + `hops` in `records`, or `undefined` when `base` is not a
- * record binding (the caller then falls back to `vars` / `env`). An absent
- * optional field / out-of-range index reads as `undefined` here; callers that need
- * text map it to "".
+ * Split text into lines: on `\n`, a `\r\n` ending counting as one; one trailing
+ * newline adds no empty last element; `""` is `[]`; interior empty lines stay.
  */
-export function readRecordValue(
-  records: Map<string, RecordValue>,
-  base: string,
-  hops: PathHop[],
-): RecordValue | undefined {
-  const rec = records.get(base);
+export function splitLines(text: string): string[] {
+  if (text === "") return [];
+  const body = text.endsWith("\n") ? text.slice(0, -1) : text;
+  return body.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
+}
+
+/** The bindings a field path is read from (a runtime scope, or a module's consts as `records`). */
+export interface PathScope {
+  records?: Map<string, RecordValue>;
+  scalars?: Map<string, ScalarValue>;
+  vars?: Map<string, string>;
+  env?: Record<string, string | undefined>;
+}
+
+/**
+ * The value `base` names for a walk over `hops`: its record / array binding, or —
+ * when the first hop is `.lines()` / `.split(sep)` — its text binding (a string
+ * read as text, never parsed as JSON). `undefined` otherwise.
+ */
+function rootValue(scope: PathScope, base: string, hops: PathHop[]): RecordValue | undefined {
+  const rec = scope.records?.get(base);
+  if (rec !== undefined) return rec;
+  return splitsBaseText(hops) ? (scope.vars?.get(base) ?? scope.env?.[base]) : undefined;
+}
+
+/**
+ * The value at `base` + `hops`, or `undefined` when `base` is not a record binding
+ * (nor a string read through `.lines()` / `.split`; the caller then falls back to
+ * `vars` / `env`). An absent optional field / out-of-range index reads as
+ * `undefined` here; callers that need text map it to "".
+ */
+export function readRecordValue(scope: PathScope, base: string, hops: PathHop[]): RecordValue | undefined {
+  const rec = rootValue(scope, base, hops);
   if (rec === undefined) return undefined;
   return walkRecord(rec, hops);
 }
 
 /**
  * The canonical text of `base` + `hops`, or `undefined` when `base` is not a
- * record binding. An absent optional / out-of-range read is "". The stored value
- * is already canonical (declared key order, optionals dropped), so stringifying it
- * is canonical JSON and no read re-parses the agent's original text.
+ * record binding (see {@link readRecordValue}). An absent optional / out-of-range
+ * read is "". The stored value is already canonical (declared key order,
+ * optionals dropped), so stringifying it is canonical JSON and no read re-parses
+ * the agent's original text.
  */
-export function readRecordText(
-  records: Map<string, RecordValue>,
-  base: string,
-  hops: PathHop[],
-): string | undefined {
-  const rec = records.get(base);
+export function readRecordText(scope: PathScope, base: string, hops: PathHop[]): string | undefined {
+  const rec = rootValue(scope, base, hops);
   if (rec === undefined) return undefined;
   const v = walkRecord(rec, hops);
   return v === undefined ? "" : canonicalText(v);
 }
 
 /**
- * A `${base…hops}` resolver bound to a scope's records map, for `interpolate`:
- * `${r}` / `${r.a.b}` / `${xs[0]}` / `${xs.length}` read the stored canonical
- * value. The caller (`interpolate`) has already resolved any `[name]` index to its
- * value. `undefined` for a non-record base so the lookup falls through to
- * `vars` / `env`.
+ * A `${base…hops}` resolver bound to a scope, for `interpolate`: `${r}` /
+ * `${r.a.b}` / `${xs[0]}` / `${xs.length}` / `${out.lines().length}` read the
+ * stored canonical value. The caller (`interpolate`) has already resolved any
+ * `[name]` index to its value. `undefined` for a non-record base so the lookup
+ * falls through to `vars` / `env`.
  */
-export function recordPathResolver(
-  records: Map<string, RecordValue> | undefined,
-): (base: string, hops: PathHop[]) => string | undefined {
-  return (base, hops) => (records ? readRecordText(records, base, hops) : undefined);
+export function recordPathResolver(scope: PathScope | undefined): (base: string, hops: PathHop[]) => string | undefined {
+  return (base, hops) => (scope ? readRecordText(scope, base, hops) : undefined);
 }
 
 /** The record path of a const RHS that is exactly one whole-string interpolation (`${r}`, `${r.a.b}`, `${xs[0]}`). */
@@ -107,14 +136,10 @@ export function wholeInterpolationPath(decodedRaw: string): string | undefined {
  * reads its typed value from `scalars`, any other path walks `records`.
  * `undefined` when `base` is neither (the caller then reads text from `vars`).
  */
-export function readTypedValue(
-  scope: { records?: Map<string, RecordValue>; scalars?: Map<string, ScalarValue> },
-  base: string,
-  hops: PathHop[],
-): RecordValue | undefined {
+export function readTypedValue(scope: PathScope, base: string, hops: PathHop[]): RecordValue | undefined {
   const scalar = hops.length === 0 ? scope.scalars?.get(base) : undefined;
   if (scalar !== undefined) return scalar;
-  return scope.records ? readRecordValue(scope.records, base, hops) : undefined;
+  return readRecordValue(scope, base, hops);
 }
 
 /**

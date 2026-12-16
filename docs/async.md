@@ -75,7 +75,7 @@ export def main() {
 }
 ```
 
-An untyped (string) handle is a string, not an array, so iterating it is `E_VALIDATE` (`for iterates arrays only; "h" is a string`). A string is always a string, so there is no line iteration. To loop over a list, have the producing def, script, or prompt declare an array shape (`returns { items: [string] }`). See [Async handles](spec-async-handles.md#passthrough-versus-reads-that-force-resolution).
+An untyped (string) handle is a string, not an array, so iterating it is `E_VALIDATE` (`for iterates arrays only; "h" is a string`). A string is always a string, so `for` does not split it into lines. To loop over its lines, iterate `h.lines()` (see [Dot notation](language.md#prompt-agent-interaction)), or have the producing def, script, or prompt declare an array shape (`returns { items: [string] }`). See [Async handles](spec-async-handles.md#passthrough-versus-reads-that-force-resolution).
 
 ## Verification
 

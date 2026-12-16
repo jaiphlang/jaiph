@@ -13,6 +13,7 @@
 import type { Coalesce, SourceLoc } from "../types";
 import { fail } from "./core";
 import { isIndexToken, tokenize, type Token } from "./lexer";
+import { readMethodHopTokens } from "./if-condition";
 // The `??` default-token grammar lives with the data-literal parser (its `{ … }` /
 // `[ … ]` default is parsed there), so the two never form an import cycle.
 import { parseCoalesceDefault } from "./data-literal";
@@ -54,22 +55,13 @@ function parseSource(toks: Token[], filePath: string, opTok: Token): { source: s
     if (sep.kind === "punct" && sep.text === ".") {
       const field = toks[i + 1];
       if (field?.kind !== "ident") malformed(sep);
-      // `.join(sep)` is an array join, a terminal field-path hop carrying a quoted
-      // string or a name separator; preserve its verbatim text in the source string.
-      const open = toks[i + 2];
-      if (field!.text === "join" && open?.kind === "punct" && open.text === "(") {
-        const sepTok = toks[i + 3];
-        const close = toks[i + 4];
-        if (
-          !sepTok ||
-          (sepTok.kind !== "string" && sepTok.kind !== "ident") ||
-          close?.kind !== "punct" ||
-          close.text !== ")"
-        ) {
-          malformed(sep);
-        }
-        source += `.join(${sepTok!.text})`;
-        i += 5;
+      // `.join(sep)` / `.split(sep)` / `.lines()`: preserve the method hop's
+      // verbatim text in the source string.
+      const method = readMethodHopTokens(toks, i + 1);
+      if (method === "malformed") malformed(sep);
+      if (method !== null && method !== "malformed") {
+        source += method.text;
+        i = method.next;
         continue;
       }
       source += `.${field!.text}`;

@@ -3,6 +3,7 @@ import { FIELD_PATH_SRC, parseFieldPath, type PathHop } from "../field-path";
 import type { TypeExpr } from "../prompt-schema";
 import type { CondOperand, CondOperator } from "../types";
 import type { ValidatorCtx } from "./validate-step-ctx";
+import { pathRoot, splitHopType } from "./validate-split-hop";
 
 /** The numeric ordering operators; both operands must be `number`. */
 const ORDERING: ReadonlySet<string> = new Set(["<", "<=", ">", ">="]);
@@ -94,6 +95,14 @@ export function walkFieldPath(
       anyOptional = true; // indexing is always optional (out of range → absent).
       continue;
     }
+    if (hop.kind === "lines" || hop.kind === "split") {
+      // `.lines()` / `.split(sep)` split a string into a definite `[string]`; a
+      // reach-through optional keeps the whole path optional (`string?` → `[string]?`).
+      const split = splitHopType(cur, hop, curName);
+      if (!split.ok) return split;
+      [cur, curName, curPath, curOptional] = [split.type, curName + split.label, curPath + split.label, false];
+      continue;
+    }
     if (hop.kind === "join") {
       // `.join(sep)` is array-only and yields a definite `string`; a reach-through
       // optional array keeps the whole path optional (`anyOptional`), so an optional
@@ -167,6 +176,9 @@ export interface SourceCtx {
   optionalTypes?: Map<string, TypeExpr>;
   /** Names statically known to be `number`-typed, so they may be used as an `[index]`. */
   numberVars?: Set<string>;
+  /** Names in scope; when given, a `.lines()` / `.split` base must be one of them (or a catch binding). */
+  knownVars?: Set<string>;
+  recoverBindings?: Set<string>;
 }
 
 /** A `number`-name check bound to a {@link SourceCtx} (absent → index names are not validated). */
@@ -187,16 +199,9 @@ export function resolveSourceInfo(source: string, ctx: SourceCtx): SourceInfo {
     if (!res.ok) return { kind: "error", message: res.message };
     return { kind: "typed", type: res.leaf, optional: true };
   }
-  const root = ctx.recordTypes.get(base);
-  if (root === undefined) {
-    if (hops.length > 0) {
-      return {
-        kind: "error",
-        message: `"${base}" is not a typed prompt capture; dot notation requires a prompt with "returns" schema`,
-      };
-    }
-    return { kind: "plain" };
-  }
+  const root = pathRoot(base, hops, ctx);
+  if (root === undefined) return { kind: "plain" };
+  if ("error" in root) return { kind: "error", message: root.error };
   if (hops.length === 0) return { kind: "typed", type: root, optional: false };
   const res = walkFieldPath(root, hops, base, isNum);
   if (!res.ok) return { kind: "error", message: res.message };
@@ -307,10 +312,10 @@ export function resolveSubjectLeaf(
   const prefix = `\${${subject}}: `;
   const err = (message: string): void =>
     ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", prefix + message);
-  const root = ctx.recordTypes.get(base);
-  if (!root) {
-    if (hops.length === 0) return { kind: "plain" };
-    err(`"${base}" is not a typed prompt capture; dot notation requires a prompt with "returns" schema`);
+  const root = pathRoot(base, hops, ctx);
+  if (root === undefined) return { kind: "plain" };
+  if ("error" in root) {
+    err(root.error);
     return { kind: "error" };
   }
   if (hops.length === 0) return { kind: "leaf", type: root, name: base };
@@ -485,17 +490,14 @@ export function constRecordType(
 /**
  * Resolve a `for … in <source>` source to how the loop iterates it. `for`
  * iterates typed arrays only: a record / array binding or a dotted field
- * reference whose static type is `[T]` yields its element type (bound per
- * iteration). Every other source is rejected — a string (a string is always a
- * string: there is no line iteration), a record, or an optional array field.
+ * reference whose static type is `[T]` (including `s.lines()` / `s.split(sep)`)
+ * yields its element type (bound per iteration). Every other source is rejected —
+ * a string (a string is always a string: `for` does not split it; `.lines()`
+ * does), a record, or an optional array field.
  */
 export type ForSource =
   | { kind: "array"; element: TypeExpr }
   | { kind: "error"; message: string };
-
-/** The hint appended to the "for iterates arrays only" rejection for a string source. */
-const FOR_STRING_HINT =
-  "Have the producing script or prompt declare returns { items: [string] } and iterate that";
 
 export function resolveForSource(
   source: string,
@@ -505,7 +507,7 @@ export function resolveForSource(
   const { base, hops } = parseFieldPath(source);
   const lastHop = hops[hops.length - 1];
   const leafName = lastHop?.kind === "field" ? lastHop.name : base;
-  const info = resolveSourceInfo(source, ctx);
+  const info = resolveSourceInfo(source, { ...ctx, knownVars: ctx.knownVars ?? knownVars });
   if (info.kind === "error") return { kind: "error", message: info.message };
   if (info.kind === "plain") {
     if (!knownVars.has(base)) {
@@ -516,7 +518,7 @@ export function resolveForSource(
     // splits text into lines.
     return {
       kind: "error",
-      message: `for iterates arrays only; "${base}" is a string. ${FOR_STRING_HINT}`,
+      message: `for iterates arrays only; "${base}" is a string. Loop over its lines with for x in ${base}.lines(), or have the producing script or prompt declare returns { items: [string] } and iterate that`,
     };
   }
   // An optional array source without a `?? default` needs one (optional values).

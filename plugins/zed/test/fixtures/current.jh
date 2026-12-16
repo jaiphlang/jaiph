@@ -177,6 +177,13 @@ export def tour() {
   const names = [c.path for c in r.changes if total >= 1]
   log "${names.join(", ")}"
 
+  const listing = "a,b"
+  for line in listing.lines() {
+    log "${line}"
+  }
+  const parts = listing.split(",")
+  log "${listing.lines().join("; ")} ${parts.length}"
+
   const rollup = r.changes fold (acc: string = "", c) {
     return "${acc}${c.path}"
   }

@@ -3629,3 +3629,46 @@ Fix every confirmed finding in this task. A finding left unfixed goes in the PO 
 - Every fix has a test that fails without it.
 - `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
 - An Unreleased CHANGELOG entry for any user-visible fix.
+
+## Add s.lines() and s.split(sep) to turn a string into a list
+
+Completed: 2026-12-16
+
+A program that gets text from a command (a list of file names, one per line) cannot turn it into a list. In 0.17.0, `for` stopped splitting a string into lines on its own, so today the only way is a script that prints JSON. Add explicit `.lines()` and `.split(sep)` on strings. They are the inverse of the existing `xs.join(sep)`.
+
+### Current behavior
+
+- `xs.join(sep)` joins an array of scalars into a `string` wherever a field path works: `${…}`, `const`, `if` / `match` subjects, call arguments, literal fields, `return`, `send`. See "Join" in docs/language.md, the field-path grammar in `src/field-path.ts`, and the validation in `src/type-world.ts` / `src/transpile/`.
+- There is no way to go from a `string` to `[string]` except a script with `returns [string]`.
+- `.lines` and `.split` on a string are `E_VALIDATE`, or parse as field access.
+
+### Required behavior
+
+- **`s.lines()`** on a `string` gives `[string]`:
+  - It splits on `\n`, and a `\r\n` line ending counts as one.
+  - One trailing newline does not add an empty last element: `"a\nb\n".lines()` is `["a","b"]`.
+  - `"".lines()` is `[]`.
+  - Interior empty lines are kept: `"a\n\nb"` gives `["a","","b"]`.
+- **`s.split(sep)`** on a `string` gives `[string]`:
+  - `sep` takes the same forms as `.join`'s separator: a double-quoted literal with ordinary escapes, or a `string`-typed name.
+  - Every separator splits, empty pieces included: `"a,,b".split(",")` is `["a","","b"]`, `"".split(",")` is `[""]`.
+  - An empty separator is `E_VALIDATE` for a literal, and fails at run time for a name.
+- **Where they work:** everywhere `.join` works, and wherever an array source is accepted: `for x in s.lines() {`, comprehensions (`[l for l in out.lines() if l != ""]`), `fold`, `.length`, indexing (`s.lines()[0] ?? ""`), and chaining with `.join` (`s.lines().join(", ")`).
+- **Typing:**
+  - On an optional `string?` the result is `[string]?` and needs `?? []`, like `.join` on an optional.
+  - On a non-string (a record, an array, a number) it is `E_VALIDATE`. The message names the type and, for an array, suggests `.join`.
+  - A field actually named `lines` or `split` stays ordinary field access when there is no `()`.
+- **Text, not JSON:** the source text is split as is. It is never parsed as JSON.
+- **Tooling:** `jaiph format` round-trips the new forms, and the editor grammars highlight them.
+
+### Acceptance
+
+- Validator tests:
+  - each place listed above accepts the forms;
+  - a non-string receiver and an optional receiver without `??` are refused, with the messages described;
+  - a field named `lines` without `()` stays field access.
+- Runtime tests:
+  - the exact split results above, including `\r\n`, a trailing newline, an empty string, interior empty lines, and an empty separator by name;
+  - `for` over a script's output `.lines()`;
+  - a comprehension filter dropping empty lines.
+- docs/language.md: a "Lines and split" row next to "Join", and the `for` section shows `for l in out.lines()` as the way to loop over lines. CHANGELOG: an Unreleased entry.

@@ -346,6 +346,7 @@ Sends text to the configured agent backend. The body can take one of these forms
 | Indexing | `xs[i]` reads an array element wherever a field path is accepted. The result has the optional type `T?`, so a definite use needs `?? <default>` (`r.list[0] ?? "none"`), exactly like an optional field; indexes chain (`m[0][1]`, `r.rows[0].cells[2]`) and chaining maps over absence (`r.items[0].name ?? ""`). The index is a non-negative integer literal or a `number`-typed name; an out-of-range, negative, or non-integer index is **absent** at runtime, never a failure. Indexing a non-array (`s[0]` on a string) and a non-number index (`xs[k]` where `k` is a string) are `E_VALIDATE`. |
 | Length | `xs.length` on an array-typed value has the definite type `number` (no `??`). `.length` is only valid on arrays: on a record it is ordinary field access (a field named `length` keeps working), and on a string it is `E_VALIDATE`. On an optional array (`r.tags` of type `[string]?`), `r.tags.length` maps to `number?` and needs `?? <default>` (`r.tags.length ?? 0`). |
 | Join | `xs.join(sep)` joins an array into a `string` wherever `xs.length` is accepted (`${…}`, `const`, `if` / `match` subjects, call arguments, literal fields, `return`, `send`). `sep` is a double-quoted string literal (ordinary escapes, so `"\n"` is a newline; no interpolation inside it) or a `string`-typed name. The element type must be `string`, `number`, `boolean`, or a string enum — `number` / `boolean` print as their canonical JSON text; a record or array element is `E_VALIDATE` (`join needs scalar elements; map them first, for example [x.name for x in xs].join(", ")`). The result is `string`; an empty array joins to `""`. Like `.length`, `.join` is array-only: on an optional array (`[string]?`) it maps to `string?` and needs `?? <default>` (`r.tags.join(", ") ?? ""`); a field named `join` stays ordinary field access (`r.join`, no call), and `.join(…)` on a string or record is `E_VALIDATE`. |
+| Lines and split | `s.lines()` and `s.split(sep)` turn a `string` into a `[string]`, so they are the inverse of `.join`. `.lines()` splits on `\n` and treats a `\r\n` line ending as one. One trailing newline does not add an empty last element (`"a\nb\n"` gives `["a","b"]`), `""` gives `[]`, and empty lines inside the text are kept (`"a\n\nb"` gives `["a","","b"]`). `.split(sep)` splits at every `sep` and keeps empty pieces (`"a,,b"` gives `["a","","b"]`, and `""` gives `[""]`). `sep` takes the same forms as the `.join` separator. An empty literal separator is `E_VALIDATE`, and a separator name that holds `""` fails the step at run time (`.split(sep): the separator "sep" is empty`). The text is split as is and is never parsed as JSON. Both forms work wherever `.join` works and wherever an array source is accepted: `for l in out.lines() {`, comprehensions (`[l for l in out.lines() if l != ""]`), `fold`, `.length`, indexing (`out.lines()[0] ?? ""`), and chaining (`out.lines().join(", ")`). The receiver is a string binding (an untyped capture or parameter, or a `const` string) or a string or enum field. On an optional `string?` the result is `[string]?` and needs `?? []`. On a record, array, number, or boolean it is `E_VALIDATE`, and the message names the type (`.lines() needs a string; "<name>" is an array; to make a string from it use .join(sep)`). A field named `lines` or `split` without `()` stays ordinary field access. |
 | Transport retry | Transport failures retry on a backoff schedule; deterministic post-processing failures do not. See [Configuration — Prompt retry on transport failure](configuration.md#prompt-retry-on-transport-failure). |
 
 The schema is a double-quoted string, so enum literals inside it are written with escaped quotes:
@@ -739,9 +740,25 @@ for path in paths {
 ```
 
 `for <iter> in <source> { … }` iterates the elements of an array. A string is
-always a string, so `for` does **not** split text into lines. To loop over a
-list of lines, have the producing script or prompt declare the shape and print
-JSON:
+always a string, so `for` does **not** split text into lines on its own. To loop
+over the lines of a command's output, split it with
+[`.lines()`](#prompt-agent-interaction):
+
+```jaiph
+script list_docs = '''
+  ls docs/*.md
+'''
+
+export def main() {
+  const out = list_docs()
+  for path in out.lines() {
+    log "${path}"
+  }
+}
+```
+
+When the producer can print structured data, declare the shape and iterate the
+typed array instead:
 
 ```jaiph
 type DocList = { items: [string] }
@@ -761,10 +778,10 @@ export def main() {
 
 | Aspect | Rule |
 |---|---|
-| Array source | `<source>` must be statically an array (`[T]`) — a record field (`r.changes`), a `const` bound to an array literal or a typed result, a typed parameter, or a typed `Handle<[T]>`. The loop binds each element in order. The source is a bare identifier or a dotted field reference (deep access allowed). |
+| Array source | `<source>` must be statically an array (`[T]`) — a record field (`r.changes`), a `const` bound to an array literal or a typed result, a typed parameter, a split string (`out.lines()`, `s.split(",")`), or a typed `Handle<[T]>`. The loop binds each element in order. The source is a bare identifier or a dotted field reference (deep access allowed), and the reference may include `.lines()` or `.split(sep)`. |
 | Element type | The iterator has the element's static type: a record element is a record binding (its field access is checked statically in the body); a scalar or enum element reads as its text, and an enum element keeps its enum type for `if` / `match` literal checks; an array-of-array element is an array binding a nested `for` can iterate. |
 | Empty array | Runs zero iterations. |
-| String source | `E_VALIDATE` (`for iterates arrays only; "<name>" is a string. Have the producing script or prompt declare returns { items: [string] } and iterate that`), reported at the source token. Untyped parameters, untyped call captures, `const` strings, `${…}` strings, and module-level string consts all count as strings. A [module-level array literal const](#module-level-const) is an array. |
+| String source | `E_VALIDATE` (`for iterates arrays only; "<name>" is a string. Loop over its lines with for x in <name>.lines(), or have the producing script or prompt declare returns { items: [string] } and iterate that`), reported at the source token. Untyped parameters, untyped call captures, `const` strings, `${…}` strings, and module-level string consts all count as strings. A [module-level array literal const](#module-level-const) is an array. |
 | Not iterable | `for` over a whole record is `E_VALIDATE` (`"r" is a record; iterate one of its array fields`); `for` over an optional array field is `E_VALIDATE` (`"<source>" is optional; write <source> ?? <default>`) — iterate `source ?? []`. An unknown name is `E_VALIDATE`. |
 | Indexing vs `for` | `for` binds every element in order; to reach a single element by position, index it (`r.list[0] ?? "none"`), and for the element count use `xs.length` — see [Dot notation](#prompt-agent-interaction). To iterate an indexed element, bind it to a `const` first. `${r.list}` reads the whole array as canonical JSON. |
 | Async handles | A typed `Handle<[T]>` source is resolved first, then iterated. A bare untyped (string) handle is a string, so iterating it is `E_VALIDATE`. |
@@ -883,7 +900,7 @@ No string-RHS site accepts two of these but rejects the third.
 | `${ref(args)}` | Inline capture — executes and inlines stdout / return value. | All orchestration strings. |
 | `\$` | Escape — writes a literal `$`, consumed at runtime. `"\${HOME}"` is the text `${HOME}`, `"cost \$5"` is `cost $5`, `"\$(date)"` is `$(date)`. | All orchestration strings. |
 | any other `${…}` | `E_PARSE` — `invalid interpolation "${…}"; write \${ for a literal ${`, reported at the `${` column. Covers whitespace inside the braces (`${ x }`), an operator or shell expansion (`${var:-x}`, `${var%%x}`, `${#var}`), an empty `${}`, a trailing dot (`${r.}`), a missing `}`, and a space before `[`. | — |
-| `${xs[i] ?? "d"}`, `${xs.length}`, `${xs.join(", ")}` | Array indexing / length / join inside a string. Indexing is optional, so it needs `?? <default>`; `.length` is a definite `number`; `.join(sep)` is a definite `string` (`string?` on an optional array). Owned by [Dot notation](#prompt-agent-interaction). | All orchestration strings. |
+| `${xs[i] ?? "d"}`, `${xs.length}`, `${xs.join(", ")}` | Array indexing / length / join inside a string. Indexing is optional, so it needs `?? <default>`; `.length` is a definite `number`; `.join(sep)` is a definite `string` (`string?` on an optional array). A string can be split first, e.g. `${out.lines().length}`. Owned by [Dot notation](#prompt-agent-interaction). | All orchestration strings. |
 | `${[f.path for f in r.files].join(", ")}`, `${[…].length}`, `${[…]}` | A [comprehension](#comprehensions) as the base of the interpolation, optionally followed by `.join(sep)` or `.length`; a bare comprehension prints canonical JSON like any array. The brackets and quotes inside `${…}` are part of the reference, so a quoted `join` separator (`", "`) does not end the string. The comprehension is type-checked exactly as a bracket comprehension. | All orchestration strings. |
 | `$ident`, `$1`, `$2`, … (no braces) | `E_PARSE` — `cannot use bare interpolation; use ${ident} instead of $ident, or \$ for a literal $`. Positional `$1`, `$2`, … are valid only in `script` bodies. | — |
 | `$(…)` | `E_PARSE` command substitution — use a `script`, or `\$` for a literal `$`. | — |

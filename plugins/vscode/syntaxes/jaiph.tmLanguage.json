@@ -26,6 +26,7 @@
     { "include": "#channels" },
     { "include": "#match-patterns" },
     { "include": "#keywords" },
+    { "include": "#method-hops" },
     { "include": "#calls" },
     { "include": "#returns-clause" },
     { "include": "#constants" },
@@ -602,6 +603,35 @@
       "patterns": [
         { "name": "constant.character.escape.jaiph", "match": "\\\\." },
         {
+          "comment": "Field path with a method hop: ${out.lines().join(\", \")}, ${s.split(sep).length}, ${xs.join(\", \")}. The quoted separator stays inside the interpolation",
+          "name": "meta.interpolation.method.jaiph",
+          "match": "(\\$\\{)([A-Za-z_][A-Za-z0-9_]*)((?:\\.(?:lines\\(\\)|(?:split|join)\\((?:\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z_][A-Za-z0-9_]*)\\))|\\.[A-Za-z_][A-Za-z0-9_]*|\\[(?:[0-9]+|[A-Za-z_][A-Za-z0-9_]*)\\])*\\.(?:lines\\(\\)|(?:split|join)\\((?:\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z_][A-Za-z0-9_]*)\\))(?:\\.(?:lines\\(\\)|(?:split|join)\\((?:\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z_][A-Za-z0-9_]*)\\))|\\.[A-Za-z_][A-Za-z0-9_]*|\\[(?:[0-9]+|[A-Za-z_][A-Za-z0-9_]*)\\])*)(\\})",
+          "captures": {
+            "1": { "name": "punctuation.definition.interpolation.begin.jaiph" },
+            "2": { "name": "variable.other.interpolated.jaiph" },
+            "3": {
+              "patterns": [
+                {
+                  "match": "(\\.)(lines|split|join)(?=\\()",
+                  "captures": {
+                    "1": { "name": "punctuation.accessor.dot.jaiph" },
+                    "2": { "name": "support.function.builtin.jaiph" }
+                  }
+                },
+                { "name": "string.quoted.double.jaiph", "match": "\"(?:[^\"\\\\]|\\\\.)*\"" },
+                {
+                  "match": "(\\.)([A-Za-z_][A-Za-z0-9_]*)",
+                  "captures": {
+                    "1": { "name": "punctuation.accessor.dot.jaiph" },
+                    "2": { "name": "variable.other.member.jaiph" }
+                  }
+                }
+              ]
+            },
+            "4": { "name": "punctuation.definition.interpolation.end.jaiph" }
+          }
+        },
+        {
           "comment": "Inline capture: ${ref()} — bare call in an interpolation",
           "name": "meta.interpolation.capture.jaiph",
           "match": "(\\$\\{)\\s*([A-Za-z_][A-Za-z0-9_.]*\\([^)]*\\))\\s*(\\})",
@@ -935,11 +965,26 @@
               "match": "->",
               "name": "keyword.operator.send.jaiph"
             },
+            { "include": "#method-hops" },
             { "include": "#calls" },
             { "include": "#variable-reference" },
             { "include": "#references" },
             { "include": "#constants" }
           ]
+        }
+      ]
+    },
+    "method-hops": {
+      "patterns": [
+        {
+          "comment": "string / array methods: `out.lines()`, `s.split(\",\")`, `xs.join(\", \")`, or a hop right after a name / `)` / `]` (a `for … in out.lines()` source, a chained `.join(`). The method is a builtin, not a user callee; without `(` the segment stays a field",
+          "name": "meta.method.builtin.jaiph",
+          "match": "(?:\\b([A-Za-z_][A-Za-z0-9_]*)|(?<=[A-Za-z0-9_)\\]]))(\\.)(lines|split|join)(?=\\()",
+          "captures": {
+            "1": { "name": "variable.other.jaiph" },
+            "2": { "name": "punctuation.accessor.dot.jaiph" },
+            "3": { "name": "support.function.builtin.jaiph" }
+          }
         }
       ]
     },

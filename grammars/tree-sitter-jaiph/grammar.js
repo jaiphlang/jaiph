@@ -82,7 +82,10 @@ module.exports = grammar({
 
     regex: ($) => token(seq("/", /[^/\n]+/, "/")),
 
-    string: ($) => token(seq('"', repeat(choice(/[^"\\]/, /\\./)), '"')),
+    // A `${…}` inside a string may hold its own quoted text (`${xs.join(", ")}`,
+    // `${out.lines().join("+")}`), so one interpolation level is lexed as a unit.
+    string: ($) =>
+      token(seq('"', repeat(choice(/[^"\\$]/, /\\./, "$", seq("${", repeat(choice(/[^}"\n]/, /"([^"\\\n]|\\.)*"/)), "}"))), '"')),
 
     triple_string: ($) =>
       token(seq('"""', repeat(choice(/[^"]/, /"[^"]/, /""[^"]/)), '"""')),

@@ -122,6 +122,15 @@ test("0.17 surface: types, numeric comparisons, coalesce, and the type keyword",
   }
 });
 
+test("string / array methods .lines() / .split() / .join() highlight as builtins", () => {
+  const caps = runQuery("highlights.scm", "current.jh");
+  // `listing.lines()` / `listing.split(",")`: the dotted method token is a builtin.
+  assert.ok(has(caps, "function.builtin", "listing.lines"), "`listing.lines(` must be @function.builtin");
+  assert.ok(has(caps, "function.builtin", "listing.split"), "`listing.split(` must be @function.builtin");
+  // A user callee (`helpers.scan(`) stays @function, not a builtin.
+  assert.ok(!has(caps, "function.builtin", "helpers.scan"), "a qualified user call must not be a builtin");
+});
+
 test("a multi-hop stdin pipeline captures every arrow and every stage callee", () => {
   const caps = runQuery("highlights.scm", "current.jh");
   // `stdin gen() -> upper() -> count()`: locate the line via its unique last
