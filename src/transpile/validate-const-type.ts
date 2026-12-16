@@ -134,6 +134,30 @@ export function checkTypedReturn(
 }
 
 /**
+ * An untyped def returns text, so a bare number / `true` / `false` `return`
+ * (stored verbatim, like a typed `const v: number = 3`) needs a declared
+ * `: number` / `: boolean` return type; this also keeps a bash-style `return 0`
+ * from passing silently.
+ */
+export function checkUntypedScalarReturn(
+  diag: Diagnostics,
+  filePath: string,
+  defName: string,
+  s: Extract<StepDef, { type: "return" }>,
+): void {
+  if (s.value.kind !== "literal") return;
+  const cls = classifyLiteralField(s.value.raw);
+  if (cls?.kind !== "number" && cls?.kind !== "boolean") return;
+  diag.error(
+    filePath,
+    s.loc.line,
+    s.loc.col,
+    "E_VALIDATE",
+    `def "${defName}" has no return type, so return ${s.value.raw} needs one: def ${defName}(…): ${cls.kind}; or return "${s.value.raw}" for text`,
+  );
+}
+
+/**
  * Type every module-level record / array literal const (`const roster: [Tier] = [ … ]`)
  * in declaration order and return name → type. An annotated const is checked for
  * assignability and bound to its annotation; an unannotated one gets the literal's

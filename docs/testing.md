@@ -65,8 +65,12 @@ Arms are checked from top to bottom, and the first match wins. A `/regex/` arm m
 Replace a def or script body for this test case. Parentheses are required:
 
 ```jh
-mock def w.greet() {
-  return "stubbed greeting"
+mock def w.is_ready() {
+  return false
+}
+
+mock def w.retries() {
+  return 3
 }
 
 mock script w.helper() {
@@ -77,6 +81,8 @@ mock script w.helper() {
 `mock def` uses Jaiph steps in the body. `mock script` uses raw shell, the same as a real `script`.
 
 The parentheses can also declare parameters. A parameter receives the matching call argument by position, so a mock that reads its arguments should list the same parameters as the real def, as in `mock def w.greet(name) { return "hi, ${name}" }`. A mock parameter takes the type of the real def's parameter at the same position, so `mock def m.id(x) { return x }` for `def id(n: number): number` returns the number `3`, not the text `"3"`. An empty `()` ignores any arguments passed at the call site.
+
+The compiler checks a `mock def` body as if it were the def it replaces. Every `return` in the mock must fit the real def's return type, and a mismatch is the same `E_VALIDATE` error a [typed def](language.md#def-return-types) gives, so a wrong mock fails before any test runs. In the example above, the real defs are `def is_ready(): boolean` and `def retries(): number`, so the mocks return the literals `false` and `3` directly. A mock for a record type can return a record literal, as in `return { ok: true, n: 2 }`. If the `is_ready` mock returned `"x"` instead, `jaiph test` would stop with `E_VALIDATE` (`def "w.is_ready" returns boolean: expected boolean, got string`).
 
 A mock cannot drift from the real shape. When the mocked target declares a [type](language.md#type-declarations), the value the mock produces is checked against that type the moment it is consumed. The check uses the same checker a live reply, script, or return would use. A typed target is a `prompt … returns T`, a `script … returns T`, or a `def name(…): T`. A prompt mock is checked through the same JSON extraction a live reply uses. A typed script mock follows the [strict script rule](language.md#script), so its trimmed stdout must be exactly one JSON value. A typed def mock has the value its body returns checked against the return type. A mismatch fails that test with the live message plus the mock's source line, for example `mock prompt at line 7: prompt response is missing required field "score"`. An untyped target is unchanged, and any string passes through.
 

@@ -1480,3 +1480,17 @@ def on(m: string?) {
   }
   log "x"
 }
+
+=== return with bare number rejected in untyped def
+# @expect error E_VALIDATE "has no return type, so return 0 needs one: def main(…): number" @2:3
+--- input.jh
+export def main() {
+  return 0
+}
+
+=== return with bare boolean rejected in untyped def
+# @expect error E_VALIDATE "has no return type, so return false needs one: def main(…): boolean" @2:3
+--- input.jh
+export def main() {
+  return false
+}

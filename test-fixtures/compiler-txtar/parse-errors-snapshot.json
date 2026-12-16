@@ -1868,13 +1868,6 @@
     "code": "OK",
     "message": "compilation succeeded but fixture expected a parse error"
   },
-  "return with bash exit code rejected in workflow": {
-    "file": "input.jh",
-    "line": 2,
-    "col": 3,
-    "code": "E_PARSE",
-    "message": "bash exit codes are only valid in scripts; use return \"...\" for a workflow value"
-  },
   "return with bash dollar-question rejected in workflow": {
     "file": "input.jh",
     "line": 2,

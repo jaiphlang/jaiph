@@ -8,7 +8,7 @@ export { validateCoalesce } from "./validate-coalesce";
 export { optionalUseMessage, resolveSourceInfo } from "./validate-field-path";
 import { classifyLiteralField } from "../literal-field";
 export { checkCondOperandRef, checkPlainSubjectNumeric, checkSubjectLeaf, resolveForSource, resolveSubjectLeaf, validateDottedRef, wholeInterpolationPath } from "./validate-field-path";
-import type { Arg, CoalesceDefault, Expr, jaiphModule } from "../types";
+import type { Arg, CoalesceDefault, Def, Expr, jaiphModule } from "../types";
 import { optionalParamNames, type TypeExpr } from "../prompt-schema";
 // Re-exported so `validate-step.ts` reaches it through an already-imported module (fan-out cap).
 export { printType } from "../prompt-schema";
@@ -463,20 +463,21 @@ export function resolveScriptDef(
 }
 
 /**
- * Resolve a module-level or imported def ref to its declared return type and
- * owning module (typed-records 6/11), for a caller's `const c = typed()` record
- * binding. Nested (def-local) defs are resolved by the caller from lexical
- * scope. `undefined` when the ref is not a module/imported def.
+ * Resolve a module-level or imported def ref to its declared return type,
+ * owning module (typed-records 6/11), and the def itself, for a caller's
+ * `const c = typed()` record binding and a `mock def` body's real types. Nested
+ * (def-local) defs are resolved by the caller from lexical scope. `undefined`
+ * when the ref is not a module/imported def.
  */
 export function resolveDefReturnSpec(
   ref: string,
   ast: jaiphModule,
   refCtx: RefResolutionContext,
-): { returnType?: TypeExpr; modulePath: string } | undefined {
+): { returnType?: TypeExpr; modulePath: string; def: Def } | undefined {
   const parts = ref.split(".");
   const pick = (mod: jaiphModule | undefined, name: string, modulePath: string) => {
     const d = mod?.defs.find((x) => x.name === name);
-    return d ? { returnType: d.returnType, modulePath } : undefined;
+    return d ? { returnType: d.returnType, modulePath, def: d } : undefined;
   };
   if (parts.length === 1) return pick(ast, parts[0]!, ast.filePath);
   if (parts.length === 2) {

@@ -1,6 +1,10 @@
 import type { Diagnostics } from "../diagnostics";
-import type { Def, Expr, jaiphModule, StepDef, TestBlockDef } from "../types";
+import type { Def, Expr, jaiphModule, StepDef, TestBlockDef, TestStepDef } from "../types";
+import type { TypeExpr } from "../prompt-schema";
+import { expandType } from "../type-world";
 import { validateDef, type DefScopeModuleCtx } from "./validate-def-scope";
+import { annotationName, unwrapOptional } from "./validate-const-type";
+import { resolveDefReturnSpec } from "./validate-step";
 
 /**
  * A test block's calls, captures, and field reads as the def body they stand
@@ -21,6 +25,40 @@ function testBlockAsDef(tb: TestBlockDef): Def {
     }
   }
   return { name: "test", params: [], comments: [], steps, loc: tb.loc };
+}
+
+/**
+ * A `mock def` body as the def it replaces: the mock's parameter names typed by
+ * position with the real def's parameter types, and the real def's return type,
+ * so the body is checked like that def's (every `return` assignable to `T`, with
+ * the same messages). Types expand in the real def's module, since the mock body
+ * lives in the test file. `undefined` when the ref is not a module / imported def
+ * or a type does not expand (the real def's own validation reports that).
+ */
+function mockAsDef(
+  step: Extract<TestStepDef, { type: "test_mock_def" }>,
+  ctx: DefScopeModuleCtx,
+): { def: Def; returnLabel?: string } | undefined {
+  const { ast, refCtx, typeWorld: world } = ctx.baseCtx;
+  const real = resolveDefReturnSpec(step.ref, ast, refCtx);
+  if (!real) return undefined;
+  const expand = (t: TypeExpr): TypeExpr | undefined => {
+    const r = expandType(t, real.modulePath, world);
+    return r.ok ? r.type : undefined;
+  };
+  const paramTypes: Record<string, TypeExpr> = {};
+  for (const [i, name] of step.params.entries()) {
+    const slot = real.def.paramTypes?.[real.def.params[i] ?? ""];
+    if (slot === undefined) continue;
+    const t = expand(slot);
+    if (t === undefined) return undefined;
+    paramTypes[name] = t;
+  }
+  const def: Def = { name: step.ref, params: step.params, paramTypes, comments: [], steps: step.steps, loc: step.loc };
+  if (real.returnType === undefined) return { def };
+  const returnType = expand(real.returnType);
+  if (returnType === undefined) return undefined;
+  return { def: { ...def, returnType }, returnLabel: annotationName(unwrapOptional(real.returnType).type) };
 }
 
 /**
@@ -51,6 +89,11 @@ export function validateTestBlocks(
   const testCtx = testModuleCtx(modCtx);
   for (const tb of tests) {
     validateDef(testBlockAsDef(tb), testCtx, new Set(), new Map(), true);
+    for (const step of tb.steps) {
+      if (step.type !== "test_mock_def") continue;
+      const mock = mockAsDef(step, testCtx);
+      if (mock) validateDef(mock.def, testCtx, new Set(), new Map(), false, undefined, mock.returnLabel);
+    }
 
     // Reject mixing `mock prompt { … }` with queued `mock prompt "…"` /
     // `mock prompt <const>` in one test block — previously the queue entries

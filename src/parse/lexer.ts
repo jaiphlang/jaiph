@@ -148,7 +148,9 @@ export function* lex(source: string, filePath: string, options: LexOptions = {})
   /** The previous token ends a value (`a`, `1`, `)`, `]`), so a `-` after it is binary. */
   const followsValue = (): boolean => {
     const p = prev();
-    return !!p && (p.kind === "ident" || p.kind === "number" || (p.kind === "punct" && (p.text === ")" || p.text === "]")));
+    // `return -1`: the keyword is not a value, so the `-` starts a number.
+    const valueIdent = p?.kind === "ident" && p.text !== "return";
+    return !!p && (valueIdent || p.kind === "number" || (p.kind === "punct" && (p.text === ")" || p.text === "]")));
   };
 
   /**

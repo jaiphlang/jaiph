@@ -61,3 +61,75 @@ fi
 e2e::assert_contains "${out}" 'def "main" declares : Review but can finish without returning one' \
   "definite-return check names the def and type"
 e2e::pass "typed def definite-return rejection"
+
+e2e::section "A mock def returns number / boolean literals, checked against the real def"
+
+e2e::file "flags.jh" <<'EOF2'
+type Stat = { ok: boolean, n: number }
+
+export def flag(): boolean {
+  return true
+}
+
+export def count(): number {
+  return 1
+}
+
+export def stat(): Stat {
+  return { ok: false, n: 0 }
+}
+
+export def report() {
+  const f = flag()
+  const c = count()
+  const s = stat()
+  return "${f} ${c} ${s.ok} ${s.n} ${s}"
+}
+EOF2
+
+e2e::file "flags.test.jh" <<'EOF2'
+import "flags.jh" as m
+
+test "mocks return typed literals" {
+  mock def m.flag() {
+    return false
+  }
+  mock def m.count() {
+    return 3
+  }
+  mock def m.stat() {
+    return { ok: true, n: 2 }
+  }
+  const out = m.report()
+  expect_equal out "false 3 true 2 {\"ok\":true,\"n\":2}"
+}
+EOF2
+
+out="$(jaiph test "${TEST_DIR}/flags.test.jh" 2>&1)" || {
+  printf "%s\n" "${out}" >&2
+  e2e::fail "flags.test.jh should pass"
+}
+e2e::expect_stdout "${out}" <<'EOF2'
+testing flags.test.jh
+  ▸ mocks return typed literals
+  ✓ <time>
+✓ 1 test(s) passed
+EOF2
+
+e2e::file "bad_flags.test.jh" <<'EOF2'
+import "flags.jh" as m
+
+test "string for boolean" {
+  mock def m.flag() {
+    return "x"
+  }
+  const out = m.report()
+}
+EOF2
+
+if out="$(jaiph test "${TEST_DIR}/bad_flags.test.jh" 2>&1)"; then
+  printf "%s\n" "${out}" >&2
+  e2e::fail "bad_flags.test.jh should fail to compile"
+fi
+e2e::assert_equals "${out}" "${TEST_DIR}/bad_flags.test.jh:5:5 E_VALIDATE def \"m.flag\" returns boolean: expected boolean, got string" \
+  "a mock returning a string for : boolean is E_VALIDATE"

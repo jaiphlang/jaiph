@@ -214,7 +214,10 @@ export default [
       // 159 -> 163: postfix `fold` — `return SOURCE fold (…) { … }` detects a fold
       // (through the `tryParseFold` re-export on const-literal, which this file
       // already imports, so no new import source) before the coalesce / value path.
-      "max-lines": ["error", { max: 163, skipBlankLines: true, skipComments: true }],
+      // 163 -> 162: `return 3` / `return true` (stored verbatim through the
+      // `isScalarLiteralSource` re-export on workflow-return-dotted, no new import
+      // source) replaced the bare-exit-code guard; the `$?` guard became one call line.
+      "max-lines": ["error", { max: 162, skipBlankLines: true, skipComments: true }],
     },
   },
   {

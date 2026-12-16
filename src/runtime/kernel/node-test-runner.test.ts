@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runTestFile } from "./node-test-runner";
-import { loadModuleGraph, buildScriptsFromGraph } from "../../transpiler";
-import type { SourceLoc } from "../../types";
+import { loadModuleGraph, buildScriptsFromGraph, collectDiagnostics } from "../../transpiler";
+import { parsejaiph } from "../../parser";
+import type { SourceLoc, TestBlockDef } from "../../types";
 
 const loc: SourceLoc = { line: 1, col: 1 };
 
@@ -20,6 +21,8 @@ async function runJhTest(
   dir: string,
   files: Record<string, string>,
   entry: string,
+  /** Run these blocks instead of the entry's own (an unchecked run of a block the compiler rejects). */
+  blocks?: TestBlockDef[],
 ): Promise<{ code: number; out: string }> {
   for (const [name, content] of Object.entries(files)) {
     writeFileSync(join(dir, name), content);
@@ -35,7 +38,7 @@ async function runJhTest(
   }) as typeof process.stdout.write;
   try {
     const { scriptsDir } = buildScriptsFromGraph(graph, outDir);
-    const code = await runTestFile(graph, dir, scriptsDir, ast.tests ?? []);
+    const code = await runTestFile(graph, dir, scriptsDir, blocks ?? ast.tests ?? []);
     return { code, out: chunks.join("") };
   } finally {
     process.stdout.write = orig;
@@ -373,7 +376,7 @@ test "good script mock" {
   }
 });
 
-test("typed def mock: a wrong shape fails with the target and mock line, a right shape passes", async () => {
+test("typed def mock: a wrong shape is E_VALIDATE at compile time, fails an unchecked run with the mock line, a right shape passes", async () => {
   const dir = mkdtempSync(join(tmpdir(), "jaiph-mock-def-"));
   try {
     const bad = withMockLine(`import "m.jh" as m
@@ -385,8 +388,12 @@ test "bad def mock" {
   expect_equal got "mock def \\"summary\\" at line __MOCK_LINE__: missing required field \\"count\\""
 }
 `);
-    const badRun = await runJhTest(dir, { "m.jh": TYPED_MOCK_MODULE, "m.test.jh": bad }, "m.test.jh");
-    assert.equal(badRun.code, 0, "def-mock failure names the target and the exact mock line");
+    writeFileSync(join(dir, "m.jh"), TYPED_MOCK_MODULE);
+    writeFileSync(join(dir, "bad.test.jh"), bad);
+    const badDiag = collectDiagnostics(loadModuleGraph(join(dir, "bad.test.jh"), dir)).formatLines();
+    assert.deepEqual(badDiag, [
+      `${join(dir, "bad.test.jh")}:4:5 E_VALIDATE def "m.summary" returns Config: missing required field "count"`,
+    ]);
 
     const good = `import "m.jh" as m
 test "good def mock" {
@@ -399,6 +406,11 @@ test "good def mock" {
 `;
     const goodRun = await runJhTest(dir, { "m.jh": TYPED_MOCK_MODULE, "m.test.jh": good }, "m.test.jh");
     assert.equal(goodRun.code, 0, "a matching def-mock shape passes");
+
+    // The runtime backstop (an unchecked run): the bad block runs against the clean build.
+    const badBlocks = parsejaiph(bad, join(dir, "m.test.jh")).tests ?? [];
+    const badRun = await runJhTest(dir, { "m.jh": TYPED_MOCK_MODULE, "m.test.jh": good }, "m.test.jh", badBlocks);
+    assert.equal(badRun.code, 0, "def-mock failure names the target and the exact mock line");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
