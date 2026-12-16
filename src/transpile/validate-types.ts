@@ -102,10 +102,11 @@ export function returnsFieldNames(
 }
 
 /**
- * The record / array `TypeExpr` a typed def returns, for a caller's deep
- * `r.a.b` access on `const c = typed()` (typed-records 6/11). Expands any
- * `type_ref` against `modulePath`'s type world. `undefined` for an untyped def,
- * an unresolvable type, or a scalar / enum return (which has no fields to walk).
+ * The record / array / number / boolean `TypeExpr` a typed def returns, for a
+ * caller's deep `r.a.b` access on `const c = typed()` (typed-records 6/11) and
+ * for keeping a `number` / `boolean` result typed (the runtime binds it typed).
+ * Expands any `type_ref` against `modulePath`'s type world. `undefined` for an
+ * untyped def, an unresolvable type, or a string / enum return.
  */
 export function defReturnRecordType(
   returnType: TypeExpr | undefined,
@@ -115,7 +116,8 @@ export function defReturnRecordType(
   if (returnType === undefined) return undefined;
   const ex = expandType(returnType, modulePath, world);
   if (!ex.ok) return undefined;
-  return ex.type.kind === "record" || ex.type.kind === "array" ? ex.type : undefined;
+  const t = ex.type;
+  return t.kind === "record" || t.kind === "array" || (t.kind === "scalar" && t.type !== "string") ? t : undefined;
 }
 
 /**

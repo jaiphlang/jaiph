@@ -168,7 +168,11 @@ export default [
       // 2436 -> 2433: the `${path ?? default}` regex comes from field-path.ts.
       // 2433 -> 2431: typed scalars — binding goes through schema.ts `bindValue` /
       // `bindText`, so `bindCapture` / `bindIterVar` / the fold element shrink.
-      "max-lines": ["error", { max: 2431, skipBlankLines: true, skipComments: true }],
+      // 2431 -> 2437: scalar paths — a `??` default, `return n`, an optional
+      // source, and a test binding keep a number / boolean typed, a const /
+      // literal field forces an `async` handle before reading its typed result,
+      // and a `mock def` types its parameters from the real def (`mockParamDef`).
+      "max-lines": ["error", { max: 2437, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -234,7 +238,9 @@ export default [
       // coalesce (`definiteConsts`); the two scope-chain type-map walkers share one body.
       // 483 -> 486: typed match values — `const r = match …` binds the arms' common
       // record / array type (computed by `matchRecordType` in validate-const-type.ts).
-      "max-lines": ["error", { max: 486, skipBlankLines: true, skipComments: true }],
+      // 486 -> 474: typed scalars — every binding site gives a record / array /
+      // number / boolean its static type through one `bindTypedValue` helper.
+      "max-lines": ["error", { max: 474, skipBlankLines: true, skipComments: true }],
     },
   },
   {

@@ -30,7 +30,7 @@ import { buildStepDisplayParamPairs } from "./format-params";
 import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import { interpolateDefMetadata, resolveModuleMetadata, type ConfigRefReader } from "../../config";
 import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, bindText, bindValue, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, withTestBindings, ABSENT_ARG, type RecordValue, type ScalarValue, type TestBindings, type TestCallResult, type TestReadResult, type TypeWorld } from "./schema";
-import { bindTypedConst, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, STRING_COALESCE_SRC } from "./record-path";
+import { bindTypedConst, literalScalar, readRecordText, readRecordValue, readTypedValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, STRING_COALESCE_SRC } from "./record-path";
 import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, buildFieldValue, buildModuleConsts, moduleConstRecords, RECLIT_FIELD_CAPTURE, type LiteralBuildHost, type BuildResult, type FieldResult, type ModuleConsts } from "./build-literal";
@@ -56,7 +56,7 @@ import { applyMetadataScope } from "./config-env-table";
 import { RuntimeEventEmitter, CHAIN_KEY_ENV, type Frame } from "./runtime-event-emitter";
 import { createStepIdleOutputWarn } from "./step-idle-warn";
 import { parseMaxSteps, maxStepsTrippedMessage } from "./max-steps";
-import { executeMockBodyDef, dispatchTypedScriptMock, dispatchTypedDefMock, checkDefReturn, type MockBodyDef, type StepResult } from "./runtime-mock";
+import { executeMockBodyDef, dispatchTypedScriptMock, dispatchTypedDefMock, checkDefReturn, mockParamDef, type MockBodyDef, type StepResult } from "./runtime-mock";
 import { resetMockResponses } from "./mock";
 import { buildScriptEnv, parseEnvGrant } from "./env-allowlist";
 import {
@@ -340,20 +340,20 @@ export class NodeWorkflowRuntime {
   }
 
   /**
-   * The record value a `return r` / `return r.a.b` names, when the whole-string
-   * literal is one interpolation of a record binding whose leaf is a record or
-   * array. `undefined` for a non-record path or a scalar leaf — the caller then
-   * propagates only the canonical-JSON string. An untyped def's result is
-   * stripped back to a string in `executeDef` / `executeLocalDef`.
+   * The typed value a `return r` / `return r.a.b` / `return n` names, when the
+   * whole-string literal is one interpolation of a binding whose value is a
+   * record, array, number, or boolean (a `number` / `boolean` keeps its JSON type
+   * this way, so `const m = f()` of a `def f(): number` binds `3`, not `"3"`).
+   * `undefined` for a string leaf or an untyped path — the caller then propagates
+   * only the text. An untyped def's result is stripped back to a string in
+   * `executeDef` / `executeLocalDef`.
    */
   private recordForWholeInterp(scope: Scope, decodedRaw: string): RecordValue | undefined {
-    if (!scope.records) return undefined;
     const path = wholeInterpolationPath(decodedRaw);
     if (path === undefined) return undefined;
     const { base, hops } = this.pathHops(scope, path);
-    if (!scope.records.has(base)) return undefined;
-    const value = readRecordValue(scope.records, base, hops);
-    return value !== null && typeof value === "object" ? value : undefined;
+    const value = readTypedValue(scope, base, hops);
+    return value !== undefined && value !== null && typeof value !== "string" ? value : undefined;
   }
 
   /**
@@ -442,9 +442,9 @@ export class NodeWorkflowRuntime {
   /**
    * Read an optional source (`name` or a dotted path) to its presence and value
    * (optional values). A name in `scope.absent`, or a field path that walks to an
-   * absent segment, is `present: false`. A present record / array returns `record`;
-   * a present scalar returns `text`. A `??` uses this to tell present-empty (`""`,
-   * `[]`, `{}`) apart from absence.
+   * absent segment, is `present: false`. A present record / array, number, or
+   * boolean returns its typed value as `record`; a present string returns `text`.
+   * A `??` uses this to tell present-empty (`""`, `[]`, `{}`) apart from absence.
    */
   private readOptionalSource(
     scope: Scope,
@@ -456,10 +456,10 @@ export class NodeWorkflowRuntime {
       const field = hops[0]?.kind === "field" ? hops[0].name : undefined;
       return { present: true, text: this.resolveModuleField(scope.filePath, field) };
     }
-    if (scope.records?.has(base)) {
-      const v = readRecordValue(scope.records, base, hops);
+    if (scope.records?.has(base) || (hops.length === 0 && scope.scalars?.has(base))) {
+      const v = readTypedValue(scope, base, hops);
       if (v === undefined) return { present: false };
-      if (v !== null && typeof v === "object") return { present: true, record: v };
+      if (v !== null && typeof v !== "string") return { present: true, record: v };
       return { present: true, text: canonicalText(v) };
     }
     if (hops.length === 0 && scope.vars.has(base)) {
@@ -520,8 +520,14 @@ export class NodeWorkflowRuntime {
       return { ok: true, value: canonicalText(built.value), record: built.value };
     }
     if (d.kind === "name") {
-      const rec = scope.records?.get(d.name);
+      const rec = scope.records?.get(d.name) ?? scope.scalars?.get(d.name);
       if (rec !== undefined) return { ok: true, value: canonicalText(rec), record: rec };
+    }
+    // A number / boolean literal default (`?? 0`, `?? -1`, `?? true`) keeps its
+    // JSON type; the compiler only accepts one where the result is a number / boolean.
+    if (d.kind === "literal") {
+      const scalar = literalScalar(d.raw);
+      if (scalar !== undefined) return { ok: true, value: d.raw, record: scalar };
     }
     const text = d.kind === "name" ? `\${${d.name}}` : literalText(d.raw);
     const ir = await this.interpolateWithCaptures(text, scope);
@@ -882,7 +888,7 @@ export class NodeWorkflowRuntime {
       const scope = withTestBindings(this.entryRootScope(), bindings);
       const r = await this.executeSteps(scope, [step]);
       if (r.status !== 0) return { ok: false, error: r.error || r.output, status: r.status };
-      const record = scope.records?.get(step.name);
+      const record = scope.records?.get(step.name) ?? scope.scalars?.get(step.name);
       return { ok: true, text: record !== undefined ? canonicalText(record) : (scope.vars.get(step.name) ?? ""), record };
     } finally {
       this.stopHeartbeat();
@@ -1318,6 +1324,7 @@ export class NodeWorkflowRuntime {
   private literalBuildHost(filePath: string): LiteralBuildHost<Scope> {
     return {
       interpolate: (s, text) => this.interpolateWithCaptures(text, s),
+      forceHandle: (s, name) => this.resolveHandlesInInput(s, `\${${name}}`),
       evaluate: (s, e, captureName, stepIo) => this.evaluateExpr(s, e, captureName, stepIo as StepIO | undefined),
       // Start an `async` field / element in its own branch — a sibling child step of
       // the enclosing def, labelled `fieldPath` — and return its settling promise;
@@ -1716,9 +1723,11 @@ export class NodeWorkflowRuntime {
           // `return r` / `return r.changes`: a record-typed binding propagates its
           // parsed record so a typed caller binds it; the string value (canonical
           // JSON) is still set for the entry return file and string callers.
-          const rec = this.recordForWholeInterp(scope, decoded);
+          // Interpolate first: it forces an async handle base, so a resolved typed
+          // result is in scope when its typed value is read.
           const retIr = await this.interpolateWithCaptures(decoded, scope);
           if (!retIr.ok) return this.mergeStepResult(accOut, accErr, retIr.result);
+          const rec = this.recordForWholeInterp(scope, decoded);
           returnValue = retIr.value;
           return this.mergeStepResult(accOut, accErr, {
             status: 0,
@@ -1886,7 +1895,10 @@ export class NodeWorkflowRuntime {
             continue;
           }
           scope.absent?.delete(step.name);
-          if (bindTypedConst(scope, step.name, decoded)) continue;
+          // Force an async handle base first, so `const m = h.n` reads the typed result.
+          const handleErr = await this.resolveHandlesInInput(scope, decoded);
+          if (handleErr) return this.mergeStepResult(accOut, accErr, handleErr);
+          if (bindTypedConst(scope, step.name, decoded, step.annotation !== undefined ? v.raw : undefined)) continue;
           const exprIr = await this.interpolateWithCaptures(decoded, scope);
           if (!exprIr.ok) return this.mergeStepResult(accOut, accErr, exprIr.result);
           bindText(scope, step.name, exprIr.value);
@@ -2182,7 +2194,8 @@ export class NodeWorkflowRuntime {
     return `${filePath}::${name}`;
   }
 
-  private dispatchMockBody(ref: string, mockDef: MockBodyDef, args: string[]): Promise<StepResult> {
+  /** Run a mock body; `real` (a mocked def) types the mock's parameters by position (see `mockParamDef`). */
+  private dispatchMockBody(ref: string, mockDef: MockBodyDef, args: string[], real?: { def: Def; filePath: string }): Promise<StepResult> {
     return executeMockBodyDef({
       ref,
       mockDef,
@@ -2199,6 +2212,7 @@ export class NodeWorkflowRuntime {
         params.forEach((name, i) => {
           if (i < stepArgs.length) scope.vars.set(name, stepArgs[i]);
         });
+        if (real) materializeTypedParams(scope, mockParamDef(real.def, params), real.filePath, this.typeWorld());
         return this.executeSteps(scope, steps);
       },
     });
@@ -2502,7 +2516,7 @@ export class NodeWorkflowRuntime {
         // produced value is validated against `: T` when it finishes.
         return this.executeManagedStep("def", ref, args, () =>
           dispatchTypedDefMock(this.typeWorld(), resolvedDef.def, resolvedDef.filePath, mockBody.line, () =>
-            this.dispatchMockBody(ref, mockBody, args),
+            this.dispatchMockBody(ref, mockBody, args, resolvedDef),
           ), resolvedDef.def.params);
       }
       return this.executeDef(resolvedDef.filePath, resolvedDef.def.name, scope, args, true, absentArgs);

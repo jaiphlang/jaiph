@@ -324,29 +324,29 @@ export interface EntryBindScope {
 
 /**
  * A test block's bindings: every name's text in `vars` (what `expect_*`
- * compares), and a record / array value (a typed capture or field read) also in
- * `records`.
+ * compares), and a typed value (a record / array, number, or boolean capture or
+ * field read) also in `records`.
  */
 export type TestBindings = { vars: Map<string, string>; records: Map<string, RecordValue> };
 
 /**
- * `scope` with a test block's bindings layered on top. A record name binds only
- * in `records` and a text name only in `vars`, as the runtime scope requires.
+ * `scope` with a test block's bindings layered on top. A typed value (a record /
+ * array, number, or boolean) binds through {@link bindValue} and a text name only
+ * in `vars`, as the runtime scope requires.
  */
 export function withTestBindings<S extends EntryBindScope>(scope: S, b: TestBindings | undefined): S {
   if (!b) return scope;
-  const vars = new Map(scope.vars);
-  const records = new Map(scope.records ?? []);
+  const out: S = {
+    ...scope,
+    vars: new Map(scope.vars),
+    records: new Map(scope.records ?? []),
+    scalars: scope.scalars ? new Map(scope.scalars) : undefined,
+  };
   for (const [name, text] of b.vars) {
-    if (b.records.has(name)) continue;
-    vars.set(name, text);
-    records.delete(name);
+    if (!b.records.has(name)) bindText(out, name, text);
   }
-  for (const [name, value] of b.records) {
-    records.set(name, value);
-    vars.delete(name);
-  }
-  return { ...scope, vars, records };
+  for (const [name, value] of b.records) bindValue(out, name, value);
+  return out;
 }
 
 /** A `jaiph test` call's outcome; `beforeFirstStep` marks an argument that failed to resolve or bind. */

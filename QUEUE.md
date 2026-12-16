@@ -19,42 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Keep number and boolean types on every path into and out of a def #dev-ready
-
-A `number` or `boolean` value must keep its JSON type wherever it flows, not only in the common cases. Check each source and sink below against the current runtime. Fix every pair that turns the value into text, or that gives a different JSON type depending on the path it took.
-
-### Background
-
-The runtime has stored scalars as text in `Scope.vars` (`Map<string, string>`) and converted them back at a few sites: `textScalarsToJson` / `checkDefReturn` in `src/runtime/kernel/runtime-mock.ts`, and `typedCoalesceScalar` / `buildFieldValue` in `src/runtime/kernel/build-literal.ts`. A queued task, "Store number and boolean values with their type instead of converting text", moves the main bind sites (parameters, `for` / comprehension / `fold` elements) to store the typed value. Find out what the code does now before changing anything; that task may or may not have landed.
-
-### Sources to check
-
-- A typed parameter (`n: number`, `ok: boolean`, optional `n: number?`), bound by `jaiph run`, `jaiph serve`, `jaiph mcp`, a def-to-def call, and a `*.test.jh` step.
-- A `const` bound from a def call whose return type is a scalar or holds one, from a typed script (`returns`), from a typed prompt field, from a `match` whose arms produce numbers or booleans, and from `x ?? <default>`.
-- An `async` call result, once it is forced (`resolveHandleVar` in `src/runtime/kernel/node-workflow-runtime.ts` writes it into `vars`).
-- A channel message payload received by a typed route, and a `mock def` / `mock script` result in `*.test.jh`.
-- Number and boolean literals in source (`const n: number = 3`, `= -1`, `= true`).
-
-### Sinks to check
-
-- Record and array literals, comprehensions, and `fold` accumulators.
-- `send` to a typed channel.
-- A def `return` in a def with and without a declared return type: `return_value.txt`, the run summary, and `serve` / MCP structured output.
-- `jaiph test` reads and `expect_equal` against canonical JSON.
-- Passing the value on to a typed parameter of another def.
-
-### Required behavior
-
-- For every source/sink pair above, a `number` stays a JSON number and a `boolean` stays a JSON boolean. The result must not depend on whether the def declares a return type, whether an optional was passed, or whether the call was `async`.
-- Text sinks (interpolation, script arguments, env, logs) keep printing the same text as today.
-- A `string` that holds `"3"` or `"true"` stays a string on every path.
-
-### Acceptance
-
-- A table-driven runtime test (for example `src/runtime/kernel/node-workflow-runtime.scalar-paths.test.ts`) covers each source × sink pair listed above, or names why a pair cannot occur. Each case fails if the value arrives as text.
-- An e2e test runs one program through `jaiph run` and through `jaiph serve` (or `jaiph mcp`) and checks that the returned JSON has numbers and booleans, not strings.
-- Each gap found and fixed gets an Unreleased CHANGELOG entry. Do not edit released versions' notes.
-
 ## Remove leftover text-to-type guessing for number and boolean values #dev-ready
 
 Delete the remaining runtime code that works out whether a value is a number or boolean by looking at its text. Make the docs describe how scalar values are actually stored.

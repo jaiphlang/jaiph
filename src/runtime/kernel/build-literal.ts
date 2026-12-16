@@ -10,7 +10,7 @@
 // its path prefixed to the error (`responses.agent2: …`). The finished value is
 // canonical: fields in declared order, data fields keeping their JS type.
 
-import type { Coalesce, EnvDeclDef, Expr } from "../../types";
+import type { EnvDeclDef, Expr } from "../../types";
 import { classifyLiteralField } from "../../literal-field";
 import { parseFieldPath, resolveIndexNames } from "../../field-path";
 import { readTypedValue } from "./record-path";
@@ -49,6 +49,8 @@ type AsyncExpr = Extract<Expr, { kind: "call" | "prompt" }>;
  *  and starting an `async` field in its own branch / child step. */
 export interface LiteralBuildHost<S extends LiteralScope> {
   interpolate(scope: S, text: string): Promise<InterpResult>;
+  /** Force `name` when it is an unresolved `async` handle (so its typed result is in scope); a failure result, else `null`. */
+  forceHandle(scope: S, name: string): Promise<StepResult | null>;
   evaluate(scope: S, expr: Expr, captureName: string | undefined, io: unknown): Promise<EvalResult>;
   /** Start an `async` field: launch `expr` in its own branch (labelled `path` in the
    *  run tree) and return a promise that settles to its result. Never awaited by the
@@ -227,6 +229,9 @@ export async function buildFieldValue<S extends LiteralScope>(
       const resolved = resolveIndexNames(hops, (n) => scope.vars.get(n));
       // An optional field value that is an absent optional source omits the key.
       if (scope.absent?.has(base)) return { ok: true, absent: true, output: "" };
+      // `{ n: h.n }` / `{ n: h }` on an `async` handle: force it so its typed result is read.
+      const handleErr = await host.forceHandle(scope, base);
+      if (handleErr) return { ok: false, result: prefixStepError(path, handleErr), output: "" };
       const rv = readTypedValue(scope, base, resolved);
       if (scope.records?.has(base) && rv === undefined) return { ok: true, absent: true, output: "" };
       // A record / array, number, or boolean value keeps its JSON type (a `boolean`
@@ -241,10 +246,6 @@ export async function buildFieldValue<S extends LiteralScope>(
     const ir = await host.interpolate(scope, inner);
     if (!ir.ok) return { ok: false, result: prefixStepError(path, ir.result), output: "" };
     return { ok: true, value: ir.value, output: "" };
-  }
-  if (expr.kind === "coalesce") {
-    const typed = typedCoalesceScalar(scope, expr.coalesce);
-    if (typed !== undefined) return { ok: true, value: typed, output: "" };
   }
   // Producing field (call / inline script / match / prompt): a force site.
   const r = await host.evaluate(scope, expr, RECLIT_FIELD_CAPTURE, io);
@@ -261,27 +262,6 @@ export async function buildFieldValue<S extends LiteralScope>(
     return { ok: true, value, output: r.output };
   }
   return { ok: true, value: r.record !== undefined ? r.record : r.value, output: r.output };
-}
-
-/**
- * The number / boolean a `<path> ?? <default>` field resolves to, so the literal
- * keeps the JSON type: a present typed value that is a number or boolean (a
- * record leaf or a `count: number?` parameter), or — when the source is absent —
- * a number / boolean literal default (the compiler only accepts one for a
- * `number` / `boolean` source). `undefined` for any other case; the caller then
- * evaluates the coalesce as before (text or record).
- */
-function typedCoalesceScalar(scope: LiteralScope, coalesce: Coalesce): ScalarValue | undefined {
-  const { base, hops } = parseFieldPath(coalesce.source);
-  let absent = scope.absent?.has(base) === true;
-  if (!absent) {
-    const rv = readTypedValue(scope, base, resolveIndexNames(hops, (n) => scope.vars.get(n)));
-    if (typeof rv === "number" || typeof rv === "boolean") return rv;
-    absent = scope.records?.has(base) === true && rv === undefined;
-  }
-  if (!absent || coalesce.default.kind !== "literal") return undefined;
-  const cls = classifyLiteralField(coalesce.default.raw);
-  return cls?.kind === "number" || cls?.kind === "boolean" ? cls.value : undefined;
 }
 
 /** Module file → its record / array literal consts (`const roster: [Tier] = [ … ]`), name → value. */
