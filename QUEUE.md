@@ -19,50 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Review and fix the typed number and boolean value work #dev-ready
-
-Review the code changes that made `number` and `boolean` values keep their JSON type in the runtime, then fix what the review finds. Up to three earlier queue tasks did this work:
-
-- "Store number and boolean values with their type instead of converting text"
-- "Keep number and boolean types on every path into and out of a def"
-- "Remove leftover text-to-type guessing for number and boolean values"
-
-Some of them may not have landed. Review whatever did.
-
-### Finding the changes
-
-- Use `git log --oneline` on the current branch. Pick the commits whose messages or CHANGELOG Unreleased entries cover typed number / boolean values, scalar types, `textScalarsToJson`, `typedCoalesceScalar`, or scope binding of scalars.
-- Review the combined diff from the commit before the first of them to `HEAD`, limited to those commits' files.
-- If none of the three tasks has landed, write that in the PO notes and complete the task with no code change.
-
-### What to check
-
-- **Correctness:**
-  - A `number` / `boolean` keeps its JSON type in record and array literals, comprehensions, `fold`, `send`, and def returns (typed and untyped), and through `jaiph run`, `jaiph serve`, `jaiph mcp`, and `jaiph test`.
-  - A `string` holding `"3"` or `"true"` stays a string.
-  - Text sinks print exactly what they printed before: interpolation, script arguments, env exports, logs, `if` / `match` subjects, numeric comparisons, and `xs[i]` index names.
-- **Scope copies:** every place a scope is cloned or a child scope is created carries the typed values, including async branches, `catch` / `recover` bindings, nested defs, and test mocks. A name bound in one form (text, typed scalar, record, handle, absent) is not left stale in another.
-- **Unchecked runs:** a `--raw` run (no validation) must not crash or change types.
-- **Leftover guessing:** no runtime code decides that a value is a number or boolean by parsing its text, except at the boundaries where text enters (typed script output, prompt answers, entry arguments).
-- **Tests:** each behavior change has a test that fails without it. No test was weakened or deleted to make the suite pass, except tests of helpers that no longer exist.
-- **Efficiency:** no new full copies or serializations of values on every step or def return.
-- **Docs and CHANGELOG:**
-  - The docs (`docs/spec-typed-records.md`, `docs/language.md`) match the behavior.
-  - The Unreleased CHANGELOG entries are accurate.
-  - The released 0.17.0 notes are unchanged.
-
-### Required behavior
-
-- Fix every confirmed finding in this task.
-- A finding that is not worth fixing, or is out of scope, goes in the PO notes with the reason.
-
-### Acceptance
-
-- The PO notes list each finding, whether it was fixed, and the test that covers the fix.
-- Every fix has a test that fails without it.
-- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
-- An Unreleased CHANGELOG entry for any user-visible fix.
-
 ## Let conditions call defs and scripts and combine with &&, || and parentheses #dev-ready
 
 An `if` condition, and a comprehension's `if` filter (which uses the same grammar), can only compare one name or field path with a literal. A condition cannot call a def or script, and cannot combine comparisons, so a program has to nest `if`s or compute a helper field first. Add calls as comparison subjects, `&&` / `||`, `!` on a group, and parentheses.

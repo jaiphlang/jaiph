@@ -29,7 +29,7 @@ import {
 import { buildStepDisplayParamPairs } from "./format-params";
 import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import { interpolateDefMetadata, resolveModuleMetadata, type ConfigRefReader } from "../../config";
-import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, bindText, bindValue, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, withTestBindings, ABSENT_ARG, type RecordValue, type ScalarValue, type TestBindings, type TestCallResult, type TestReadResult, type TypeWorld } from "./schema";
+import { extractJson, checkValue, bindTypedCapture, bindAbsent, bindEntryArgs, clearName, bindText, bindValue, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, withTestBindings, ABSENT_ARG, type RecordValue, type ScalarValue, type TestBindings, type TestCallResult, type TestReadResult, type TypeWorld } from "./schema";
 import { bindTypedConst, literalScalar, readRecordText, readRecordValue, readTypedValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, STRING_COALESCE_SRC } from "./record-path";
 import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
@@ -171,12 +171,18 @@ function cloneHandles(scope: Scope): Map<string, string> | undefined {
   return scope.handles ? new Map(scope.handles) : undefined;
 }
 
-/** Clone a scope's typed-scalar map minus `dropped` names (parameters a child rebinds). */
-function cloneScalars(scope: Scope, dropped: readonly string[] = []): Map<string, ScalarValue> | undefined {
-  if (!scope.scalars) return undefined;
-  const out = new Map(scope.scalars);
+/** Clone a scope's typed-value map minus `dropped` names (parameters a child rebinds). */
+function cloneWithout<V>(map: Map<string, V> | undefined, dropped: readonly string[] = []): Map<string, V> | undefined {
+  if (!map) return undefined;
+  const out = new Map(map);
   for (const name of dropped) out.delete(name);
   return out;
+}
+
+/** A nested prompt's view of the enclosing records, typed scalars, and absences: its parameters shadow them. */
+function typedWithout(scope: Scope, params: readonly string[]): Pick<Scope, "records" | "scalars" | "absent"> {
+  const absent = scope.absent ? new Set([...scope.absent].filter((n) => !params.includes(n))) : undefined;
+  return { records: cloneWithout(scope.records, params), scalars: cloneWithout(scope.scalars, params), absent };
 }
 
 function blockChildScope(scope: Scope): Scope {
@@ -185,7 +191,7 @@ function blockChildScope(scope: Scope): Scope {
     vars: new Map(scope.vars),
     handles: cloneHandles(scope),
     records: scope.records ? new Map(scope.records) : undefined,
-    scalars: cloneScalars(scope),
+    scalars: cloneWithout(scope.scalars),
     absent: scope.absent ? new Set(scope.absent) : undefined,
     locals: scope.locals ? new Map(scope.locals) : undefined,
   };
@@ -323,9 +329,10 @@ export class NodeWorkflowRuntime {
    * captured string can never land, which is the whole point of the fix.
    */
   private bindHandle(scope: Scope, name: string, handleId: string): void {
+    // A handle shadowing an enclosing binding of the same name leaves no stale
+    // text, record, typed scalar, or absence behind.
+    clearName(scope, name);
     (scope.handles ??= new Map()).set(name, handleId);
-    scope.vars.delete(name);
-    scope.scalars?.delete(name);
   }
 
   /**
@@ -1091,9 +1098,10 @@ export class NodeWorkflowRuntime {
         filePath: callerScope.filePath,
         vars: childVars,
         handles: cloneHandles(callerScope),
-        // The enclosing def's typed scalars, minus the parameters this def rebinds
-        // (a typed parameter is re-bound typed by `materializeTypedParams`).
-        scalars: cloneScalars(callerScope, def.params),
+        // The enclosing def's records and typed scalars, minus the parameters this
+        // def rebinds (a typed parameter is re-bound typed by `materializeTypedParams`).
+        records: cloneWithout(callerScope.records, def.params),
+        scalars: cloneWithout(callerScope.scalars, def.params),
         env: callerScope.env,
         declaredParamNames: def.params,
         locals: callerScope.locals ? new Map(callerScope.locals) : new Map(),
@@ -1390,7 +1398,6 @@ export class NodeWorkflowRuntime {
   /** Bind one loop-iteration variable typed (a record element as a record, a number / boolean typed, a string as text). */
   private bindIterVar(scope: Scope, iterVar: string, element: RecordValue): Scope {
     const iterScope = blockChildScope(scope);
-    iterScope.absent?.delete(iterVar);
     bindValue(iterScope, iterVar, element);
     return iterScope;
   }
@@ -1888,17 +1895,19 @@ export class NodeWorkflowRuntime {
             (scope.absent?.has(wholeBase) || scope.records?.has(wholeBase)) &&
             !this.readOptionalSource(scope, wholePath).present
           ) {
-            (scope.absent ??= new Set()).add(step.name);
-            scope.records?.delete(step.name);
-            scope.scalars?.delete(step.name);
-            scope.vars.delete(step.name);
+            bindAbsent(scope, step.name);
             continue;
           }
           scope.absent?.delete(step.name);
           // Force an async handle base first, so `const m = h.n` reads the typed result.
           const handleErr = await this.resolveHandlesInInput(scope, decoded);
           if (handleErr) return this.mergeStepResult(accOut, accErr, handleErr);
-          if (bindTypedConst(scope, step.name, decoded, step.annotation !== undefined ? v.raw : undefined)) continue;
+          // An annotated `const n: number = 3` binds its literal typed only when the
+          // annotation names that scalar type, so an unchecked run (no validator)
+          // never turns `const s: string = 3` into a number.
+          const ann = step.annotation;
+          const annotatedRaw = ann?.kind === "scalar" && typeof literalScalar(v.raw) === ann.type ? v.raw : undefined;
+          if (bindTypedConst(scope, step.name, decoded, annotatedRaw)) continue;
           const exprIr = await this.interpolateWithCaptures(decoded, scope);
           if (!exprIr.ok) return this.mergeStepResult(accOut, accErr, exprIr.result);
           bindText(scope, step.name, exprIr.value);
@@ -1923,10 +1932,7 @@ export class NodeWorkflowRuntime {
         // def call that returned absent binds the capture as absent (optional values).
         if (v.kind !== "prompt") {
           if (r.absent) {
-            (scope.absent ??= new Set()).add(step.name);
-            scope.records?.delete(step.name);
-            scope.scalars?.delete(step.name);
-            scope.vars.delete(step.name);
+            bindAbsent(scope, step.name);
           } else {
             scope.absent?.delete(step.name);
             this.bindCapture(scope, step.name, r.record, r.value);
@@ -2641,7 +2647,7 @@ export class NodeWorkflowRuntime {
         if (bindErr) return { ok: false, result: bindErr };
         // Clone handles (not share via spread) so the body's force of an
         // enclosing handle var does not mutate the caller's binding.
-        const promptScope: Scope = { ...scope, vars: childVars, handles: cloneHandles(scope), scalars: cloneScalars(scope, prompt.params) };
+        const promptScope: Scope = { ...scope, vars: childVars, handles: cloneHandles(scope), ...typedWithout(scope, prompt.params) };
         return {
           ok: true,
           promptScope,
@@ -2690,7 +2696,7 @@ export class NodeWorkflowRuntime {
    */
   private copyCaptureAcross(from: Scope, to: Scope, captureName: string): void {
     const record = from.records?.get(captureName);
-    if (record !== undefined) (to.records ??= new Map()).set(captureName, record);
+    if (record !== undefined) bindValue(to, captureName, record);
     else {
       const value = from.vars.get(captureName);
       if (value !== undefined) bindText(to, captureName, value);
@@ -2937,7 +2943,7 @@ export class NodeWorkflowRuntime {
       // the agent's raw text, so `${r}` / `${r.field}` are stable byte-for-byte.
       if (captureName) {
         const rec = checked.value as { [key: string]: RecordValue };
-        bindTypedCapture((scope.records ??= new Map()), scope.vars, captureName, rec, schemaFields);
+        bindTypedCapture(scope, captureName, rec, schemaFields);
       }
     } else if (captureName) {
       bindText(scope, captureName, lastFinal);

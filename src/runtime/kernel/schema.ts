@@ -316,6 +316,9 @@ export interface EntryBindScope {
   vars: Map<string, string>;
   records?: Map<string, RecordValue>;
   scalars?: Map<string, ScalarValue>;
+  absent?: Set<string>;
+  /** Names bound to an unresolved `async` handle (runtime `Scope.handles`). */
+  handles?: Map<string, string>;
 }
 
 // --- `jaiph test` bindings: a test block's consts, captures, and field reads,
@@ -365,7 +368,7 @@ export type TestReadResult = { ok: true; text: string; record?: RecordValue } | 
 /** Bind one checked typed parameter: a record / array into `records`, a number / boolean typed (see {@link bindValue}). */
 function bindCheckedParam(scope: EntryBindScope, name: string, value: RecordValue, type: TypeExpr): void {
   if (type.kind === "record") {
-    bindTypedCapture((scope.records ??= new Map()), scope.vars, name, value as { [key: string]: RecordValue }, type.fields);
+    bindTypedCapture(scope, name, value as { [key: string]: RecordValue }, type.fields);
   } else {
     bindValue(scope, name, value);
   }
@@ -550,22 +553,22 @@ export function canonicalJson(value: unknown, type: TypeExpr): string {
  * as canonical JSON, and an absent optional as "".
  */
 export function bindTypedCapture(
-  records: Map<string, RecordValue>,
-  vars: Map<string, string>,
+  scope: EntryBindScope,
   captureName: string,
   record: { [key: string]: RecordValue },
   fields: TypeField[],
 ): void {
-  records.set(captureName, record);
-  vars.delete(captureName);
+  // Through `bindValue`, so a typed scalar of the same name (a shadowed
+  // enclosing `n: number`) is cleared, not left to win a later copy by name.
+  bindValue(scope, captureName, record);
   for (const field of fields) {
     const key = `${captureName}_${field.name}`;
     if (!Object.prototype.hasOwnProperty.call(record, field.name)) {
-      vars.set(key, "");
+      scope.vars.set(key, "");
     } else if (field.type.kind === "record" || field.type.kind === "array") {
-      vars.set(key, canonicalJson(record[field.name], field.type));
+      scope.vars.set(key, canonicalJson(record[field.name], field.type));
     } else {
-      vars.set(key, String(record[field.name]));
+      scope.vars.set(key, String(record[field.name]));
     }
   }
 }
@@ -577,25 +580,38 @@ export type ScalarValue = number | boolean;
  * Bind `name` to a typed value: a record / array into `records`; a number /
  * boolean as its canonical text in `vars` plus the value itself in `scalars`, so
  * a copy by name keeps the JSON type while every text read is unchanged; a string
- * as text only. The name is cleared from the other maps, so a rebind never leaves
- * a stale value of the wrong kind.
+ * as text only. The name is cleared from the other maps, `absent`, and
+ * `handles`, so a rebind never leaves a stale value of the wrong kind.
  */
 export function bindValue(scope: EntryBindScope, name: string, value: RecordValue): void {
   if (value !== null && typeof value === "object") {
+    clearName(scope, name);
     (scope.records ??= new Map()).set(name, value);
-    scope.vars.delete(name);
-    scope.scalars?.delete(name);
     return;
   }
   bindText(scope, name, canonicalText(value));
   if (typeof value === "number" || typeof value === "boolean") (scope.scalars ??= new Map()).set(name, value);
 }
 
-/** Bind `name` to plain text in `vars`, clearing any record / typed-scalar binding of it. */
+/** Bind `name` to plain text in `vars`, clearing any other binding of it. */
 export function bindText(scope: EntryBindScope, name: string, text: string): void {
+  clearName(scope, name);
+  scope.vars.set(name, text);
+}
+
+/** Bind `name` to an absent optional value, clearing any other binding of it. */
+export function bindAbsent(scope: EntryBindScope, name: string): void {
+  clearName(scope, name);
+  (scope.absent ??= new Set()).add(name);
+}
+
+/** Drop every binding of `name` (text, record, typed scalar, absence, handle) before a rebind. */
+export function clearName(scope: EntryBindScope, name: string): void {
+  scope.vars.delete(name);
   scope.records?.delete(name);
   scope.scalars?.delete(name);
-  scope.vars.set(name, text);
+  scope.absent?.delete(name);
+  scope.handles?.delete(name);
 }
 
 /** A record value as text: a record / array widens to canonical JSON, a scalar to its text. */
