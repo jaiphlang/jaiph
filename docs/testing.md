@@ -44,9 +44,7 @@ mock prompt "first response"
 mock prompt "second response"
 ```
 
-Multiple `mock prompt` lines queue in order, and one response is consumed per `prompt` call. Strings use double quotes. `\"` is the only escape, and every other backslash stays as written. For multi-line text, declare a test-block `const` with a `"""…"""` block and refer to it by name. A bare identifier refers to a test-block `const` declared earlier, as in `const greeting = "hi"` followed by `mock prompt greeting`.
-
-A queued `mock prompt` line is the keyword followed by exactly one response, either a `"…"` string or a bare `const` name. Any text after the response is `E_PARSE` (`mock prompt must be: …`) at the `mock` keyword's column, like every other test-block statement, so `mock prompt "a" x` is rejected.
+Multiple `mock prompt` lines queue in order, and one response is consumed per `prompt` call. Strings use double quotes. `\"` is the only escape, and every other backslash stays as written. For multi-line text, declare a test-block `const` with a `"""…"""` block and refer to it by name. A bare identifier refers to a test-block `const` declared earlier, as in `const greeting = "hi"` followed by `mock prompt greeting`. A queued `mock prompt` line is the keyword followed by exactly one response, either a `"…"` string or a bare `const` name. Any text after the response is `E_PARSE` (`mock prompt must be: …`) at the `mock` keyword's column, like every other test-block statement, so `mock prompt "a" x` is rejected.
 
 To pick a response based on the content of the prompt, use the pattern form. Do not mix queued `mock prompt "…"` or `mock prompt <const>` lines with a `mock prompt { … }` block in one test, because the compiler rejects that with an `E_VALIDATE` error. Separate tests in the same file may use different styles:
 
@@ -78,9 +76,7 @@ mock script w.helper() {
 }
 ```
 
-`mock def` uses Jaiph steps in the body. `mock script` uses raw shell, the same as a real `script`.
-
-The parentheses can also declare parameters. A parameter receives the matching call argument by position, so a mock that reads its arguments should list the same parameters as the real def, as in `mock def w.greet(name) { return "hi, ${name}" }`. A mock parameter takes the type of the real def's parameter at the same position, so `mock def m.id(x) { return x }` for `def id(n: number): number` returns the number `3`, not the text `"3"`. An empty `()` ignores any arguments passed at the call site.
+`mock def` uses Jaiph steps in the body. `mock script` uses raw shell, the same as a real `script`. The parentheses can also declare parameters. A parameter receives the matching call argument by position, so a mock that reads its arguments should list the same parameters as the real def, as in `mock def w.greet(name) { return "hi, ${name}" }`. A mock parameter takes the type of the real def's parameter at the same position, so `mock def m.id(x) { return x }` for `def id(n: number): number` returns the number `3`, not the text `"3"`. An empty `()` ignores any arguments passed at the call site.
 
 The compiler checks a `mock def` body as if it were the def it replaces. Every `return` in the mock must fit the real def's return type, and a mismatch is the same `E_VALIDATE` error a [typed def](language.md#def-return-types) gives, so a wrong mock fails before any test runs. In the example above, the real defs are `def is_ready(): boolean` and `def retries(): number`, so the mocks return the literals `false` and `3` directly. A mock for a record type can return a record literal, as in `return { ok: true, n: 2 }`. If the `is_ready` mock returned `"x"` instead, `jaiph test` would stop with `E_VALIDATE` (`def "w.is_ready" returns boolean: expected boolean, got string`).
 
@@ -98,9 +94,7 @@ The call captures the def's return value when the exit code is 0 and the return 
 
 ### Pass arguments
 
-A test step takes the same arguments as a [call in a def body](language.md#run-execute-a-def-or-script), and the compiler checks them with the same rules and error messages. A quoted argument keeps its exact text, including `(`, `)` and `,`. A bare identifier names a `const` from the test block or a module-level `const` of the test file. An unknown name is `E_VALIDATE`, and Jaiph never passes the name itself as text. A [record or array literal](language.md#record-literals) can fill a [typed parameter](language.md#typed-parameters), and the literal may span several lines. A literal that does not match the parameter type is `E_VALIDATE`. A string passed to a typed parameter is `E_VALIDATE`, even when the string holds valid JSON, so write a record or array literal instead.
-
-When a call fails at run time, the test fails with `def exited with status N` or `script exited with status N`, followed by the reason. The reason is the runtime error, such as the script's stderr, a `fail` message, a failed typed-result check, or an argument that did not bind. When there is no error, the reason is the step's output. A one-line reason follows the status on the same line. A longer reason is printed on the indented lines below it. Only its last 20 lines are kept, and a first line says how many earlier lines were left out.
+A test step takes the same arguments as a [call in a def body](language.md#run-execute-a-def-or-script), and the compiler checks them with the same rules and error messages. A quoted argument keeps its exact text, including `(`, `)` and `,`. A bare identifier names a `const` from the test block or a module-level `const` of the test file. An unknown name is `E_VALIDATE`, and Jaiph never passes the name itself as text. A [record or array literal](language.md#record-literals) can fill a [typed parameter](language.md#typed-parameters), and the literal may span several lines. A literal that does not match the parameter type is `E_VALIDATE`. A string passed to a typed parameter is `E_VALIDATE`, even when the string holds valid JSON, so write a record or array literal instead. When a call fails at run time, the test fails with `def exited with status N` or `script exited with status N`, followed by the reason. The reason is the runtime error, such as the script's stderr, a `fail` message, a failed typed-result check, or an argument that did not bind. When there is no error, the reason is the step's output. A one-line reason follows the status on the same line. A longer reason is printed on the indented lines below it. Only its last 20 lines are kept, and a first line says how many earlier lines were left out.
 
 ### Read fields of a typed result
 

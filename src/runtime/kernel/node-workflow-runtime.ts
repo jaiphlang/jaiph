@@ -30,7 +30,7 @@ import { buildStepDisplayParamPairs } from "./format-params";
 import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import { interpolateDefMetadata, resolveModuleMetadata, type ConfigRefReader } from "../../config";
 import { extractJson, checkValue, bindTypedCapture, bindAbsent, bindEntryArgs, clearName, bindText, bindValue, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, withTestBindings, ABSENT_ARG, type RecordValue, type ScalarValue, type TestBindings, type TestCallResult, type TestReadResult, type TypeWorld } from "./schema";
-import { bindTypedConst, literalScalar, readRecordText, readRecordValue, readTypedValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, splitsBaseText, STRING_COALESCE_SRC } from "./record-path";
+import { bindTypedConst, coalesceLiteralText, literalScalar, readRecordText, readRecordValue, readTypedValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, splitsBaseText, STRING_COALESCE_SRC } from "./record-path";
 import type { PathHop } from "../../field-path";
 import type { SchemaField, TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, buildFieldValue, buildModuleConsts, moduleConstRecords, RECLIT_FIELD_CAPTURE, type LiteralBuildHost, type BuildResult, type FieldResult, type ModuleConsts } from "./build-literal";
@@ -545,7 +545,7 @@ export class NodeWorkflowRuntime {
     // JSON type; the compiler only accepts one where the result is a number / boolean.
     if (d.kind === "literal") {
       const scalar = literalScalar(d.raw);
-      if (scalar !== undefined) return { ok: true, value: d.raw, record: scalar };
+      if (scalar !== undefined) return { ok: true, value: canonicalText(scalar), record: scalar };
     }
     const text = d.kind === "name" ? `\${${d.name}}` : literalText(d.raw);
     const ir = await this.interpolateWithCaptures(text, scope);
@@ -1258,7 +1258,7 @@ export class NodeWorkflowRuntime {
     const srcPresence = this.readOptionalSource(scope, path);
     if (srcPresence.present) return present(srcPresence);
     if (strInner !== undefined) return fill(strInner.replace(/\\"/g, '"'));
-    if (lit !== undefined) return lit;
+    if (lit !== undefined) return coalesceLiteralText(lit);
     return present(this.readOptionalSource(scope, name!));
   }
 

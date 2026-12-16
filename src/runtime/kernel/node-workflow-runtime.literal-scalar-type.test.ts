@@ -443,3 +443,24 @@ test("an if string operand with an escaped quote compares the decoded text, enum
   assert.equal(r.status, 0, r.err);
   assert.equal(r.logs.get("main"), "eq\n");
 });
+
+test("an inline ?? number literal default prints canonical JSON text, like a bound one", async () => {
+  const r = await run([
+    "def f(p: number?) {",
+    "  const v = p ?? 1.50",
+    '  log "bound=${v} inline=${p ?? 1.50} whole=${p ?? 3.0} zero=${p ?? -0.0}"',
+    '  const s = "s=${p ?? 1.50}"',
+    "  log s",
+    "  g(p ?? 2.50)",
+    "}",
+    "def g(x) {",
+    '  log "arg=${x}"',
+    "}",
+    "export def main() {",
+    "  f()",
+    "}",
+  ]);
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.logs.get("f"), "bound=1.5 inline=1.5 whole=3 zero=0\ns=1.5\n");
+  assert.equal(r.logs.get("g"), "arg=2.5\n");
+});

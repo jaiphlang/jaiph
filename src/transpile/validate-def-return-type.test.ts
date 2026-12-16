@@ -91,6 +91,25 @@ test("missing return on one if branch is E_VALIDATE at the def line", () => {
   );
 });
 
+test("missing return on an optional def keeps the ? in the message", () => {
+  expectError(
+    [
+      'export def main(d): Review? {',
+      '  if d == "x" {',
+      "    return { status: \"reject\", note: \"a\" }",
+      "  }",
+      "}",
+    ],
+    /def "main" declares : Review\? but can finish without returning one/,
+  );
+});
+
+test("a duplicate field name in a record type is E_PARSE at the second occurrence", () => {
+  expectError(['type R = { a: string, a: number }'], /E_PARSE.*duplicate field "a" in record type/);
+  expectError(['def f(r: { a: string, a: number }) {', "}"], /duplicate field "a" in record type/);
+  expectError(['prompt p2(x) = "x ${x}" returns { a: string, a: string }'], /duplicate field "a" in record type/);
+});
+
 test("both if/else branches returning satisfies definite return", () => {
   expectOk([
     'export def main(d): Review {',

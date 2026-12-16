@@ -648,7 +648,7 @@ export function validateDef(
         def.loc.line,
         def.loc.col,
         "E_VALIDATE",
-        `def "${def.name}" declares : ${returnTypeName} but can finish without returning one`,
+        `def "${def.name}" declares : ${returnTypeName}${returnSlot?.optional ? "?" : ""} but can finish without returning one`,
       ),
     );
   }

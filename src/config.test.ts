@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { interpolate } from "./config";
+import { interpolate, interpolateDefMetadata } from "./config";
 
 test("interpolate substitutes ${var} from the vars map", () => {
   assert.equal(interpolate("hello ${name}", new Map([["name", "world"]])), "hello world");
@@ -32,4 +32,9 @@ test("interpolate yields empty string for an unbound declared parameter, never t
   // A bound parameter is still used, and a non-parameter name still reads the env.
   assert.equal(interpolate("[${LANG}]", new Map([["LANG", "ja_JP"]]), { LANG: "en_US" }, undefined, undefined, undefined, declared), "[ja_JP]");
   assert.equal(interpolate("[${HOME}]", new Map(), { HOME: "/tmp" }, undefined, undefined, undefined, declared), "[/tmp]");
+});
+
+test("a config ?? number literal default prints canonical JSON text", () => {
+  const out = interpolateDefMetadata({ agent: { model: "m-${p ?? 1.50}-${q ?? 3.0}-${r ?? true}" } }, new Map(), {}, () => undefined);
+  assert.equal(out.agent?.model, "m-1.5-3-true");
 });

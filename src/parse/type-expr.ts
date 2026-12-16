@@ -164,6 +164,7 @@ function parseRecord(p: P): TypeExpr {
     }
     const name = tok.text;
     if (RESERVED_FIELD_NAMES.has(name)) failAt(p, tok, "E_VALIDATE", reservedFieldMessage(name));
+    if (fields.some((f) => f.name === name)) failAt(p, tok, "E_PARSE", `duplicate field "${name}" in record type`);
     p.i += 1;
     const colon = peek(p);
     if (isPunct(colon, "?") || isPunct(colon, "??")) failAt(p, colon, "E_PARSE", "optional is written on the type: name: T?");
