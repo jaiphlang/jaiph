@@ -1,12 +1,29 @@
 # Unreleased
 
+## Summary
+
+## All changes
+
+# 0.17.1
+
+## Summary
+
+- **One way to write a type:** `returns` takes the same unquoted type as `type` and a def's return type, as in `returns { status: "approve" | "reject" }`, and a record can span lines. The old quoted form stops with an error that prints the line to paste in.
+- **Turn text into lists:** `out.lines()` and `csv.split(",")` give you a list to loop over, filter or index, with no helper script.
+- **Richer conditions:** an `if` or a comprehension filter can call your defs and scripts and combine checks with `&&`, `||` and `!( … )`.
+- **Numbers stay numbers:** a `number` or `boolean` keeps its type through defs, `??` defaults, `match` and test mocks, so `{ n: n }` gives `{"n":3}` and a mock can simply `return false`.
+- **Clearer errors and colours:** type errors point at the token that caused them, and VS Code, Zed and the docs site give types and constants their own colours.
+
 ### Breaking changes
+
+Both change syntax that 0.17.0 accepted. Migration:
 
 - `returns "{ … }"` (a quoted schema) → `returns { … }`, with the enum quotes unescaped: `returns "{ status: \"approve\" | \"reject\" }"` becomes `returns { status: "approve" | "reject" }`, and `returns "[Item]"` becomes `returns [Item]`. The quoted form is now `E_PARSE`, and the message prints the unquoted form to paste in. A mechanical rewrite of every `returns "…"` (drop the outer quotes, turn `\"` into `"`) migrates a program.
 - A capitalised scalar type (`String`, `Number`, `Boolean`, in any case) → `string`, `number`, `boolean`. It compiled before as the lowercase scalar and is now `E_VALIDATE unknown type`.
 
 ## All changes
 
+- **Editors — the Zed extension pins the current grammar.** The grammar pin moves from `adeabc4c` (the 0.16.0 grammar) to `30bff51e`, which has the compound conditions and `.lines()` / `.split()`, so Zed parses and colours them. Docs: `plugins/zed/extension.toml`.
 - **Language — fixes from a review of the nested-def scope, mock returns, and type-error work.** A nested `def` or `prompt` declared inside a `catch` or `recover` body could not read that body's failure binding (`catch (e) { def show() { return "${e}" } }` was `E_VALIDATE unknown identifier "e"`), and a `catch` inside a `catch` body could not read the outer binding, though the runtime holds both. Both now compile and read the failure text. A `\"` in a string field of a record or array literal (`{ e: "a\"b" }`, `["a\"b"]`) kept its backslash, so the value was `a\"b`, an enum field with a quote in it could not be filled from a literal (`not assignable`), and `if x == "a\"b"` never matched an element. The field is now decoded like any other quoted string. The decode skips `${…}`, so a quoted `??` default keeps its own escape: `"${o.p ?? "d\"q"}"` gives `d"q` in a literal field and in a plain string, where it used to fail with `unresolved interpolation`. The `unterminated block` error no longer blames a multi-line type that was closed in an earlier, unrelated block. See [Language — `catch` / `recover`](docs/language.md#catch-and-recover) and [Language — record literals](docs/language.md#record-literals). Tests: `src/runtime/kernel/node-workflow-runtime.nested-def-scope.test.ts`, `src/runtime/kernel/node-workflow-runtime.literal-scalar-type.test.ts`, `test-fixtures/compiler-txtar/parse-errors.txt`.
 - **Language — clearer type error messages and positions.** Four type errors pointed at the wrong token or named the wrong problem. An unclosed `'` in a type (`returns '{ a: string`, `type R = { a: 'x }`) reported `unterminated one-line script`; it now says `single-quoted strings are not supported` after `returns` and `unexpected character "'" in type` inside a type. A `returns` that is not a record (a script: not a record or a list) is now reported at the type instead of the statement start, and an inline type is printed without the extra quotes: `returns type [{ role: "a" | "b" }] must be a record`, where a type name stays quoted (`returns type "S" must be a record`). A multi-line `returns {` record left open takes the def's own `}`; the `unterminated block` error now adds where the record opened (`(the record type opened at 2:32 may have taken it; close that type first)`). The hint for the removed quoted form `returns "…"` is now the type parsed and printed on one line, so it pastes as is: `#` comments are gone and fields written on separate lines get their commas (`returns { role: string, n: number }`). Before, a comment line commented out the rest of the hint, and newline-separated fields ran together into a parse error. Quoted text that is not a valid type gets `drop the quotes around the type and write each \" as "`. Valid programs behave as before. Tests: `test-fixtures/compiler-txtar/parse-errors.txt`, `test-fixtures/compiler-txtar/validate-errors.txt`.
 - **Language — two small type-checker fixes.** A record type with the same field name twice (`type R = { a: string, a: number }`, or the same inline in a parameter or `returns` type) compiled silently; it is now `E_PARSE duplicate field "a" in record type` at the second occurrence, as a record literal already was. The missing-return error for an optional return type dropped the `?` (`def "f" declares : O but can finish without returning one` for `def f(): O?`); it now prints `: O?`. See [Language — type declarations](docs/language.md#type-declarations) and [Language — `def` return types](docs/language.md#def-return-types). Tests: `src/transpile/validate-def-return-type.test.ts`.
