@@ -129,9 +129,10 @@ export function parseBraceBlockBody(
     steps.push(one.step);
     at = one.next;
   }
-  const typeOpen = cursor.typeClosedOutdented;
   // A multi-line type left open takes the block's own `}`; name where it opened.
-  const hint = typeOpen ? ` (the ${typeOpen.kind} type opened at ${typeOpen.line}:${typeOpen.col} may have taken it; close that type first)` : "";
+  // Only a type inside this block: one in an earlier, closed block is unrelated.
+  const typeOpen = cursor.typeClosedOutdented;
+  const hint = typeOpen && typeOpen.line >= openerLineNo ? ` (the ${typeOpen.kind} type opened at ${typeOpen.line}:${typeOpen.col} may have taken it; close that type first)` : "";
   fail(cursor.filePath, `unterminated block, expected "}"${hint}`, openerLineNo);
 }
 

@@ -101,3 +101,41 @@ test("a nested prompt interpolates the enclosing binding at its declaration, not
   assert.match(r.log, /outer-q/);
   assert.doesNotMatch(r.log, /branch/);
 });
+
+test("a nested def / prompt / catch inside a catch or recover body reads the enclosing failure binding", async () => {
+  // The validator rejected these as unknown identifiers, while the runtime's
+  // declaration-line snapshot (and the nested catch body) holds the binding.
+  const caught = await run([
+    "script boom = 'echo bad >&2; exit 1'",
+    "export def main() {",
+    "  boom() catch (e) {",
+    "    def show(): string {",
+    '      return "def:${e}"',
+    "    }",
+    '    prompt ask() = "prompt:${e}"',
+    "    const s = show()",
+    "    const a = prompt ask()",
+    "    boom() catch (e2) {",
+    '      return "${s}|outer:${e} inner:${e2}|${a}"',
+    "    }",
+    "  }",
+    "}",
+  ]);
+  assert.equal(caught.status, 0);
+  assert.match(caught.returned, /^def:bad\|outer:bad inner:bad\|.*prompt:bad/s);
+  const recovered = await run([
+    // Fails once, then succeeds, so the recover body runs exactly once.
+    "script flaky = 'if [ -f flaky.done ]; then exit 0; fi; touch flaky.done; echo bad >&2; exit 1'",
+    "export def main() {",
+    "  flaky() recover (f) {",
+    "    def again(): string {",
+    '      return "recover:${f}"',
+    "    }",
+    "    const g = again()",
+    "    return g",
+    "  }",
+    "}",
+  ]);
+  assert.equal(recovered.status, 0);
+  assert.equal(recovered.returned, "recover:bad");
+});

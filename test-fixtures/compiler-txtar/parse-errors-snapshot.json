@@ -2400,6 +2400,13 @@
     "code": "E_PARSE",
     "message": "unterminated block, expected \"}\" (the record type opened at 2:32 may have taken it; close that type first)"
   },
+  "unterminated block does not blame a type closed in an earlier block": {
+    "file": "input.jh",
+    "line": 6,
+    "col": 1,
+    "code": "E_PARSE",
+    "message": "unterminated block, expected \"}\""
+  },
   "quoted multi-line returns hint drops comment lines": {
     "file": "input.jh",
     "line": 2,

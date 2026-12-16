@@ -464,3 +464,23 @@ test("an inline ?? number literal default prints canonical JSON text, like a bou
   assert.equal(r.logs.get("f"), "bound=1.5 inline=1.5 whole=3 zero=0\ns=1.5\n");
   assert.equal(r.logs.get("g"), "arg=2.5\n");
 });
+
+test("an escaped quote in a record / array literal string field is decoded, like a quoted const", async () => {
+  // Before: the field kept the backslash (`a\"b`), so it matched neither an enum
+  // value `"a\"b"` (E_VALIDATE "not assignable") nor an `if x == "a\"b"` operand.
+  const r = await run([
+    'type R = { e: "a\\"b" | "c" }',
+    "export def main() {",
+    '  const r: R = { e: "a\\"b" }',
+    '  const xs = ["a\\"b", "c"]',
+    "  for x in xs {",
+    '    if x == "a\\"b" {',
+    '      log "hit ${x}"',
+    "    }",
+    "  }",
+    '  log "r=${r} xs=${xs}"',
+    "}",
+  ]);
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.logs.get("main"), 'hit a"b\nr={"e":"a\\"b"} xs=["a\\"b","c"]\n');
+});

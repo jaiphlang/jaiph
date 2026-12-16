@@ -3206,6 +3206,17 @@ export def main() {
   const r = prompt "x" returns { a: string
 }
 
+=== unterminated block does not blame a type closed in an earlier block
+# @expect error E_PARSE "unterminated block, expected "}"" @6:1
+--- input.jh
+export def main() {
+  const r = prompt "x" returns { a: string
+}
+}
+
+export def other() {
+  log "y"
+
 === quoted multi-line returns hint drops comment lines
 # @expect error E_PARSE "returns takes an unquoted type, not a string: returns { role: string }" @2:32
 --- input.jh
