@@ -19,27 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Small type-checker fixes: duplicate record fields, optional in the missing-return message, canonical number text #dev-ready
-
-Three independent small fixes found in review. Each needs a test that fails without it.
-
-### Current behavior
-
-1. A record type with a duplicate field name is accepted silently: `type R = { a: string, a: number }`, and the same inline (`def f(r: { a: string, a: number })`, `returns { a: string, a: string }`). A record literal with a duplicate key is already rejected.
-2. The definite-return error drops the `?`: `def f(): O? { if x == "a" { return o } }` reports `def "f" declares : O but can finish without returning one`. It should say `: O?` (`validateDef` in `src/transpile/validate-def-scope.ts` builds the name from the unwrapped type).
-3. Number text is inconsistent. Since typed values landed, a number bound to a name prints canonically (`const v = p ?? 1.50` then `${v}` prints `1.5`; `const w: number = 2.50` prints `2.5`), but the same default inline, `${p ?? 1.50}`, still prints `1.50`. A number literal anywhere should print the same canonical JSON text.
-
-### Required behavior
-
-1. A duplicate field name in any record type is `E_VALIDATE duplicate field "a"` (or `E_PARSE`, matching the record-literal check) at the second occurrence.
-2. The message prints the declared type with its `?`.
-3. `${p ?? 1.50}` prints `1.5`, like the bound form. Check other inline literal-default paths (`${x ?? 3.0}`, `match` arms with number literals) for the same rule.
-
-### Acceptance
-
-- One test per item; CHANGELOG notes the number-text change alongside the existing "number literals print in canonical form" sentence.
-- `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh` pass.
-
 ## Clearer type error messages and positions after the TypeExpr rework #dev-ready
 
 An old-vs-new compiler differential of the TypeExpr rework (0ddf92a8) found these message/position problems. None changes what a valid program does.

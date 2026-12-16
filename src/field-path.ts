@@ -51,6 +51,14 @@ export const FIELD_PATH_SRC = `${IDENT_SRC}${PATH_HOP_SRC}*`;
  * name). Three capture groups, so the source token kind comes from the grammar.
  */
 const COALESCE_DEFAULT_SRC = ` \\?\\? (?:"((?:[^"\\\\]|\\\\.)*)"|(-?[0-9]+(?:\\.[0-9]+)?|true|false)|(${IDENT_SRC}))`;
+/**
+ * The text a literal-default group of `COALESCE_DEFAULT_SRC` prints as: a number
+ * in canonical JSON form (`1.50` → `1.5`, `3.0` → `3`), as a number bound to a
+ * name prints; `true` / `false` unchanged.
+ */
+export function coalesceLiteralText(lit: string): string {
+  return lit === "true" || lit === "false" ? lit : JSON.stringify(Number(lit));
+}
 /** `${path ?? default}` (unanchored). Groups: path, quoted default inner, literal default, name default. */
 export const STRING_COALESCE_SRC = `\\$\\{(${FIELD_PATH_SRC})${COALESCE_DEFAULT_SRC}\\}`;
 /**

@@ -1,6 +1,6 @@
 import type { EnvDeclDef, DefMetadata } from "./types";
 import { configValueHasInterpolation } from "./parser";
-import { CONFIG_REF_SRC, FIELD_PATH_SRC, parseFieldPath, resolveIndexNames, type PathHop } from "./field-path";
+import { CONFIG_REF_SRC, FIELD_PATH_SRC, coalesceLiteralText, parseFieldPath, resolveIndexNames, type PathHop } from "./field-path";
 
 /**
  * Substitute `${var}` / `${var.field}` references with their resolved values.
@@ -183,7 +183,7 @@ function interpolateConfigRefs(value: string, readRef: ConfigRefReader): string 
     const v = readRef(path);
     if (v !== undefined) return v;
     if (strInner !== undefined) return interpolateConfigRefs(strInner.replace(/\\"/g, '"'), readRef);
-    if (lit !== undefined) return lit;
+    if (lit !== undefined) return coalesceLiteralText(lit);
     if (name === undefined) return "";
     return readRef(name) ?? "";
   });
