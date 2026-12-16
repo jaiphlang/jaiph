@@ -166,7 +166,9 @@ export default [
       // heartbeat in `finally`, and `newScopeVars` lets a string const interpolate
       // an earlier record const (dropping an inherited same-named var).
       // 2436 -> 2433: the `${path ?? default}` regex comes from field-path.ts.
-      "max-lines": ["error", { max: 2433, skipBlankLines: true, skipComments: true }],
+      // 2433 -> 2431: typed scalars — binding goes through schema.ts `bindValue` /
+      // `bindText`, so `bindCapture` / `bindIterVar` / the fold element shrink.
+      "max-lines": ["error", { max: 2431, skipBlankLines: true, skipComments: true }],
     },
   },
   {

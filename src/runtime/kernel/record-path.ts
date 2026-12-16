@@ -5,7 +5,7 @@
 // `schema.ts`; this module only walks already-parsed values (no JSON re-parse).
 
 import { FIELD_PATH_SRC, STRING_COALESCE_SRC, parseFieldPath, resolveIndexNames, type PathHop } from "../../field-path";
-import { canonicalText, type RecordValue } from "./schema";
+import { bindValue, canonicalText, type EntryBindScope, type RecordValue, type ScalarValue } from "./schema";
 
 // Re-export the field-path grammar primitives the kernel interpreter also needs
 // (path split, index-name resolution, the `${…}` path regex), so the interpreter
@@ -102,26 +102,34 @@ export function wholeInterpolationPath(decodedRaw: string): string | undefined {
 }
 
 /**
- * `const r2 = r` / `const f = r.meta`: when a const RHS is a whole-string
- * interpolation of a record path whose value is a record or array, bind that
- * value into `records` under `name` (so later `r2.a.b` reads walk it) and return
- * `true`. Returns `false` for a non-record path or a scalar leaf, so the caller
- * binds a plain string instead. A `[name]` index is resolved against `vars`.
+ * The typed value at `base` + `hops`: a bare name bound to a number / boolean
+ * reads its typed value from `scalars`, any other path walks `records`.
+ * `undefined` when `base` is neither (the caller then reads text from `vars`).
  */
-export function bindRecordConst(
-  records: Map<string, RecordValue> | undefined,
-  vars: Map<string, string>,
-  name: string,
-  decodedRaw: string,
-): boolean {
+export function readTypedValue(
+  scope: { records?: Map<string, RecordValue>; scalars?: Map<string, ScalarValue> },
+  base: string,
+  hops: PathHop[],
+): RecordValue | undefined {
+  const scalar = hops.length === 0 ? scope.scalars?.get(base) : undefined;
+  if (scalar !== undefined) return scalar;
+  return scope.records ? readRecordValue(scope.records, base, hops) : undefined;
+}
+
+/**
+ * `const r2 = r` / `const f = r.meta` / `const m = n` / `const b = r.ok`: when a
+ * const RHS is a whole-string interpolation of a path whose value is a record,
+ * array, number, or boolean, bind that typed value under `name` (see
+ * {@link bindValue}) and return `true`. Returns `false` for a string leaf or an
+ * untyped path, so the caller binds the interpolated text instead. A `[name]`
+ * index is resolved against `vars`.
+ */
+export function bindTypedConst(scope: EntryBindScope, name: string, decodedRaw: string): boolean {
   const path = wholeInterpolationPath(decodedRaw);
-  if (path === undefined || !records) return false;
+  if (path === undefined) return false;
   const { base, hops } = parseFieldPath(path);
-  if (!records.has(base)) return false;
-  const resolved = resolveIndexNames(hops, (n) => vars.get(n));
-  const value = readRecordValue(records, base, resolved);
-  if (value === null || typeof value !== "object") return false;
-  records.set(name, value);
-  vars.delete(name);
+  const value = readTypedValue(scope, base, resolveIndexNames(hops, (n) => scope.vars.get(n)));
+  if (value === undefined || value === null || typeof value === "string") return false;
+  bindValue(scope, name, value);
   return true;
 }

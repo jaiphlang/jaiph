@@ -29,8 +29,8 @@ import {
 import { buildStepDisplayParamPairs } from "./format-params";
 import { asyncHandleYieldsRecord, resolveScriptRef, resolveDefRef, resolvePromptRef, type RuntimeGraph } from "./graph";
 import { interpolateDefMetadata, resolveModuleMetadata, type ConfigRefReader } from "../../config";
-import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, withTestBindings, ABSENT_ARG, type RecordValue, type TestBindings, type TestCallResult, type TestReadResult, type TypeWorld } from "./schema";
-import { bindRecordConst, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, STRING_COALESCE_SRC } from "./record-path";
+import { extractJson, checkValue, bindTypedCapture, bindEntryArgs, bindText, bindValue, canonicalText, describeSchema, materializeTypedParams, resolveReturnsSchema, buildTypeWorld, withTestBindings, ABSENT_ARG, type RecordValue, type ScalarValue, type TestBindings, type TestCallResult, type TestReadResult, type TypeWorld } from "./schema";
+import { bindTypedConst, readRecordText, readRecordValue, recordPathResolver, wholeInterpolationPath, parseFieldPath, resolveIndexNames, STRING_COALESCE_SRC } from "./record-path";
 import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, buildFieldValue, buildModuleConsts, moduleConstRecords, RECLIT_FIELD_CAPTURE, type LiteralBuildHost, type BuildResult, type FieldResult, type ModuleConsts } from "./build-literal";
@@ -119,6 +119,16 @@ type Scope = {
    */
   records?: Map<string, RecordValue>;
   /**
+   * Names bound to a `number` / `boolean` value (a typed parameter, a `for` /
+   * comprehension / `fold` element, `const m = n`), held next to their text: the
+   * name's canonical text stays in `vars` for every text read (interpolation,
+   * arguments, env, conditions), and the typed value here is what a record /
+   * array literal copies, so `{ n: n }` is `{"n":3}`, never `{"n":"3"}`. Written
+   * only through `bindValue` / `bindText`, which keep both in step. Cloned wherever
+   * `vars` is copied.
+   */
+  scalars?: Map<string, ScalarValue>;
+  /**
    * Names bound in this scope to an absent optional value (`T?`), held out of
    * band from `vars` / `records` so a present-empty value (`""`, `[]`, `{}`) is
    * never confused with absence (optional values). A `const name = r.user.name`
@@ -161,12 +171,21 @@ function cloneHandles(scope: Scope): Map<string, string> | undefined {
   return scope.handles ? new Map(scope.handles) : undefined;
 }
 
+/** Clone a scope's typed-scalar map minus `dropped` names (parameters a child rebinds). */
+function cloneScalars(scope: Scope, dropped: readonly string[] = []): Map<string, ScalarValue> | undefined {
+  if (!scope.scalars) return undefined;
+  const out = new Map(scope.scalars);
+  for (const name of dropped) out.delete(name);
+  return out;
+}
+
 function blockChildScope(scope: Scope): Scope {
   return {
     ...scope,
     vars: new Map(scope.vars),
     handles: cloneHandles(scope),
     records: scope.records ? new Map(scope.records) : undefined,
+    scalars: cloneScalars(scope),
     absent: scope.absent ? new Set(scope.absent) : undefined,
     locals: scope.locals ? new Map(scope.locals) : undefined,
   };
@@ -306,6 +325,7 @@ export class NodeWorkflowRuntime {
   private bindHandle(scope: Scope, name: string, handleId: string): void {
     (scope.handles ??= new Map()).set(name, handleId);
     scope.vars.delete(name);
+    scope.scalars?.delete(name);
   }
 
   /**
@@ -356,19 +376,15 @@ export class NodeWorkflowRuntime {
   }
 
   /**
-   * Bind a capture `name` from a completed call: a typed script's checked record
-   * goes into `records` (so `name.field` reads walk it); otherwise the forced
-   * string goes into `vars`. Either binding clears the other so a rebind never
-   * leaves a stale value of the wrong kind.
+   * Bind a capture `name` from a completed call: a typed value (a typed script's
+   * checked record, a number / boolean element) binds typed via `bindValue` (so
+   * `name.field` reads walk a record); otherwise the forced string goes into
+   * `vars`. Either binding clears the other so a rebind never leaves a stale value
+   * of the wrong kind.
    */
   private bindCapture(scope: Scope, name: string, record: RecordValue | undefined, text: string): void {
-    if (record !== undefined) {
-      (scope.records ??= new Map()).set(name, record);
-      scope.vars.delete(name);
-    } else {
-      scope.records?.delete(name);
-      scope.vars.set(name, text);
-    }
+    if (record !== undefined) bindValue(scope, name, record);
+    else bindText(scope, name, text);
   }
 
   /** Resolve a handle value to the string it represents. Updates scope var in place. */
@@ -1069,6 +1085,9 @@ export class NodeWorkflowRuntime {
         filePath: callerScope.filePath,
         vars: childVars,
         handles: cloneHandles(callerScope),
+        // The enclosing def's typed scalars, minus the parameters this def rebinds
+        // (a typed parameter is re-bound typed by `materializeTypedParams`).
+        scalars: cloneScalars(callerScope, def.params),
         env: callerScope.env,
         declaredParamNames: def.params,
         locals: callerScope.locals ? new Map(callerScope.locals) : new Map(),
@@ -1257,7 +1276,7 @@ export class NodeWorkflowRuntime {
         // async handle returns its opaque token (the handle id, held out of
         // band in `handles`) — matching how the value was stored before
         // handles moved out of `vars`.
-        const rec = scope.records?.get(name);
+        const rec = scope.records?.get(name) ?? scope.scalars?.get(name);
         if (rec !== undefined) return { ok: true, value: canonicalText(rec), record: rec };
         if (scope.vars.has(name) || scope.handles?.has(name) || scope.env?.[name] !== undefined) {
           return { ok: true, value: scope.vars.get(name) ?? scope.handles?.get(name) ?? scope.env?.[name] ?? "" };
@@ -1361,17 +1380,11 @@ export class NodeWorkflowRuntime {
     return { ok: true, elements: Array.isArray(value) ? value : [] };
   }
 
-  /** Bind one loop-iteration variable (a record element as a record binding, a scalar as text). */
+  /** Bind one loop-iteration variable typed (a record element as a record, a number / boolean typed, a string as text). */
   private bindIterVar(scope: Scope, iterVar: string, element: RecordValue): Scope {
     const iterScope = blockChildScope(scope);
-    if (element !== null && typeof element === "object") {
-      (iterScope.records ??= new Map()).set(iterVar, element);
-      iterScope.vars.delete(iterVar);
-      iterScope.absent?.delete(iterVar);
-    } else {
-      iterScope.records?.delete(iterVar);
-      iterScope.vars.set(iterVar, canonicalText(element));
-    }
+    iterScope.absent?.delete(iterVar);
+    bindValue(iterScope, iterVar, element);
     return iterScope;
   }
 
@@ -1519,9 +1532,7 @@ export class NodeWorkflowRuntime {
     for (let i = 0; i < src.elements.length; i += 1) {
       const roundScope = blockChildScope(scope);
       this.bindCapture(roundScope, expr.accName, accRecord, accText);
-      const element = src.elements[i]!;
-      const elemRecord = element !== null && typeof element === "object" ? element : undefined;
-      this.bindCapture(roundScope, expr.elemName, elemRecord, canonicalText(element));
+      bindValue(roundScope, expr.elemName, src.elements[i]!);
       // The round is its own `[i]` node; its body steps run as children, keeping their names.
       const r = await this.indexGroup("fold", i, foldRoundOutcome, () => this.executeSteps(roundScope, expr.body, io));
       output += r.output;
@@ -1870,15 +1881,15 @@ export class NodeWorkflowRuntime {
           ) {
             (scope.absent ??= new Set()).add(step.name);
             scope.records?.delete(step.name);
+            scope.scalars?.delete(step.name);
             scope.vars.delete(step.name);
             continue;
           }
           scope.absent?.delete(step.name);
-          if (bindRecordConst(scope.records, scope.vars, step.name, decoded)) continue;
+          if (bindTypedConst(scope, step.name, decoded)) continue;
           const exprIr = await this.interpolateWithCaptures(decoded, scope);
           if (!exprIr.ok) return this.mergeStepResult(accOut, accErr, exprIr.result);
-          scope.records?.delete(step.name);
-          scope.vars.set(step.name, exprIr.value);
+          bindText(scope, step.name, exprIr.value);
           continue;
         }
         if (v.kind === "call" && v.async) {
@@ -1902,6 +1913,7 @@ export class NodeWorkflowRuntime {
           if (r.absent) {
             (scope.absent ??= new Set()).add(step.name);
             scope.records?.delete(step.name);
+            scope.scalars?.delete(step.name);
             scope.vars.delete(step.name);
           } else {
             scope.absent?.delete(step.name);
@@ -2615,7 +2627,7 @@ export class NodeWorkflowRuntime {
         if (bindErr) return { ok: false, result: bindErr };
         // Clone handles (not share via spread) so the body's force of an
         // enclosing handle var does not mutate the caller's binding.
-        const promptScope: Scope = { ...scope, vars: childVars, handles: cloneHandles(scope) };
+        const promptScope: Scope = { ...scope, vars: childVars, handles: cloneHandles(scope), scalars: cloneScalars(scope, prompt.params) };
         return {
           ok: true,
           promptScope,
@@ -2646,7 +2658,7 @@ export class NodeWorkflowRuntime {
     if (bindErr) return { ok: false, result: bindErr };
     // A module named prompt is a definition-site scope: caller locals (and so
     // caller handles and records) are not visible — drop them rather than inherit via spread.
-    const promptScope: Scope = { ...scope, filePath: resolved.filePath, vars: childVars, handles: undefined, records: childRecords };
+    const promptScope: Scope = { ...scope, filePath: resolved.filePath, vars: childVars, handles: undefined, records: childRecords, scalars: undefined };
     return {
       ok: true,
       promptScope,
@@ -2667,7 +2679,7 @@ export class NodeWorkflowRuntime {
     if (record !== undefined) (to.records ??= new Map()).set(captureName, record);
     else {
       const value = from.vars.get(captureName);
-      if (value !== undefined) to.vars.set(captureName, value);
+      if (value !== undefined) bindText(to, captureName, value);
     }
     const prefix = `${captureName}_`;
     for (const [k, v] of from.vars) {
@@ -2914,7 +2926,7 @@ export class NodeWorkflowRuntime {
         bindTypedCapture((scope.records ??= new Map()), scope.vars, captureName, rec, schemaFields);
       }
     } else if (captureName) {
-      scope.vars.set(captureName, lastFinal);
+      bindText(scope, captureName, lastFinal);
     }
     return { ok: true, output: lastOutput };
   }

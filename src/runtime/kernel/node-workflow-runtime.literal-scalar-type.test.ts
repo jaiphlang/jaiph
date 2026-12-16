@@ -1,8 +1,11 @@
 // A field path in a record / array literal keeps its static JSON type: a
 // `boolean` field copies as a JSON boolean and a `number` field as a JSON number
 // (never their text), in a record literal, a comprehension, a nested literal, and
-// a `??` default. A typed def's returned value is checked against its declared
-// type at runtime, so a string where the type says `boolean` fails the def.
+// a `??` default. A name bound to a `number` / `boolean` value (a parameter, a
+// `for` / comprehension / `fold` element, `const m = n`) keeps that type when
+// copied by name, in an untyped def too; a `string` that looks like a number stays
+// a string. A typed def's returned value is checked against its declared type at
+// runtime, so a string where the type says `boolean` fails the def.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -13,7 +16,8 @@ import { buildRuntimeGraph } from "./graph";
 import { buildScripts } from "../../transpiler";
 import { NodeWorkflowRuntime } from "./node-workflow-runtime";
 
-type RunOut = { status: number; returned: string; err: string };
+/** `logs` maps a def name to its `.out` artifact (the def's `log` lines). */
+type RunOut = { status: number; returned: string; err: string; logs: Map<string, string> };
 
 async function run(lines: string[], validate = true): Promise<RunOut> {
   const root = mkdtempSync(join(tmpdir(), "jaiph-lit-scalar-rt-"));
@@ -30,11 +34,18 @@ async function run(lines: string[], validate = true): Promise<RunOut> {
     const status = await runtime.runMain([]);
     const returnFile = join(runtime.getRunDir(), "return_value.txt");
     // The failing step's error, propagated to the `main` def's `.err` capture.
-    const errName = readdirSync(runtime.getRunDir()).find((f) => f.includes("def__main") && f.endsWith(".err"));
+    const files = readdirSync(runtime.getRunDir());
+    const errName = files.find((f) => f.includes("def__main") && f.endsWith(".err"));
+    const logs = new Map<string, string>();
+    for (const f of files) {
+      const m = /def__(\w+)\.out$/.exec(f);
+      if (m) logs.set(m[1]!, (logs.get(m[1]!) ?? "") + readFileSync(join(runtime.getRunDir(), f), "utf8"));
+    }
     return {
       status,
       returned: status === 0 && existsSync(returnFile) ? readFileSync(returnFile, "utf8") : "",
       err: errName ? readFileSync(join(runtime.getRunDir(), errName), "utf8") : "",
+      logs,
     };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -191,6 +202,90 @@ test("a typed def returning a string where its type has a boolean fails naming t
     "}",
     "export def main() {",
     "  const c = copy()",
+    '  return "${c.why}"',
+    "}",
+  ], false);
+  assert.equal(r.status, 1);
+  assert.match(r.err, /def "copy" returns C: ok expected boolean, got string/);
+});
+
+test("number / boolean parameters copied by name keep their JSON type in an untyped def", async () => {
+  const r = await run([
+    "def show(n: number, ok: boolean, nums: [number]) {",
+    "  const y = { n: n, ok: ok }",
+    '  log "${y}"',
+    "  const z = [v for v in nums]",
+    '  log "${z}"',
+    '  log "${n} ${ok}"',
+    "}",
+    "export def main() {",
+    "  show(3, true, [1, 2])",
+    "}",
+  ]);
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.logs.get("show"), '{"n":3,"ok":true}\n[1,2]\n3 true\n');
+});
+
+test("for / fold elements, const copies, and nested defs keep number / boolean types", async () => {
+  const r = await run([
+    "type P = { ok: boolean, n: number }",
+    "script load = '''",
+    `  printf '%s' '{"ok":false,"n":7}'`,
+    "'''",
+    "returns P",
+    "def show(n: number, nums: [number], flags: [boolean]) {",
+    "  const p = load()",
+    "  const m = n",
+    "  const b = p.ok",
+    "  const k = nums.length",
+    "  def inner() {",
+    "    return { m: m }",
+    "  }",
+    "  const i = inner()",
+    "  for v in nums {",
+    "    const e = { v: v }",
+    '    log "${e}"',
+    "  }",
+    "  const g = flags fold (acc: string = \"\", x) {",
+    "    const e = { x: x }",
+    '    return "${acc}${e}"',
+    "  }",
+    "  return { m: m, b: b, k: k, i: i, g: g }",
+    "}",
+    "export def main() {",
+    "  const out = show(4, [1, 2], [true, false])",
+    "  return out",
+    "}",
+  ]);
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.logs.get("show"), '{"v":1}\n{"v":2}\n');
+  assert.equal(r.returned, '{"m":4,"b":false,"k":2,"i":"{\\"m\\":4}","g":"{\\"x\\":true}{\\"x\\":false}"}');
+});
+
+test("a string parameter holding \"3\" copies as a string", async () => {
+  const r = await run([
+    "def show(s: string, t: string) {",
+    "  return { s: s, xs: [s, t] }",
+    "}",
+    "export def main() {",
+    '  const out = show("3", "true")',
+    "  return out",
+    "}",
+  ]);
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.returned, '{"s":"3","xs":["3","true"]}');
+});
+
+test("a typed def copying a string parameter where its type says boolean fails naming the field", async () => {
+  // A `string` "true" is never read back as a boolean: the runtime return check
+  // (graph built unchecked, as for `--raw`) rejects it.
+  const r = await run([
+    "type C = { ok: boolean, why: string }",
+    "def copy(s: string): C {",
+    '  return { ok: s, why: "x" }',
+    "}",
+    "export def main() {",
+    '  const c = copy("true")',
     '  return "${c.why}"',
     "}",
   ], false);

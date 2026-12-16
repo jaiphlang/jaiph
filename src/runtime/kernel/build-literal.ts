@@ -13,8 +13,8 @@
 import type { Coalesce, EnvDeclDef, Expr } from "../../types";
 import { classifyLiteralField } from "../../literal-field";
 import { parseFieldPath, resolveIndexNames } from "../../field-path";
-import { readRecordValue } from "./record-path";
-import { type RecordValue } from "./schema";
+import { readTypedValue } from "./record-path";
+import { type RecordValue, type ScalarValue } from "./schema";
 import type { StepResult } from "./runtime-mock";
 
 /** Temporary capture name used while building a producing field. */
@@ -30,6 +30,8 @@ export function prefixStepError(path: string, result: StepResult): StepResult {
 export interface LiteralScope {
   records?: Map<string, RecordValue>;
   vars: Map<string, string>;
+  /** Typed `number` / `boolean` bindings — see runtime `Scope.scalars`. */
+  scalars?: Map<string, ScalarValue>;
   /** Names bound to an absent optional value (optional values) — see runtime `Scope.absent`. */
   absent?: Set<string>;
 }
@@ -225,11 +227,11 @@ export async function buildFieldValue<S extends LiteralScope>(
       const resolved = resolveIndexNames(hops, (n) => scope.vars.get(n));
       // An optional field value that is an absent optional source omits the key.
       if (scope.absent?.has(base)) return { ok: true, absent: true, output: "" };
-      const rv = scope.records ? readRecordValue(scope.records, base, resolved) : undefined;
+      const rv = readTypedValue(scope, base, resolved);
       if (scope.records?.has(base) && rv === undefined) return { ok: true, absent: true, output: "" };
-      // A record / array, number, or boolean leaf keeps its JSON type (a `boolean`
-      // field is never copied as the text "true"); a string leaf goes through
-      // interpolation below.
+      // A record / array, number, or boolean value keeps its JSON type (a `boolean`
+      // parameter or field is never copied as the text "true"); a string goes
+      // through interpolation below.
       if (rv !== undefined && rv !== null && typeof rv !== "string") return { ok: true, value: rv, output: "" };
       const ir = await host.interpolate(scope, `\${${cls.path}}`);
       if (!ir.ok) return { ok: false, result: prefixStepError(path, ir.result), output: "" };
@@ -263,30 +265,23 @@ export async function buildFieldValue<S extends LiteralScope>(
 
 /**
  * The number / boolean a `<path> ?? <default>` field resolves to, so the literal
- * keeps the JSON type: a present record leaf that is a number or boolean, or —
- * when the source is absent — a number / boolean literal default (the compiler
- * only accepts one for a `number` / `boolean` source). A present source held as
- * text (a `count: number?` parameter) converts too when the default is a number
- * / boolean literal, so the field's type does not depend on whether the value
- * was passed. `undefined` for any other case; the caller then evaluates the
- * coalesce as before (text or record).
+ * keeps the JSON type: a present typed value that is a number or boolean (a
+ * record leaf or a `count: number?` parameter), or — when the source is absent —
+ * a number / boolean literal default (the compiler only accepts one for a
+ * `number` / `boolean` source). `undefined` for any other case; the caller then
+ * evaluates the coalesce as before (text or record).
  */
-function typedCoalesceScalar(scope: LiteralScope, coalesce: Coalesce): number | boolean | undefined {
+function typedCoalesceScalar(scope: LiteralScope, coalesce: Coalesce): ScalarValue | undefined {
   const { base, hops } = parseFieldPath(coalesce.source);
   let absent = scope.absent?.has(base) === true;
-  if (!absent && scope.records?.has(base)) {
-    const rv = readRecordValue(scope.records, base, resolveIndexNames(hops, (n) => scope.vars.get(n)));
+  if (!absent) {
+    const rv = readTypedValue(scope, base, resolveIndexNames(hops, (n) => scope.vars.get(n)));
     if (typeof rv === "number" || typeof rv === "boolean") return rv;
-    absent = rv === undefined;
+    absent = scope.records?.has(base) === true && rv === undefined;
   }
-  if (coalesce.default.kind !== "literal") return undefined;
+  if (!absent || coalesce.default.kind !== "literal") return undefined;
   const cls = classifyLiteralField(coalesce.default.raw);
-  if (cls?.kind !== "number" && cls?.kind !== "boolean") return undefined;
-  if (absent) return cls.value;
-  const text = hops.length === 0 ? scope.vars.get(base) : undefined;
-  if (text === undefined) return undefined;
-  if (cls.kind === "boolean") return text === "true" ? true : text === "false" ? false : undefined;
-  return text.trim() !== "" && String(Number(text)) === text ? Number(text) : undefined;
+  return cls?.kind === "number" || cls?.kind === "boolean" ? cls.value : undefined;
 }
 
 /** Module file → its record / array literal consts (`const roster: [Tier] = [ … ]`), name → value. */
