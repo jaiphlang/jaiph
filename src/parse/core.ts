@@ -1,6 +1,6 @@
 import { jaiphError } from "../errors";
 import { RESERVED_FIELD_NAMES, reservedFieldMessage } from "../prompt-schema";
-import { FIELD_PATH_SRC, IDENT_SRC, PATH_HOP_SRC, interpolationSkipLength, matchLeadingJoinPath } from "../field-path";
+import { FIELD_PATH_SRC, IDENT_SRC, PATH_HOP_SRC, decodeQuotedInner, interpolationSkipLength, matchLeadingJoinPath } from "../field-path";
 
 // Re-export the `${…}`-skip helper so the string readers reach it through `core`.
 export { interpolationSkipLength };
@@ -51,14 +51,9 @@ export function stripQuotes(value: string): string {
   return trimmed;
 }
 
-/**
- * Decode the inner text of a single-line double-quoted string. One rule for
- * every context: `\"` is the only escape and every other backslash stays as
- * written. Multi-line text uses a `"""` block.
- */
-export function decodeQuotedInner(inner: string): string {
-  return inner.replace(/\\"/g, '"');
-}
+// `decodeQuotedInner` (the one `\"` decode, skipping `${…}` spans) lives in the
+// field-path leaf so the literal-field classifier can share it.
+export { decodeQuotedInner };
 
 /**
  * The text of a stored string literal: a quoted stored form (`"…"`, from a

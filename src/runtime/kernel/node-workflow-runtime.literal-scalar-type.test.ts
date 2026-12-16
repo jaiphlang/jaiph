@@ -484,3 +484,20 @@ test("an escaped quote in a record / array literal string field is decoded, like
   assert.equal(r.status, 0, r.err);
   assert.equal(r.logs.get("main"), 'hit a"b\nr={"e":"a\\"b"} xs=["a\\"b","c"]\n');
 });
+
+test("an escaped quote in a ?? default inside ${…} keeps working in a literal field and a string", async () => {
+  // The `\"` decode skips `${…}` spans: decoding the default's own escape first left
+  // `${o.p ?? "d"q"}`, an unresolved interpolation at run time.
+  const r = await run([
+    "type R = { p: string? }",
+    "export def main() {",
+    "  const o: R = {}",
+    '  const d = { v: "${o.p ?? "d\\"q"}", w: "a\\"b" }',
+    '  const a = ["${o.p ?? "d\\"q"}"]',
+    '  const s = "${o.p ?? "d\\"q"} \\"x\\""',
+    '  log "${d} ${a} ${s}"',
+    "}",
+  ]);
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.logs.get("main"), '{"v":"d\\"q","w":"a\\"b"} ["d\\"q"] d"q "x"\n');
+});

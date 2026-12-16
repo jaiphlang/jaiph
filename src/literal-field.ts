@@ -9,10 +9,10 @@
  * Layer-0 leaf: imports only the sibling field-path grammar leaf, no I/O.
  */
 
-import { FIELD_PATH_SRC } from "./field-path";
+import { FIELD_PATH_SRC, decodeQuotedInner } from "./field-path";
 
 export type LiteralField =
-  /** `inner` is the text between the quotes with `\"` decoded. */
+  /** `inner` is the text between the quotes with `\"` decoded outside `${…}`. */
   | { kind: "string"; inner: string; interpolated: boolean }
   | { kind: "number"; value: number }
   | { kind: "boolean"; value: boolean }
@@ -31,7 +31,7 @@ export function isScalarLiteralSource(raw: string): boolean {
 export function classifyLiteralField(raw: string): LiteralField | null {
   if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
     // `\"` is the one escape, decoded before interpolation as for any quoted string (`literalText`).
-    const inner = raw.slice(1, -1).replace(/\\"/g, '"');
+    const inner = decodeQuotedInner(raw.slice(1, -1));
     return { kind: "string", inner, interpolated: /\$\{/.test(inner) };
   }
   if (raw === "true" || raw === "false") return { kind: "boolean", value: raw === "true" };

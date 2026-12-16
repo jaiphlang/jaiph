@@ -179,6 +179,29 @@ const COALESCE_INTERP_RE = new RegExp(
 const PATH_INTERP_RE = new RegExp(`^\\$\\{${FIELD_PATH_SRC}\\}`);
 
 /**
+ * Decode the inner text of a single-line double-quoted string: `\"` is the only
+ * escape. A `${…}` interpolation is skipped whole, so a quoted `?? "d\"q"` default
+ * or `.join("\"")` separator inside it keeps its own escape for the interpolation
+ * to decode. Inverse of `encodeQuoted` in `parse/core.ts`.
+ */
+export function decodeQuotedInner(inner: string): string {
+  let out = "";
+  for (let i = 0; i < inner.length; i += 1) {
+    const skip = inner[i] === "$" && inner[i + 1] === "{" && inner[i - 1] !== "\\" ? interpolationSkipLength(inner, i, inner.length) : 0;
+    if (skip > 0) {
+      out += inner.slice(i, i + skip);
+      i += skip - 1;
+    } else if (inner[i] === "\\" && inner[i + 1] === '"') {
+      out += '"';
+      i += 1;
+    } else {
+      out += inner[i];
+    }
+  }
+  return out;
+}
+
+/**
  * Length of the `${…}` interpolation opening at `start` (`$`, `{` at `start+1`)
  * inside a double-quoted string — a `${path}` / `${path.join("…")}`, a
  * `${path ?? "default"}` coalesce, or a `${[ … ].join(";")}` comprehension — or 0

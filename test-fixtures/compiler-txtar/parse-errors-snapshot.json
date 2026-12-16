@@ -2414,6 +2414,20 @@
     "code": "E_PARSE",
     "message": "returns takes an unquoted type, not a string: returns { role: string }"
   },
+  "quoted multi-line returns hint separates newline fields with commas": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 32,
+    "code": "E_PARSE",
+    "message": "returns takes an unquoted type, not a string: returns { role: \"a\" | \"b\", n: number }"
+  },
+  "quoted returns that is not a type gets the rewrite advice": {
+    "file": "input.jh",
+    "line": 2,
+    "col": 32,
+    "code": "E_PARSE",
+    "message": "returns takes an unquoted type, not a string: drop the quotes around the type and write each \\\" as \""
+  },
   "quoted multi-line returns hint drops trailing comments": {
     "file": "input.jh",
     "line": 2,

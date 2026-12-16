@@ -3227,6 +3227,23 @@ export def main() {
   }"
 }
 
+=== quoted multi-line returns hint separates newline fields with commas
+# @expect error E_PARSE "returns takes an unquoted type, not a string: returns { role: "a" | "b", n: number }" @2:32
+--- input.jh
+export def main() {
+  const r = prompt "x" returns "{
+    role: \"a\" | \"b\"
+    n: number
+  }"
+}
+
+=== quoted returns that is not a type gets the rewrite advice
+# @expect error E_PARSE "returns takes an unquoted type, not a string: drop the quotes around the type and write each \" as "" @2:32
+--- input.jh
+export def main() {
+  const r = prompt "x" returns "{ role: }"
+}
+
 === quoted multi-line returns hint drops trailing comments
 # @expect error E_PARSE "returns takes an unquoted type, not a string: returns { role: string, n: number }" @2:32
 --- input.jh
