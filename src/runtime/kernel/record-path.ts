@@ -60,13 +60,15 @@ function walkRecord(value: RecordValue, hops: PathHop[]): RecordValue | undefine
 }
 
 /**
- * Split text into lines: on `\n`, a `\r\n` ending counting as one; one trailing
- * newline adds no empty last element; `""` is `[]`; interior empty lines stay.
+ * Split text into lines: on `\n`, a `\r\n` ending counting as one; a lone `\r`
+ * (not followed by `\n`, even at the very end) is not a line ending and is kept;
+ * one trailing newline adds no empty last element; `""` is `[]`; interior empty
+ * lines stay.
  */
 export function splitLines(text: string): string[] {
-  if (text === "") return [];
-  const body = text.endsWith("\n") ? text.slice(0, -1) : text;
-  return body.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
+  const lines = text.split(/\r?\n/);
+  if (lines[lines.length - 1] === "") lines.pop();
+  return lines;
 }
 
 /** The bindings a field path is read from (a runtime scope, or a module's consts as `records`). */

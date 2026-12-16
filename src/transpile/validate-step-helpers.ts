@@ -89,7 +89,7 @@ export function validateInlineStringCaptures(
   // and a nested capture here, then resolve each valid ref.
   const f = ctx.ast.filePath;
   for (const cap of scanInlineCaptures(content)) {
-    if (cap.ref === null) ctx.diag.error(f, loc.line, loc.col, "E_PARSE", `invalid inline call reference "${cap.body}"`);
+    if (cap.ref === null) ctx.diag.error(f, loc.line, loc.col, "E_PARSE", cap.problem ?? `invalid inline call reference "${cap.body}"`);
     const nested = cap.args?.some((a) => a.kind === "literal" && /\$\{[A-Za-z_][A-Za-z0-9_.]*\s*\(/.test(a.raw));
     if (nested) ctx.diag.error(f, loc.line, loc.col, "E_PARSE", "cannot nest inline captures; extract to a const variable");
     validateNoShellRedirection(ctx.diag, f, loc, "run", cap.args);

@@ -271,6 +271,51 @@ test("an empty literal separator, and an unknown base, are E_VALIDATE", () => {
   );
 });
 
+test("a malformed .lines() / .split / .join argument list names the method, not an import alias", () => {
+  const cases: [string, RegExp][] = [
+    ["  const y = s.split()", /E_VALIDATE s\.split\(…\): takes one separator, a double-quoted string or a name: \.split\(","\)/],
+    ['  const y = s.lines(",")', /E_VALIDATE s\.lines\(…\): takes no arguments: \.lines\(\)/],
+    ['  log "${s.split()}"', /E_VALIDATE s\.split\(…\): takes one separator/],
+    ["  const y = s.join()", /E_VALIDATE s\.join\(…\): takes one separator, a double-quoted string or a name: \.join\(", "\)/],
+  ];
+  for (const [line, re] of cases) {
+    const msg = compileError(["export def main() {", '  const s = "a"', line, "}", ""].join("\n"));
+    assert.match(msg, re, line);
+    assert.doesNotMatch(msg, /import alias/, line);
+  }
+});
+
+test('a "\\"" separator: rejected where the path is read through string text, accepted elsewhere', () => {
+  // `const` / `return` / `${…}` read the path through string text, which is
+  // `\"`-decoded first, so the separator cannot survive: a clear E_PARSE, not a
+  // misleading call-target error or a run-time failure.
+  for (const line of ['  const y = q.split("\\"")', '  log "${q.split("\\"")}"', '  log "${xs.join("\\"")}"', '  return q.split("\\"")', '  send q.split("\\"").join(",") -> ch']) {
+    const msg = compileError(["channel ch", "export def main() {", '  const q = "a"', '  const xs = ["a"]', line, "}", ""].join("\n"));
+    assert.match(msg, /E_PARSE a separator containing a double quote is not supported here; bind it to a const first/, line);
+  }
+  // The suggested rewrite, and the positions that never go through string text, run.
+  const { status, logs, out } = run(
+    [
+      "export def main() {",
+      '  const q = """',
+      'a"b',
+      '"""',
+      '  const dq = "\\""',
+      '  log "${q.split(dq)} ${q.split(dq).join(dq)}"',
+      '  for x in q.split("\\"") {',
+      '    log "x=${x}"',
+      "  }",
+      '  if q.split("\\"").length == 2 {',
+      '    log "two"',
+      "  }",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  assert.equal(status, 0, out);
+  assert.deepEqual(logs, ['["a","b"] a"b', "x=a", "x=b", "two"]);
+});
+
 test("for over a plain string points at .lines()", () => {
   const msg = compileError(["export def main(p) {", "  for x in p {", '    log "${x}"', "  }", "}", ""].join("\n"));
   assert.match(msg, /E_VALIDATE.*for iterates arrays only; "p" is a string\. Loop over its lines with for x in p\.lines\(\)/);

@@ -3672,3 +3672,44 @@ A program that gets text from a command (a list of file names, one per line) can
   - `for` over a script's output `.lines()`;
   - a comprehension filter dropping empty lines.
 - docs/language.md: a "Lines and split" row next to "Join", and the `for` section shows `for l in out.lines()` as the way to loop over lines. CHANGELOG: an Unreleased entry.
+
+## Review and fix s.lines() and s.split(sep)
+
+Completed: 2026-12-16
+
+Review the change that added `s.lines()` and `s.split(sep)` on strings (queue task "Add s.lines() and s.split(sep) to turn a string into a list"), then fix what the review finds. If that task has not landed, say so in the PO notes and complete this one with no code change.
+
+### Finding the change
+
+Use `git log --oneline` on the current branch. Pick the commits whose messages or CHANGELOG Unreleased entries cover `.lines()` / `.split(` and review their combined diff.
+
+### What to check
+
+- **Split results:**
+  - `\n` and `\r\n`, and a lone `\r`, which is not a line ending and is kept;
+  - one trailing newline dropped but not two (`"a\n\n".lines()` is `["a",""]`);
+  - an empty string;
+  - unicode text;
+  - a very large string, with no quadratic work;
+  - `split` with a multi-character separator, a separator at the start or end, and a regex-special separator (`.`, `|`), which must be treated literally.
+- **Typing:**
+  - an optional receiver;
+  - non-string receivers;
+  - chaining (`.lines().length`, `.lines()[0]`, `.lines().join(…)`);
+  - use inside `${…}`, `if` / `match` subjects, comprehension sources and filters, `fold`, call arguments, and `send`;
+  - a field named `lines` / `split` without `()`.
+- **Interpolation:** a quoted separator inside `${…}` does not end the string, and `${s.lines()}` prints canonical JSON.
+- **Runtime:** the result is a real array in literals, def returns and `serve` / MCP output, and never the JSON text of one.
+- **Formatter and editor grammars:** idempotent round-trips, and no tree-sitter ERROR nodes.
+- **Docs and CHANGELOG** match the behavior. The released notes are unchanged.
+
+### Required behavior
+
+Fix every confirmed finding in this task. A finding left unfixed goes in the PO notes with the reason.
+
+### Acceptance
+
+- The PO notes list each finding, whether it was fixed, and the covering test.
+- Every fix has a test that fails without it.
+- `npm test`, `npm run lint`, `npm run arch:check`, and `bash e2e/test_all.sh` pass.
+- An Unreleased CHANGELOG entry for any user-visible fix.
