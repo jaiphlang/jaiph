@@ -15,8 +15,8 @@ test("current .jh constructs highlight with the expected scopes", async () => {
     ["script", "storage.type.script.jaiph"],
     ["channel", "storage.type.channel.jaiph"],
     ["use", "keyword.control.use.jaiph"],
-    ["GITHUB_TOKEN", "variable.other.env.jaiph"],
-    ["NPM_TOKEN", "variable.other.env.jaiph"],
+    ["GITHUB_TOKEN", "variable.other.constant.env.jaiph"],
+    ["NPM_TOKEN", "variable.other.constant.env.jaiph"],
     ["analyze", "entity.name.function.prompt.jaiph"],
     ["describe", "entity.name.function.prompt.jaiph"],
     ["helper", "entity.name.function.def.jaiph"],
@@ -253,14 +253,16 @@ test("stale surface from the old extension is not highlighted", async () => {
   }
 });
 
-test("interpreter tags before the opening quote scope as language tags", async () => {
+test("interpreter tags before the opening quote scope like the quote they open", async () => {
   // The interpreter tag sits immediately before the opening quote: fenced
   // `python3'''` … `'''`, inline `node'''` … `'''(args)`, and the one-line
-  // `python3'…'` forms. The tag scopes as a language tag, the fence as fence
-  // punctuation, and the body enters the matching embedded language.
+  // `python3'…'` forms. The tag carries the scope of the delimiter it prefixes
+  // (fence punctuation, or the one-line script string) so it is coloured the
+  // same, plus `meta.interpreter-tag.jaiph`; the body enters the matching
+  // embedded language.
   const fixture = await tokenizeFixture("current.jh");
   assert.ok(
-    hasScope(fixture, "bash", "entity.name.tag.language.jaiph"),
+    hasScope(fixture, "bash", "meta.interpreter-tag.jaiph") && hasScope(fixture, "bash", "punctuation.definition.fence.begin.jaiph"),
     "`script setup_env = bash'''` must scope `bash` as a language tag",
   );
   assert.ok(
@@ -300,12 +302,15 @@ test("interpreter tags before the opening quote scope as language tags", async (
     t.some((tok) => tok.text.trim() === text && tok.scopes.includes(scope));
 
   for (const tag of ["python3", "node", "ruby", "lua"]) {
-    assert.ok(hasScope(t, tag, "entity.name.tag.language.jaiph"), `\`${tag}\` must scope as a language tag`);
+    assert.ok(hasScope(t, tag, "meta.interpreter-tag.jaiph"), `\`${tag}\` must scope as an interpreter tag`);
   }
   assert.ok(
-    scopeCount(t, "python3", "entity.name.tag.language.jaiph") >= 3,
+    scopeCount(t, "python3", "meta.interpreter-tag.jaiph") >= 3,
     "fenced, one-line declaration, and one-line inline python3 tags must all scope as tags",
   );
+  assert.ok(hasScope(t, "python3", "punctuation.definition.fence.begin.jaiph"), "a fenced tag scopes like its fence");
+  assert.ok(hasScope(t, "python3", "string.unquoted.script.jaiph"), "a one-line tag scopes like its quoted body");
+  assert.ok(t.every((tok) => !tok.scopes.some((sc) => sc.startsWith("entity.name.tag.language"))), "no separate tag colour");
   // Each fenced opener scopes the bare `'''` as the opening fence.
   assert.ok(
     scopeCount(t, "'''", "punctuation.definition.fence.begin.jaiph") >= 4,
@@ -429,4 +434,36 @@ test("an unquoted `returns { … }` after a closing `\"\"\"` scopes its type lik
   assert.ok(scopeCount(t, "Item", "entity.name.type.jaiph") >= 2, "`Item` after \"\"\" must scope as a type");
   assert.ok(hasScope(t, "number", "entity.name.type.jaiph"), "`number` after \"\"\" must scope as a type");
   assert.ok(hasScope(t, "?", "keyword.operator.optional.jaiph"), "the optional `?` after \"\"\" must scope");
+});
+
+test("types and constants: scalar builtins, named types in params, ALL_CAPS constants, top-level const names", async () => {
+  const t = await tokenizeSource(
+    [
+      'import "./lib.jh" as lib',
+      "const LIMIT = 3",
+      "type Reading = { pct: number, at: string?, src: lib.Source }",
+      "script read use API_TOKEN FACTORY_CMD = python3\'\'\'",
+      "print(1)",
+      "\'\'\'",
+      "returns Reading",
+      "def f(r: Reading, xs: [number], n: number = LIMIT): lib.Usage {",
+      "  const x: Reading = read()",
+      '  log "${LIMIT} ${x.pct}"',
+      "  return { pct: LIMIT }",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  for (const name of ["Reading", "lib.Source", "lib.Usage"]) {
+    assert.ok(hasScope(t, name, "entity.name.type.jaiph"), `\`${name}\` must scope as a type`);
+  }
+  assert.ok(scopeCount(t, "Reading", "entity.name.type.jaiph") >= 4, "Reading in type decl, returns, param, and const annotation");
+  assert.ok(scopeCount(t, "number", "support.type.primitive.jaiph") >= 3, "scalar builtins in records and params");
+  assert.ok(hasScope(t, "string", "support.type.primitive.jaiph"));
+  assert.ok(hasScope(t, "r", "variable.parameter.jaiph") && hasScope(t, "xs", "variable.parameter.jaiph"), "param names stay parameters");
+  assert.ok(hasScope(t, "API_TOKEN FACTORY_CMD", "variable.other.constant.env.jaiph"), "use keys are env constants");
+  // LIMIT: top-level const name, param default, interpolation, and record-literal value.
+  assert.ok(scopeCount(t, "LIMIT", "variable.other.constant.jaiph") >= 4, "every LIMIT is a constant");
+  assert.ok(!hasScope(t, "LIMIT", "entity.name.type.jaiph"), "an ALL_CAPS value is never a type");
+  assert.ok(hasScope(t, "x", "variable.other.jaiph") && !hasScope(t, "x", "variable.other.constant.jaiph"), "a def-local const stays a variable");
 });

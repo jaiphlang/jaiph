@@ -407,6 +407,8 @@
             }
         }
 
+        markTypesAndConstants(annotated, significant, knownSymbols, declKw, declAt);
+
         if (firstValue === "send") {
             for (let i = 1; i < significant.length; i += 1) {
                 if (significant[i].token.type === "arrow") {
@@ -421,10 +423,84 @@
         return annotated;
     }
 
+    const SCALAR_TYPES = new Set(["string", "number", "boolean"]);
+    const ALL_CAPS = /^[A-Z][A-Z0-9_]+$/;
+
+    /**
+     * Paints type names, constants, and interpreter tags (mutates `annotated`).
+     *
+     * - `type Name =` declares a type; a declared name, an uppercase-first name
+     *   after `:` / `[` / `returns` (or its `lib.` qualifier hop), and the
+     *   `string` / `number` / `boolean` builtins in those positions are types.
+     * - Keys after `use`, top-level `const` names (and every use of them in the
+     *   block), and any other ALL_CAPS name are constants.
+     * - An interpreter tag touching its quote (`python3\'\'\'`, `node\'…\'`) is
+     *   painted like the quote it opens.
+     */
+    function markTypesAndConstants(annotated, significant, knownSymbols, declKw, declAt) {
+        const repaintable = function (kind) {
+            return kind === "plainIdentifier" || kind === "variable";
+        };
+        if (declKw === "type" && significant[declAt + 1] && significant[declAt + 1].token.type === "identifier") {
+            annotated[significant[declAt].index].kind = "keyword";
+            annotated[significant[declAt + 1].index].kind = "type";
+        }
+        let inUse = false;
+        for (let i = 0; i < significant.length; i += 1) {
+            const entry = significant[i];
+            const token = annotated[entry.index];
+            if (entry.token.type === "symbol" && entry.token.value === "=") {
+                inUse = false;
+            }
+            if (entry.token.type !== "identifier") {
+                continue;
+            }
+            if (entry.token.value === "use" && token.kind === "keyword") {
+                inUse = true;
+                continue;
+            }
+            if (inUse) {
+                token.kind = "constant";
+                continue;
+            }
+            const prev = significant[i - 1] ? significant[i - 1].token : null;
+            const prevValue = prev ? prev.value : "";
+            const afterDot = prevValue === "." && significant[i - 2] && annotated[significant[i - 2].index].kind === "qualifier";
+            const called = significant[i + 1] && significant[i + 1].token.value === "(";
+            // `lib.Source`: an uppercase-first member of an import alias, not called, is a type.
+            if (afterDot && !called && /^[A-Z]/.test(entry.token.value) && !ALL_CAPS.test(entry.token.value)) {
+                token.kind = "type";
+                continue;
+            }
+            if (!repaintable(token.kind)) {
+                continue;
+            }
+            const typePosition = prevValue === ":" || prevValue === "[" || prevValue === "returns" || afterDot;
+            const value = entry.token.value;
+            if (knownSymbols.typeNames.has(value) || (typePosition && (SCALAR_TYPES.has(value) || /^[A-Z]/.test(value) && !ALL_CAPS.test(value)))) {
+                token.kind = "type";
+            } else if (knownSymbols.constNames.has(value) || ALL_CAPS.test(value)) {
+                token.kind = "constant";
+            }
+        }
+        // Interpreter tag: an identifier immediately followed by a `\'` quote or `\'\'\'` fence.
+        for (let i = 0; i < annotated.length - 1; i += 1) {
+            const next = annotated[i + 1];
+            if (
+                annotated[i].type === "identifier" &&
+                (next.type === "fence" || (next.type === "string" && next.value.charAt(0) === "'"))
+            ) {
+                annotated[i].kind = "string";
+            }
+        }
+    }
+
     function collectJaiphSymbols(tokenLines) {
         const knownSymbols = {
             importAliases: new Set(),
-            functionNames: new Set()
+            functionNames: new Set(),
+            typeNames: new Set(),
+            constNames: new Set()
         };
 
         tokenLines.forEach(function (tokens) {
@@ -464,6 +540,16 @@
             const declKw = significant[declAt] && significant[declAt].token.type === "identifier"
                 ? significant[declAt].token.value
                 : "";
+            const declName = significant[declAt + 1] && significant[declAt + 1].token.type === "identifier"
+                ? significant[declAt + 1].token.value
+                : "";
+            // `type Name =` anywhere, and a top-level (unindented) `const NAME`.
+            if (declKw === "type" && declName) {
+                knownSymbols.typeNames.add(declName);
+            }
+            if (declKw === "const" && declName && tokens[0] && tokens[0].type !== "whitespace") {
+                knownSymbols.constNames.add(declName);
+            }
             if (
                 declKw === "script" &&
                 significant[declAt + 1] &&
@@ -527,6 +613,12 @@
         }
         if (token.kind === "operator") {
             return `<span class="ralph-operator">${value}</span>`;
+        }
+        if (token.kind === "type") {
+            return `<span class="ralph-type">${value}</span>`;
+        }
+        if (token.kind === "constant") {
+            return `<span class="ralph-constant">${value}</span>`;
         }
         if (token.kind === "string") {
             return `<span class="ralph-string">${value}</span>`;

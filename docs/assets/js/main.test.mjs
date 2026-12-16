@@ -91,3 +91,39 @@ test("`run` is not a keyword and does not pick up call/function scope", () => {
   assert.ok(!isCall(html, "run"), "`run` standing before an identifier is not a call");
   assert.ok(isCall(html, "save"), "`run save()` must paint save as a call");
 });
+
+// True when `text` is wrapped in a <span class="ralph-<kind>">.
+function hasKind(html, kind, text) {
+  return html.includes(`<span class="ralph-${kind}">${text}</span>`);
+}
+
+test("types, constants, `use` keys, and interpreter tags get their own colours", () => {
+  const html = highlightJaiphWithParser([
+    'import "./lib.jh" as lib',
+    "const LIMIT = 3",
+    "const prefix = \"x\"",
+    "type Reading = { pct: number, src: lib.Source }",
+    "script read_claude use CLAUDE_CODE_OAUTH_TOKEN FACTORY_USAGE_CMD = python3'''",
+    "print(1)",
+    "'''",
+    "returns Reading",
+    "script one = node'console.log(1)'",
+    "def f(r: Reading, n: number = LIMIT): lib.Usage {",
+    "  const x: Reading = read_claude()",
+    "  log prefix",
+    "  return { pct: LIMIT }",
+    "}",
+  ].join("\n"));
+  assert.ok(isKeyword(html, "type"), "`type` is a keyword");
+  assert.ok(isKeyword(html, "use"), "`use` is a keyword");
+  for (const key of ["CLAUDE_CODE_OAUTH_TOKEN", "FACTORY_USAGE_CMD", "LIMIT", "prefix"]) {
+    assert.ok(hasKind(html, "constant", key), `\`${key}\` must be a constant`);
+  }
+  for (const type of ["Reading", "number", "Source", "Usage"]) {
+    assert.ok(hasKind(html, "type", type), `\`${type}\` must be a type`);
+  }
+  assert.ok(!hasKind(html, "type", "LIMIT"), "an ALL_CAPS value is never a type");
+  assert.ok(!hasKind(html, "constant", "x"), "a def-local const is not a module constant");
+  assert.ok(hasKind(html, "string", "python3"), "a fenced interpreter tag is painted like its fence");
+  assert.ok(hasKind(html, "string", "node"), "a one-line interpreter tag is painted like its quote");
+});

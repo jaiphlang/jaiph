@@ -188,13 +188,15 @@ test("injections resolve embedded script languages", () => {
   assert.equal(contents, langs, "each tagged fence body must be injected exactly once");
 });
 
-test("interpreter tags before the opening quote highlight as @tag", () => {
+test("interpreter tags before the opening quote highlight like their fence", () => {
   const caps = runQuery("highlights.scm", "current.jh");
-  // Fenced openers `bash'''` / `python3'''` and the one-line `node'…'()`.
-  for (const tag of ["bash", "python3", "node"]) {
-    assert.ok(has(caps, "tag", tag), `interpreter tag \`${tag}\` should be @tag`);
+  // Fenced openers `bash'''` / `python3'''`: the tag and the `'''` fences are @string.
+  for (const tag of ["bash", "python3"]) {
+    assert.ok(has(caps, "string", tag), `interpreter tag \`${tag}\` should be @string, like its fence`);
     assert.ok(!has(caps, "variable", tag), `interpreter tag \`${tag}\` must not be @variable`);
+    assert.ok(!has(caps, "tag", tag), `interpreter tag \`${tag}\` must not get a separate @tag colour`);
   }
+  assert.ok(has(caps, "string", "'''"), "fence delimiters should be @string");
   // The tagged one-line body still highlights as a string.
   assert.ok(
     has(caps, "string", "node'console.log(1)'"),
@@ -217,4 +219,14 @@ test("extension.toml pins the grammar and references only in-tree files", () => 
   for (const f of ["highlights.scm", "injections.scm", "config.toml"]) {
     assert.ok(fs.existsSync(path.join(LANG_DIR, f)), `${f} must exist under languages/jaiph`);
   }
+});
+
+test("ALL_CAPS names are constants, never types", () => {
+  const caps = runQuery("highlights.scm", "current.jh");
+  // `use` env keys and module consts.
+  for (const name of ["GITHUB_TOKEN", "NPM_TOKEN", "REPO"]) {
+    assert.ok(has(caps, "constant", name), `\`${name}\` must highlight as @constant`);
+    assert.ok(!has(caps, "type", name), `\`${name}\` must not highlight as @type`);
+  }
+  assert.ok(has(caps, "type", "Report"), "a PascalCase name stays @type");
 });
