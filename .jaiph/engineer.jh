@@ -266,7 +266,7 @@ def classify_role(task) {
     ## Output
     Respond with exactly one role name.
   """
-  returns "{ role: string }"
+  returns { role: string }
 
   # Normalize the free-text classifier answer (case, extra words like
   # "surgical engineer") to a canonical role name before select_role.

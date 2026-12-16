@@ -14,12 +14,13 @@ import {
   emitCommentBlock,
   emitFencedScriptBodyLines,
   decodeTripleQuotedInner,
-  scriptReturnsClause,
+  returnsClause,
   tn,
 } from "./emit-shared";
 import { emitSteps } from "./emit-steps";
 import { emitTestBlock } from "./emit-test";
-import { emitUseClause, emitScriptDecl, emitPromptDecl, emitTypeDecl, renderTypeInline, renderDefParams } from "./emit-decls";
+import { emitUseClause, emitScriptDecl, emitPromptDecl, emitTypeDecl, renderDefParams } from "./emit-decls";
+import { printType } from "../prompt-schema";
 
 // Module + declaration emitters: the `emitModule` entry point and the top-level
 // declaration/config formatters. The step-tree and expression emitters live in
@@ -80,7 +81,7 @@ export function emitModule(
     for (const si of mod.scriptImports) {
       const lc = tn(trivia, si).leadingComments;
       if (lc?.length) importLines.push(emitCommentBlock(lc));
-      importLines.push(`import script "${si.path}" as ${si.alias}${emitUseClause(si.use)}${scriptReturnsClause(si)}`);
+      importLines.push(`import script "${si.path}" as ${si.alias}${emitUseClause(si.use)}${returnsClause(si)}`);
     }
   }
   for (const imp of mod.imports) {
@@ -292,7 +293,7 @@ function emitDef(wf: Def, pad: string, exported: boolean, trivia: Trivia): strin
   const paramStr = `(${renderDefParams(wf)})`;
   const prefix = exported ? "export " : "";
   const ret = wf.returnType !== undefined
-    ? `: ${renderTypeInline(wf.returnType)}${wf.returnTypeOptional ? "?" : ""}`
+    ? `: ${printType(wf.returnType)}`
     : "";
   lines.push(`${prefix}def ${wf.name}${paramStr}${ret} {`);
 
@@ -310,7 +311,7 @@ function emitDef(wf: Def, pad: string, exported: boolean, trivia: Trivia): strin
 }
 
 function emitChannel(ch: ChannelDef): string {
-  const payload = ch.payloadType !== undefined ? `: ${renderTypeInline(ch.payloadType)}` : "";
+  const payload = ch.payloadType !== undefined ? `: ${printType(ch.payloadType)}` : "";
   if (ch.routes && ch.routes.length > 0) {
     const targets = ch.routes.map((r) => r.value).join(", ");
     return `channel ${ch.name}${payload} -> ${targets}`;

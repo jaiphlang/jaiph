@@ -228,7 +228,7 @@ test "no implicit response" {
 // declared shape at consumption.
 const TYPED_MOCK_MODULE = `type Config = { name: string, count: number }
 
-prompt verdict(task) = "Review \${task}" returns "{ status: \\"approve\\" | \\"reject\\", score: number }"
+prompt verdict(task) = "Review \${task}" returns { status: "approve" | "reject", score: number }
 
 script load = '''
 printf '%s' '{"name":"api","count":2}'

@@ -12,7 +12,18 @@
           "value": {
             "kind": "prompt",
             "raw": "\"Classify\"",
-            "returns": "{ verdict: string }"
+            "returns": {
+              "fields": [
+                {
+                  "name": "verdict",
+                  "type": {
+                    "kind": "scalar",
+                    "type": "string"
+                  }
+                }
+              ],
+              "kind": "record"
+            }
           }
         },
         {

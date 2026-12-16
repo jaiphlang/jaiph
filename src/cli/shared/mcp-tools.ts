@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import type { jaiphModule, Def, CoalesceDefault, Expr } from "../../types";
-import type { TypeExpr } from "../../prompt-schema";
+import { optionalParamNames, unwrapOptional, type TypeExpr } from "../../prompt-schema";
 import { expandType, type TypeWorld } from "../../type-world";
 import { typeToJsonSchema, UNTYPED_PARAM_SCHEMA, type JsonSchema } from "../../type-json-schema";
 
@@ -134,7 +134,8 @@ function describeDef(wf: Def, inputAbs: string): DefDescription {
 function expandParamTypes(wf: Def, modulePath: string, world: TypeWorld): Record<string, TypeExpr> {
   const out: Record<string, TypeExpr> = {};
   for (const [name, t] of Object.entries(wf.paramTypes ?? {})) {
-    const ex = expandType(t, modulePath, world);
+    // The definite type: optionality is carried by `optionalParams`.
+    const ex = expandType(unwrapOptional(t).type, modulePath, world);
     if (ex.ok) out[name] = ex.type;
   }
   return out;
@@ -146,7 +147,7 @@ function expandParamTypes(wf: Def, modulePath: string, world: TypeWorld): Record
  * stay text-only, because MCP requires `outputSchema` to be an object type.
  */
 function recordReturnSchema(wf: Def, modulePath: string, world: TypeWorld): JsonSchema | undefined {
-  if (wf.returnType === undefined || wf.returnTypeOptional) return undefined;
+  if (wf.returnType === undefined || wf.returnType.kind === "optional") return undefined;
   const ex = expandType(wf.returnType, modulePath, world);
   if (!ex.ok || ex.type.kind !== "record") return undefined;
   return typeToJsonSchema(ex.type);
@@ -165,7 +166,7 @@ function schemaForParams(
 ): McpInputSchema {
   const properties: Record<string, JsonSchema> = {};
   const required: string[] = [];
-  const optional = new Set(wf.paramOptional ?? []);
+  const optional = new Set(optionalParamNames(wf.paramTypes));
   const defaults = wf.paramDefaults ?? {};
   for (const p of wf.params) {
     const base = p in expandedTypes ? typeToJsonSchema(expandedTypes[p]!) : { ...UNTYPED_PARAM_SCHEMA };
@@ -250,7 +251,7 @@ function buildTool(
     params: [...wf.params],
     inputSchema: schemaForParams(wf, expandedTypes, paramDescriptions),
     ...(Object.keys(expandedTypes).length > 0 ? { paramTypes: expandedTypes } : {}),
-    ...(wf.paramOptional && wf.paramOptional.length > 0 ? { optionalParams: [...wf.paramOptional] } : {}),
+    ...(optionalParamNames(wf.paramTypes).length > 0 ? { optionalParams: optionalParamNames(wf.paramTypes) } : {}),
     ...(wf.paramDefaults && Object.keys(wf.paramDefaults).length > 0 ? { defaultParams: Object.keys(wf.paramDefaults) } : {}),
     ...(outputSchema !== undefined ? { outputSchema } : {}),
   };

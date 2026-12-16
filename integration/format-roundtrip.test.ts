@@ -109,6 +109,64 @@ test("jaiph format: optional fields emit a T? type suffix, inline and broken, id
   assert.equal(shape(format(lf.text, "x.jh").ast), shape(lf.ast), "format does not change the program");
 });
 
+test("jaiph format: every type position prints through the one type printer, idempotently", () => {
+  // Loose spacing at every position: import-script / script / named-prompt /
+  // prompt-step returns, type declarations, channel payloads, module and def
+  // const annotations, def parameters and return types (incl. T? on a nested
+  // def), named-prompt parameters, and fold accumulators.
+  const loose = [
+    'import script "./load.py" as load returns {ok:boolean,rows:[{id:number}]}',
+    'type Review = { status: "approve"|"reject", changes: [ { path: string, note: string? } ] }',
+    "channel findings: [ Review ]",
+    'const tiers: [{name:string}] = [{ name: "a" }]',
+    "script names = 'cat x' returns [ Review ]",
+    'prompt ask(topic, n:number = 3) = "Ask ${topic}" returns {answer:"yes"|"no"}',
+    "",
+    "def check(r: Review, note: string?, tags: [string] = []): Review? {",
+    "  const one: {a:[[string]]} = { a: [] }",
+    '  const v = prompt "x" returns {verdict:"pass"|"fail"}',
+    "  const total = tags fold (acc:number? = 0, t) {",
+    "    return acc",
+    "  }",
+    "  def inner(): Review? {",
+    "    return r",
+    "  }",
+    "  return r",
+    "}",
+    "",
+  ].join("\n");
+  const canonical = [
+    'import script "./load.py" as load returns { ok: boolean, rows: [{ id: number }] }',
+    "",
+    "channel findings: [Review]",
+    "",
+    'type Review = { status: "approve" | "reject", changes: [{ path: string, note: string? }] }',
+    "",
+    'const tiers: [{ name: string }] = [{ name: "a" }]',
+    "",
+    "script names = 'cat x' returns [Review]",
+    "",
+    'prompt ask(topic, n: number = 3) = "Ask ${topic}" returns { answer: "yes" | "no" }',
+    "",
+    "def check(r: Review, note: string?, tags: [string] = []): Review? {",
+    "  const one: { a: [[string]] } = { a: [] }",
+    '  const v = prompt "x" returns { verdict: "pass" | "fail" }',
+    "  const total = tags fold (acc: number? = 0, t) {",
+    "    return acc",
+    "  }",
+    "  def inner(): Review? {",
+    "    return r",
+    "  }",
+    "  return r",
+    "}",
+    "",
+  ].join("\n");
+  const f = format(loose, "x.jh");
+  assert.equal(f.text, canonical);
+  assert.equal(format(canonical, "x.jh").text, canonical, "canonical type syntax is a fixed point");
+  assert.equal(shape(format(f.text, "x.jh").ast), shape(f.ast), "format does not change the program");
+});
+
 test("jaiph format: typed def parameters round-trip with single spaces, idempotently", () => {
   const src = [
     'type Review = { status: "approve" | "reject", changes: [string] }',
@@ -147,7 +205,7 @@ test("jaiph format: script `returns T` round-trips on each declaration form", ()
     "'''",
     "returns Config",
     "",
-    'script schema = \'cat x\' returns "{ ok: boolean }"',
+    'script schema = \'cat x\' returns { ok: boolean }',
     "",
     "export def main() {",
     "  const c = one()",
@@ -161,7 +219,7 @@ test("jaiph format: script `returns T` round-trips on each declaration form", ()
   assert.match(f.text, /import script "\.\/fetch\.py" as fetch use TOKEN returns Config/);
   assert.match(f.text, /script one = 'cat config\.json' returns Config/);
   assert.match(f.text, /'''\nreturns Config/, "fenced returns goes on the line after the closing fence");
-  assert.match(f.text, /script schema = 'cat x' returns "\{ ok: boolean \}"/);
+  assert.match(f.text, /script schema = 'cat x' returns \{ ok: boolean \}/);
   assert.equal(format(f.text, "x.jh").text, f.text, "script returns format is idempotent");
   assert.equal(shape(format(f.text, "x.jh").ast), shape(f.ast), "format does not change the program");
 });

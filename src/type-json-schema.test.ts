@@ -35,9 +35,9 @@ test("a record lists required = non-optional fields in declared order, additiona
   const type: TypeExpr = {
     kind: "record",
     fields: [
-      { name: "path", optional: false, type: { kind: "scalar", type: "string" } },
-      { name: "note", optional: true, type: { kind: "scalar", type: "string" } },
-      { name: "weight", optional: false, type: { kind: "scalar", type: "number" } },
+      { name: "path", type: { kind: "scalar", type: "string" } },
+      { name: "note", type: { kind: "optional", type: { kind: "scalar", type: "string" } } },
+      { name: "weight", type: { kind: "scalar", type: "number" } },
     ],
   };
   assert.deepEqual(typeToJsonSchema(type), {
@@ -55,7 +55,7 @@ test("a record lists required = non-optional fields in declared order, additiona
 test("a record with every field optional has an empty required array", () => {
   const type: TypeExpr = {
     kind: "record",
-    fields: [{ name: "note", optional: true, type: { kind: "scalar", type: "string" } }],
+    fields: [{ name: "note", type: { kind: "optional", type: { kind: "scalar", type: "string" } } }],
   };
   assert.deepEqual(typeToJsonSchema(type), {
     type: "object",
@@ -68,17 +68,16 @@ test("a record with every field optional has an empty required array", () => {
 test("nested records and arrays-of-records expand to depth", () => {
   const change: TypeExpr = {
     kind: "record",
-    fields: [{ name: "path", optional: false, type: { kind: "scalar", type: "string" } }],
+    fields: [{ name: "path", type: { kind: "scalar", type: "string" } }],
   };
   const review: TypeExpr = {
     kind: "record",
     fields: [
-      { name: "status", optional: false, type: { kind: "enum", values: ["ok", "bad"] } },
-      { name: "changes", optional: false, type: { kind: "array", element: change } },
+      { name: "status", type: { kind: "enum", values: ["ok", "bad"] } },
+      { name: "changes", type: { kind: "array", element: change } },
       {
         name: "meta",
-        optional: true,
-        type: { kind: "record", fields: [{ name: "owner", optional: false, type: { kind: "scalar", type: "string" } }] },
+        type: { kind: "optional", type: { kind: "record", fields: [{ name: "owner", type: { kind: "scalar", type: "string" } }] } },
       },
     ],
   };

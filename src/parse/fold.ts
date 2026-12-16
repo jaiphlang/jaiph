@@ -8,8 +8,8 @@
 // source) is still an ordinary call.
 
 import type { Coalesce, CoalesceDefault, Expr, SourceLoc } from "../types";
-import { parseDefReturnType } from "../prompt-schema";
-import { fail, failTypeParse } from "./core";
+import { fail } from "./core";
+import { parseTypeSpan } from "./type-expr";
 import { isPunct } from "./body-cursor";
 import { SliceLexer, splitStatements } from "./slice-lexer";
 import type { Token } from "./lexer";
@@ -184,10 +184,9 @@ export function tryParseFold(
     fail(filePath, FOLD_SHAPE_MSG, innerNo, foldTok.col);
   }
 
-  // Accumulator type `T` (optionality kept as a flag; `T?` is E_VALIDATE).
-  const typeText = innerRaw.slice(colonTok!.col, eqTok.col - 1).trim();
-  const parsedType = parseDefReturnType(typeText);
-  if (!parsedType.ok) failTypeParse(filePath, parsedType.code, parsedType.message, innerNo, colonTok!.col + 1);
+  // Accumulator type `T` (a `T?` parses to an optional node; the validator
+  // reports it E_VALIDATE).
+  const accType = parseTypeSpan(filePath, toks, openIdx + 3, eqIdx, "allow");
 
   // Starting value `INIT` (same grammar as a `??` default).
   const initToks = toks.slice(eqIdx + 1, commaIdx);
@@ -209,8 +208,7 @@ export function tryParseFold(
     sourceLoc,
     ...(coalesce ? { coalesce } : {}),
     accName: accTok.text,
-    accType: parsedType.type,
-    ...(parsedType.optional ? { accTypeOptional: true } : {}),
+    accType,
     init,
     elemName: elemTok.text,
     body: steps,

@@ -1,6 +1,6 @@
 import type { EnvDeclDef, Expr, SourceLoc } from "../types";
-import { parseTypeExpr } from "../prompt-schema";
-import { CONST_DECL_SHAPE_MESSAGE, decodeQuotedInner, fail, failTypeParse, SINGLE_QUOTE_MESSAGE } from "./core";
+import { CONST_DECL_SHAPE_MESSAGE, decodeQuotedInner, fail, SINGLE_QUOTE_MESSAGE } from "./core";
+import { parseTypeSpan } from "./type-expr";
 import { isPunct, type BodyCursor } from "./body-cursor";
 import { readTripleQuoteBlock } from "./triple-quote";
 import { createTrivia, type Trivia } from "./trivia";
@@ -28,13 +28,12 @@ export function parseEnvDecl(
     const eqIdx = annotationEqIndex(toks, 3);
     if (eqIdx < 0) fail(filePath, CONST_DECL_SHAPE_MESSAGE, lineNo, eqTok!.col);
     const annTok = toks[eqIdx]!;
-    const parsedType = parseTypeExpr(raw.slice(eqTok!.col, annTok.col - 1).trim());
-    if (!parsedType.ok) failTypeParse(filePath, parsedType.code, parsedType.message, lineNo, eqTok!.col + 1);
+    const annotation = parseTypeSpan(filePath, toks, 3, eqIdx, "reject");
     const valueTok = toks[eqIdx + 1];
     if (!isPunct(valueTok, "{") && !isPunct(valueTok, "[")) {
       fail(filePath, "a module-level const annotation needs a record or array literal value", lineNo, valueTok?.col ?? annTok.col);
     }
-    return parseModuleLiteral(cursor, at, nameTok.text, valueTok!.col, trivia, parsedType.type);
+    return parseModuleLiteral(cursor, at, nameTok.text, valueTok!.col, trivia, annotation);
   }
 
   // const NAME = "value" | """…""" | barevalue

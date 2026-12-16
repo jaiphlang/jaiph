@@ -103,7 +103,7 @@ test("producing field forms: call, inline script, prompt, match (in a const lite
     "const r = {",
     "  c: save(file),",
     "  s: 'echo hi'(),",
-    '  p: prompt "hello" returns "{ ok: string }",',
+    '  p: prompt "hello" returns { ok: string },',
     "  m: match x {",
     '    "a" => "A"',
     "    _ => \"B\"",

@@ -53,7 +53,9 @@ function grammarBody(): { lines: string[]; text: string } {
 // semantics (the meaning lives in language.md#typed-parameters).
 // 386 -> 387: the `NUMBER` lexical-rules row (optionally negative integer or
 // decimal) — a token definition, not a semantic table.
-const GRAMMAR_BODY_CAP = 387;
+// 387 -> 388: the `opt_type` production (`type_expr [ "?" ]`), the one place
+// `T?` is defined for fields, parameters, def returns and fold accumulators.
+const GRAMMAR_BODY_CAP = 388;
 
 test("docs-split: grammar.md body is at most 380 lines (semantic tables removed)", () => {
   const { lines } = grammarBody();

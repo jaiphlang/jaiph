@@ -32,7 +32,7 @@ e2e::section "Compile-time rejection: malformed enum/array returns schema"
 
 cat > "${TEST_DIR}/bad_enum.jh" <<'EOF'
 export def main() {
-  const r = prompt "x" returns "{ status: \"approve\" | }"
+  const r = prompt "x" returns { status: "approve" | }
   return "${r.status}"
 }
 EOF
@@ -55,5 +55,5 @@ out="$(jaiph run "${TEST_DIR}/bad_type_ref.jh" 2>&1)" && {
   e2e::fail "bad_type_ref.jh should fail to compile"
 }
 # nondeterministic error formatting — substring check acceptable
-e2e::assert_contains "${out}" "E_PARSE" "type reference rejected at compile time"
-e2e::assert_contains "${out}" "type names are not allowed inside a returns string" "type reference names what to change"
+e2e::assert_contains "${out}" "E_PARSE" "quoted returns rejected at compile time"
+e2e::assert_contains "${out}" "returns takes an unquoted type, not a string: returns { review: Review }" "quoted returns names the unquoted form"

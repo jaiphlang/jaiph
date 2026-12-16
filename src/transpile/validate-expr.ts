@@ -5,8 +5,7 @@ import {
   PROMPT_REF_EXPECT,
   validateRef,
 } from "./validate-ref-resolution";
-import { validatePromptReturnsSchema } from "./validate-prompt-schema";
-import { validateReturnsRef } from "./validate-types";
+import { validatePromptReturns } from "./validate-types";
 import { validateManagedWorkflowShell } from "./validate-substitution";
 import {
   stripDoubleQuotes,
@@ -298,12 +297,7 @@ function validatePromptExpr(
       `scripts are not promptable; "${promptIdent}" is a script — use a string const instead`,
     );
   }
-  if (expr.returns !== undefined) {
-    validatePromptReturnsSchema(expr.returns, ctx.ast.filePath, stepLoc.line, stepLoc.col);
-  }
-  if (expr.returnsRef !== undefined) {
-    validateReturnsRef(ctx.diag, ctx.ast.filePath, expr.returnsRef, stepLoc, ctx.typeWorld);
-  }
+  if (expr.returns !== undefined) validatePromptReturns(ctx.diag, ctx.ast.filePath, expr.returns, stepLoc, ctx.typeWorld);
   const pcInner = stripDoubleQuotes(expr.raw);
   validateStringComprehensions(pcInner, stepLoc, ctx, (v, loc, c) => validateExpr(v, loc, "const", c));
   validateInlineStringCaptures(pcInner, stepLoc, ctx);
@@ -368,7 +362,7 @@ export function validateNamedPromptReturnsCapture(
 ): void {
   if (expr.name === undefined || captureName) return;
   const def = resolvePromptDef(expr.name, ctx.ast, ctx.refCtx);
-  if (def?.returns === undefined && def?.returnsRef === undefined) return;
+  if (def?.returns === undefined) return;
   ctx.diag.error(
     ctx.ast.filePath,
     expr.loc.line,

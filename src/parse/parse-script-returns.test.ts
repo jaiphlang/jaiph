@@ -1,7 +1,7 @@
 // `returns T` on script declarations (typed-records 4/11). A named script, an
 // `import script`, and a nested script may declare the record type their stdout
-// parses into — the same `returns "{ … }"` string / `returns TypeName` forms a
-// prompt uses. An inline script cannot (it has no name). Placement mirrors named
+// parses into — the same unquoted `returns { … }` / `returns [T]` /
+// `returns TypeName` type a prompt uses, parsed into one TypeExpr. An inline script cannot (it has no name). Placement mirrors named
 // prompts: on the body line for a one-liner, on the line after the closing '''
 // for a fenced body.
 
@@ -9,6 +9,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parsejaiph } from "../parser";
 import type { JaiphError } from "../errors";
+import { printType, type TypeExpr } from "../prompt-schema";
+
+/** Print a parsed `returns` type (undefined when absent). */
+function ret(t: TypeExpr | undefined): string | undefined {
+  return t ? printType(t) : undefined;
+}
 
 /** Capture a parse error's {code, line, col, message}. */
 function parseErr(src: string): { code: string; line: number; col: number; message: string } {
@@ -24,38 +30,35 @@ function parseErr(src: string): { code: string; line: number; col: number; messa
 test("one-line script: returns TypeName on the same line", () => {
   const mod = parsejaiph("script load = 'cat config.json' returns Config", "test.jh");
   assert.equal(mod.scripts[0].body, "cat config.json");
-  assert.deepEqual(mod.scripts[0].returnsRef, { name: "Config" });
-  assert.equal(mod.scripts[0].returns, undefined);
+  assert.equal(ret(mod.scripts[0].returns), "Config");
 });
 
-test("one-line script: returns with a quoted record schema", () => {
-  const mod = parsejaiph(`script load = 'cat x' returns "{ ok: boolean }"`, "test.jh");
-  assert.equal(mod.scripts[0].returns, "{ ok: boolean }");
-  assert.equal(mod.scripts[0].returnsRef, undefined);
+test("one-line script: returns an inline record", () => {
+  const mod = parsejaiph(`script load = 'cat x' returns { ok: boolean }`, "test.jh");
+  assert.equal(ret(mod.scripts[0].returns), "{ ok: boolean }");
 });
 
 test("one-line script: returns alias.Name", () => {
   const mod = parsejaiph("script load = 'cat x' returns lib.Config", "test.jh");
-  assert.deepEqual(mod.scripts[0].returnsRef, { name: "Config", alias: "lib" });
+  assert.equal(ret(mod.scripts[0].returns), "lib.Config");
 });
 
 test("one-line script: use clause stays before =, returns after the body", () => {
   const mod = parsejaiph("script load use TOKEN = 'cat x' returns Config", "test.jh");
   assert.deepEqual(mod.scripts[0].use, ["TOKEN"]);
-  assert.deepEqual(mod.scripts[0].returnsRef, { name: "Config" });
+  assert.equal(ret(mod.scripts[0].returns), "Config");
 });
 
 test("fenced script: returns on the line after the closing '''", () => {
   const src = ["script load = '''", "cat config.json", "'''", "returns Config", ""].join("\n");
   const mod = parsejaiph(src, "test.jh");
   assert.equal(mod.scripts[0].body, "cat config.json");
-  assert.deepEqual(mod.scripts[0].returnsRef, { name: "Config" });
+  assert.equal(ret(mod.scripts[0].returns), "Config");
 });
 
 test("fenced script: a plain closing fence still leaves returns unset", () => {
   const src = ["script load = '''", "cat config.json", "'''", "export def main() {", "  load()", "}", ""].join("\n");
   const mod = parsejaiph(src, "test.jh");
-  assert.equal(mod.scripts[0].returnsRef, undefined);
   assert.equal(mod.scripts[0].returns, undefined);
 });
 
@@ -63,7 +66,7 @@ test("import script: returns after the path/alias", () => {
   const src = ['import script "./load.py" as load returns Config', "export def main() {", "  load()", "}"].join("\n");
   const mod = parsejaiph(src, "test.jh");
   assert.equal(mod.scriptImports?.[0].alias, "load");
-  assert.deepEqual(mod.scriptImports?.[0].returnsRef, { name: "Config" });
+  assert.equal(ret(mod.scriptImports?.[0].returns), "Config");
 });
 
 test("import script: returns after the optional use clause", () => {
@@ -73,13 +76,13 @@ test("import script: returns after the optional use clause", () => {
   ].join("\n");
   const mod = parsejaiph(src, "test.jh");
   assert.deepEqual(mod.scriptImports?.[0].use, ["TOKEN"]);
-  assert.deepEqual(mod.scriptImports?.[0].returnsRef, { name: "Config" });
+  assert.equal(ret(mod.scriptImports?.[0].returns), "Config");
 });
 
 test("import script: returns alias.Name", () => {
   const src = ['import script "./load.py" as load returns lib.Config', "export def main() {", "  load()", "}"].join("\n");
   const mod = parsejaiph(src, "test.jh");
-  assert.deepEqual(mod.scriptImports?.[0].returnsRef, { name: "Config", alias: "lib" });
+  assert.equal(ret(mod.scriptImports?.[0].returns), "lib.Config");
 });
 
 test("nested script in a def accepts returns", () => {
@@ -95,7 +98,7 @@ test("nested script in a def accepts returns", () => {
   const decl = mod.defs[0].steps.find((s) => s.type === "local_decl");
   assert.ok(decl && decl.type === "local_decl" && decl.decl.kind === "script");
   if (decl.type === "local_decl" && decl.decl.kind === "script") {
-    assert.deepEqual(decl.decl.script.returnsRef, { name: "Config" });
+    assert.equal(ret(decl.decl.script.returns), "Config");
   }
 });
 
@@ -122,22 +125,28 @@ test("one-line script: a single-quoted returns schema is rejected", () => {
   assert.equal(err.line, 1);
 });
 
-// A list result (`returns [T]`): the unquoted and quoted list forms keep the
-// schema text; a named list type is an ordinary type reference.
+// A list result (`returns [T]`) is an array node; a named list type is an
+// ordinary type reference.
 test("one-line script: returns [string] (unquoted list)", () => {
   const mod = parsejaiph("script names = 'cat x' returns [string]", "test.jh");
-  assert.equal(mod.scripts[0].returns, "[string]");
-  assert.equal(mod.scripts[0].returnsRef, undefined);
+  assert.equal(ret(mod.scripts[0].returns), "[string]");
 });
 
-test('one-line script: returns "[string]" (quoted list)', () => {
-  const mod = parsejaiph(`script names = 'cat x' returns "[string]"`, "test.jh");
-  assert.equal(mod.scripts[0].returns, "[string]");
+test("one-line script: a quoted returns schema is E_PARSE with the unquoted hint", () => {
+  const err = parseErr(`script names = 'cat x' returns "[string]"`);
+  assert.equal(err.code, "E_PARSE");
+  assert.equal(err.col, 32);
+  assert.match(err.message, /returns takes an unquoted type, not a string: returns \[string\]/);
+});
+
+test("one-line script: returns type ref carries the name's position", () => {
+  const mod = parsejaiph("script load = 'cat x' returns Config", "test.jh");
+  assert.deepEqual(mod.scripts[0].returns, { kind: "type_ref", name: "Config", loc: { line: 1, col: 31 } });
 });
 
 test("one-line script: returns Names for type Names = [string]", () => {
   const mod = parsejaiph("type Names = [string]\nscript names = 'cat x' returns Names", "test.jh");
-  assert.deepEqual(mod.scripts[0].returnsRef, { name: "Names" });
+  assert.equal(ret(mod.scripts[0].returns), "Names");
 });
 
 test("fenced script and import script: returns [R] for a record type R", () => {
@@ -151,26 +160,26 @@ test("fenced script and import script: returns [R] for a record type R", () => {
     "",
   ].join("\n");
   const mod = parsejaiph(src, "test.jh");
-  assert.equal(mod.scripts[0].returns, "[R]");
-  assert.equal(mod.scriptImports?.[0].returns, "[R]");
+  assert.equal(ret(mod.scripts[0].returns), "[R]");
+  assert.equal(ret(mod.scriptImports?.[0].returns), "[R]");
 });
 
 test("one-line script: returns on the next line, as after a fenced block", () => {
   const src = ["type R = { tag: string }", String.raw`script mk = 'printf "%s" "{\"tag\":\"x\"}"'`, "returns R", ""].join("\n");
   const mod = parsejaiph(src, "test.jh");
   assert.equal(mod.scripts[0].body, String.raw`printf "%s" "{\"tag\":\"x\"}"`);
-  assert.deepEqual(mod.scripts[0].returnsRef, { name: "R" });
+  assert.equal(ret(mod.scripts[0].returns), "R");
 });
 
 test("tagged one-line script: returns on the next line", () => {
-  const mod = parsejaiph(["script mk = python3'print(1)'", 'returns "{ a: number }"', ""].join("\n"), "test.jh");
+  const mod = parsejaiph(["script mk = python3'print(1)'", 'returns { a: number }', ""].join("\n"), "test.jh");
   assert.equal(mod.scripts[0].lang, "python3");
-  assert.equal(mod.scripts[0].returns, "{ a: number }");
+  assert.equal(ret(mod.scripts[0].returns), "{ a: number }");
 });
 
 test("nested one-line script: returns on the next line", () => {
   const src = ["type R = { tag: string }", "export def main() {", "  script mk = 'cat x'", "  returns R", "  mk()", "}", ""].join("\n");
   const mod = parsejaiph(src, "test.jh");
   const nested = JSON.stringify(mod);
-  assert.match(nested, /"returnsRef":\{"name":"R"\}/);
+  assert.match(nested, /"returns":\{"kind":"type_ref","name":"R"/);
 });

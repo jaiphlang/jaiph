@@ -72,7 +72,7 @@ test("array indexing: negative / non-integer number index reads absent", () => {
       "script neg = '''",
       '  printf \'{"i": -1, "f": 1.5}\'',
       "'''",
-      'returns "{ i: number, f: number }"',
+      'returns { i: number, f: number }',
       "export def main() {",
       '  const xs: [string] = ["a", "b"]',
       "  const nums = neg()",

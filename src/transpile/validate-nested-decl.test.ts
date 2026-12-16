@@ -541,7 +541,7 @@ test("valid: a `returns` prompt captured inside `if` types `${r.field}` within t
     [
       "export def main(flag) {",
       '  if flag == "y" {',
-      '    prompt p(x) = "ask ${x}" returns "{v: string}"',
+      '    prompt p(x) = "ask ${x}" returns {v: string}',
       '    const r = prompt p("a")',
       '    return "${r.v}"',
       "  }",
@@ -559,7 +559,7 @@ test("E_VALIDATE: an `if`-scoped `returns` capture is not typed after the `if`",
     [
       "export def main(flag) {",
       '  if flag == "y" {',
-      '    prompt p(x) = "ask ${x}" returns "{v: string}"',
+      '    prompt p(x) = "ask ${x}" returns {v: string}',
       '    const r = prompt p("a")',
       '    log "${r.v}"',
       "  }",
@@ -624,7 +624,7 @@ test("valid: a top-of-def `returns` prompt types `${r.field}` after its capture"
   withFlow(
     [
       "export def main() {",
-      '  prompt p(x) = "ask ${x}" returns "{v: string}"',
+      '  prompt p(x) = "ask ${x}" returns {v: string}',
       '  const r = prompt p("a")',
       '  return "${r.v}"',
       "}",

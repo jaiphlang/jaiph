@@ -21,7 +21,7 @@ function spec(over: Partial<McpToolSpec>): McpToolSpec {
   };
 }
 
-const POINT: TypeExpr = { kind: "record", fields: [{ name: "x", optional: false, type: { kind: "scalar", type: "number" } }] };
+const POINT: TypeExpr = { kind: "record", fields: [{ name: "x", type: { kind: "scalar", type: "number" } }] };
 
 test("a typed record parameter accepts a native object, serialised to JSON text", () => {
   const s = spec({ params: ["p"], paramTypes: { p: POINT } });

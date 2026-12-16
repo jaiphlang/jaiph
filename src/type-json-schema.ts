@@ -17,7 +17,7 @@
  * Layer-0 leaf: imports only the type grammar (`./prompt-schema`); no I/O.
  */
 
-import type { TypeExpr } from "./prompt-schema";
+import { unwrapOptional, type TypeExpr } from "./prompt-schema";
 
 /** A JSON Schema fragment (an object the server emits verbatim). */
 export type JsonSchema = Record<string, unknown>;
@@ -33,12 +33,14 @@ export function typeToJsonSchema(type: TypeExpr): JsonSchema {
   if (type.kind === "scalar") return { type: type.type };
   if (type.kind === "enum") return { type: "string", enum: [...type.values] };
   if (type.kind === "array") return { type: "array", items: typeToJsonSchema(type.element) };
+  if (type.kind === "optional") return typeToJsonSchema(type.type);
   if (type.kind === "record") {
     const properties: Record<string, JsonSchema> = {};
     const required: string[] = [];
     for (const f of type.fields) {
-      properties[f.name] = typeToJsonSchema(f.type);
-      if (!f.optional) required.push(f.name);
+      const { type: ft, optional } = unwrapOptional(f.type);
+      properties[f.name] = typeToJsonSchema(ft);
+      if (!optional) required.push(f.name);
     }
     return { type: "object", properties, required, additionalProperties: false };
   }

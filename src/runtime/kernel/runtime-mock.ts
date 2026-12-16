@@ -9,8 +9,8 @@
  * the typed def-mock check.
  */
 import { spawnSync } from "node:child_process";
-import type { Def, StepDef, TypeRef } from "../../types";
-import type { TypeExpr } from "../../prompt-schema";
+import type { Def, StepDef } from "../../types";
+import { unwrapOptional, type TypeExpr } from "../../prompt-schema";
 import { expandType, expandErrorMessage } from "../../type-world";
 import {
   checkScriptText,
@@ -141,7 +141,7 @@ export async function executeMockBodyDef(deps: {
  */
 export function checkMockScriptReturns(
   world: TypeWorld,
-  script: { name: string; returns?: string; returnsRef?: TypeRef },
+  script: { name: string; returns?: TypeExpr },
   filePath: string,
   line: number,
   text: string,
@@ -167,9 +167,10 @@ export function checkMockDefReturn(
 ): { ok: true } | { ok: false; error: string } {
   if (def.returnType === undefined) return { ok: true };
   const label = `mock def "${def.name}" at line ${line}`;
-  const expanded = expandType(def.returnType, filePath, world);
+  const declared = unwrapOptional(def.returnType).type;
+  const expanded = expandType(declared, filePath, world);
   if (!expanded.ok) {
-    const name = def.returnType.kind === "type_ref" ? def.returnType.name : "the declared type";
+    const name = declared.kind === "type_ref" ? declared.name : "the declared type";
     return { ok: false, error: `${label}: ${expandErrorMessage(expanded.error, name)}` };
   }
   const value: unknown = result.returnRecord !== undefined ? result.returnRecord : (result.returnValue ?? "");
@@ -186,13 +187,13 @@ export function checkMockDefReturn(
  */
 export async function dispatchTypedScriptMock(
   world: TypeWorld,
-  script: { name: string; returns?: string; returnsRef?: TypeRef },
+  script: { name: string; returns?: TypeExpr },
   filePath: string,
   line: number,
   run: () => Promise<StepResult>,
 ): Promise<StepResult> {
   const r = await run();
-  if (r.status !== 0 || (script.returns === undefined && script.returnsRef === undefined)) return r;
+  if (r.status !== 0 || script.returns === undefined) return r;
   const checked = checkMockScriptReturns(world, script, filePath, line, r.output);
   return checked.ok ? { ...r, returnRecord: checked.value } : { ...r, status: 1, error: checked.error };
 }
@@ -256,11 +257,12 @@ export function executeMockShellBody(deps: {
  */
 export function checkDefReturn(world: TypeWorld, def: Def, filePath: string, r: StepResult): StepResult {
   if (r.status !== 0 || def.returnType === undefined || r.returnRecord === undefined) return r;
-  const expanded = expandType(def.returnType, filePath, world);
+  const declared = unwrapOptional(def.returnType).type;
+  const expanded = expandType(declared, filePath, world);
   // An unresolvable type is a compile-time error; an unchecked `--raw` run passes through.
   if (!expanded.ok) return r;
   const checked = checkValue(r.returnRecord, expanded.type, "script");
   if (checked.ok) return r;
-  const typeName = def.returnType.kind === "type_ref" ? def.returnType.name : "its declared type";
+  const typeName = declared.kind === "type_ref" ? declared.name : "its declared type";
   return { ...r, status: 1, error: `def "${def.name}" returns ${typeName}: ${checked.message}` };
 }

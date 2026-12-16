@@ -108,7 +108,7 @@ test("E_VALIDATE: wrong arity — prompt foo() vs prompt foo(a, b)", () => {
 test("E_PARSE: returns-bearing named prompt invoked without const capture", () => {
   withFlow(
     [
-      'prompt classify(x) = "Classify ${x}" returns "{ verdict: string }"',
+      'prompt classify(x) = "Classify ${x}" returns { verdict: string }',
       "export def main() {",
       '  const c = "hi"',
       "  prompt classify(c)",

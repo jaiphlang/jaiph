@@ -283,7 +283,7 @@ def unused() {
 }
 
 === returns a non-exported imported type is rejected
-# @expect error E_VALIDATE "is not exported from module" @3:3
+# @expect error E_VALIDATE "is not exported from module" @3:32
 --- main.jh
 import "lib.jh" as lib
 export def main() {

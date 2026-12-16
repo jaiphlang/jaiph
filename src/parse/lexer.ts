@@ -246,7 +246,7 @@ export function* lex(source: string, filePath: string, options: LexOptions = {})
       continue;
     }
     if (ch === "\\" && source.slice(pos + 1, lineEnd(pos)).trim() === "") {
-      // Line continuation: `prompt "…" \` + newline + `returns "…"`.
+      // Line continuation: `prompt "…" \` + newline + `returns T`.
       push("punct", pos, pos + 1, startLine, startCol);
       continue;
     }

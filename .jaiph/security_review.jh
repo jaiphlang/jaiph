@@ -142,7 +142,7 @@ def review_scope(mode, scope_detail, report_file) {
     - report_path: the exact path you wrote (${report_file}).
     </task>
   """
-  returns "{ verdict: string, highs: number, mediums: number, lows: number, asi_covered: number, summary: string, report_path: string }"
+  returns { verdict: string, highs: number, mediums: number, lows: number, asi_covered: number, summary: string, report_path: string }
 
   log "Security review: ${result.summary}"
   log "Findings: high=${result.highs} medium=${result.mediums} low=${result.lows} ASI=${result.asi_covered}/10 (report: ${result.report_path})"

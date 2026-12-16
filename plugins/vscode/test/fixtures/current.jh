@@ -73,7 +73,7 @@ export def main(task) {
 
   async helpers.scan()
 
-  const answer = prompt "Summarize ${task}" returns "{ risk: string }"
+  const answer = prompt "Summarize ${task}" returns { risk: string }
   log "risk: ${answer.risk}"
 
   if answer.risk == "ok" {

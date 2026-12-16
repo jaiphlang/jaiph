@@ -1,11 +1,12 @@
-import type { ScriptDef, TypeRef } from "../types";
+import type { ScriptDef } from "../types";
+import type { TypeExpr } from "../prompt-schema";
 import { createTrivia, type Trivia } from "./trivia";
 import type { Token } from "./lexer";
 import { fail } from "./core";
 import { rejectRemovedOnelineBacktick, rejectRemovedScriptFence, rejectTagWithShebang, SCRIPT_FENCE } from "./fence";
 import { BLOCK_OPENER, declHead, isPunct, keyOf, type BodyCursor } from "./body-cursor";
 import { readFencedScript } from "./triple-quote";
-import { parseScriptReturnsClause } from "./returns-clause";
+import { lineContentOffset, parseReturnsAt } from "./returns-clause";
 import { ENV_KEY_RE, isReservedEnvKey } from "../env-reserved";
 
 /** Re-exported for the public parser entry (match-arm inline-script check in validate). */
@@ -128,10 +129,11 @@ function failScriptHeader(filePath: string, toks: Token[], lineNo: number): neve
 function nextLineReturns(
   cursor: BodyCursor,
   at: number,
-): { ret: { returns?: string; returnsRef?: TypeRef }; next: number } {
+): { ret: { returns?: TypeExpr }; next: number } {
   const line = cursor.atEnd(at) ? "" : cursor.text(at).trim();
   if (!/^returns\b/.test(line)) return { ret: {}, next: at };
-  return { ret: parseScriptReturnsClause(cursor.filePath, cursor.lineNo(at), 1, line), next: cursor.next(at) };
+  const { returns, next } = parseReturnsAt(cursor, lineContentOffset(cursor, at));
+  return { ret: { returns }, next };
 }
 
 /**
@@ -172,7 +174,7 @@ export function parseScriptBlock(
   rejectRemovedScriptFence(filePath, rhs, lineNo);
   rejectRemovedOnelineBacktick(filePath, rhs, lineNo);
 
-  type Returns = { returns?: string; returnsRef?: TypeRef };
+  type Returns = { returns?: TypeExpr };
   const make = (
     body: string,
     lang: string | undefined,
@@ -187,7 +189,6 @@ export function parseScriptBlock(
       ...(lang ? { lang } : {}),
       ...(useKeys ? { use: useKeys } : {}),
       ...(ret.returns !== undefined ? { returns: ret.returns } : {}),
-      ...(ret.returnsRef !== undefined ? { returnsRef: ret.returnsRef } : {}),
       loc: { line: lineNo, col: 1 },
     };
     trivia.setNode(scriptDef, { scriptBodyKind: kind });
@@ -220,6 +221,7 @@ export function parseScriptBlock(
     const trailing = raw.slice(first.col - 1 + first.text.length).trim();
     let ret: Returns = {};
     let consumeEnd = cursor.next(at);
+    const onNextLine = !trailing;
     if (!trailing) {
       const after = nextLineReturns(cursor, consumeEnd);
       ret = after.ret;
@@ -228,13 +230,14 @@ export function parseScriptBlock(
       if (!/^returns\b/.test(trailing)) {
         fail(filePath, `unexpected content after script body: '${trailing}'`, lineNo);
       }
-      const col = cursor.firstCol(at, "returns") || first.col - 1 + first.text.length;
-      ret = parseScriptReturnsClause(filePath, lineNo, col, trailing);
+      const after = parseReturnsAt(cursor, first.offset + first.text.length + raw.slice(first.col - 1 + first.text.length).indexOf("returns"));
+      ret = { returns: after.returns };
+      consumeEnd = after.next;
     }
     validateScriptBodyNoInterpolation(body, filePath, lineNo, 1);
     const lang = quote > 0 ? first.text.slice(0, quote) : undefined;
     const scriptDef = make(body, lang, "oneline", ret);
-    if (consumeEnd !== cursor.next(at)) trivia.setNode(scriptDef, { returnsOnNextLine: true });
+    if (onNextLine && consumeEnd !== cursor.next(at)) trivia.setNode(scriptDef, { returnsOnNextLine: true });
     return { scriptDef, next: consumeEnd, exported: isExported };
   }
   if (first?.kind === "other" && /^(?:[A-Za-z_][A-Za-z0-9_.-]*)?'$/.test(first.text)) {

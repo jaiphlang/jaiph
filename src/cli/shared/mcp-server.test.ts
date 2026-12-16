@@ -214,7 +214,7 @@ const POINT_TOOL: McpToolSpec = {
   description: "Makes a point.",
   params: ["p"],
   inputSchema: { type: "object", properties: { p: { ...POINT_RECORD } }, required: ["p"], additionalProperties: false },
-  paramTypes: { p: { kind: "record", fields: [{ name: "x", optional: false, type: { kind: "scalar", type: "number" } }] } },
+  paramTypes: { p: { kind: "record", fields: [{ name: "x", type: { kind: "scalar", type: "number" } }] } },
   outputSchema: { ...POINT_RECORD },
 };
 

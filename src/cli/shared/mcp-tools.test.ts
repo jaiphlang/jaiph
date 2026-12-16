@@ -247,8 +247,8 @@ test("deriveTools: a typed record parameter maps to its JSON schema and carries 
     kind: "record",
     name: "Point",
     fields: [
-      { name: "x", optional: false, type: { kind: "scalar", type: "number" } },
-      { name: "y", optional: false, type: { kind: "scalar", type: "number" } },
+      { name: "x", type: { kind: "scalar", type: "number" } },
+      { name: "y", type: { kind: "scalar", type: "number" } },
     ],
   });
 });

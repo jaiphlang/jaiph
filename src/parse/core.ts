@@ -14,16 +14,6 @@ export function fail(filePath: string, message: string, lineNo: number, col = 1)
   throw jaiphError(filePath, lineNo, col, "E_PARSE", message);
 }
 
-/**
- * Report a failed inline-type parse (`parseTypeExpr`). A reserved-field-name
- * failure carries `E_VALIDATE` and is reported with that code; every other
- * grammar failure stays `E_PARSE`, exactly as `fail` has always reported them
- * (an `E_SCHEMA`-coded grammar error keeps surfacing as `E_PARSE` at these sites).
- */
-export function failTypeParse(filePath: string, code: string, message: string, lineNo: number, col = 1): never {
-  throw jaiphError(filePath, lineNo, col, code === "E_VALIDATE" ? "E_VALIDATE" : "E_PARSE", message);
-}
-
 /** `E_VALIDATE` if `name` is a reserved record field name (`__proto__` / `constructor`
  *  / `prototype`); a no-op otherwise. Used by the two record-literal parsers. */
 export function checkReservedFieldName(filePath: string, name: string, lineNo: number, col: number): void {
@@ -187,10 +177,15 @@ export const MODULE_FIELDS: readonly string[] = ["file", "dir", "name", "version
  * value the compiler knows the fields of; its name is reserved and cannot be
  * bound by any declaration (param, const, def, script, prompt, channel, import
  * alias), at the top level or nested. Parameter names are rejected separately
- * via `JAIPH_KEYWORDS` in `parseParamList`.
+ * via `isJaiphKeyword` in `parseParamList` (`param-list.ts`).
  */
 export function isReservedBuiltinName(name: string): boolean {
   return name === "module";
+}
+
+/** True when `name` is a Jaiph keyword (not usable as a parameter name or bare argument). */
+export function isJaiphKeyword(name: string): boolean {
+  return JAIPH_KEYWORDS.has(name);
 }
 
 /** Check if a token is a bare identifier (valid identifier, not a keyword). */
@@ -240,175 +235,6 @@ export function parseLogMessageRhs(
     lineNo,
     keywordCol,
   );
-}
-
-/** Split `content` on top-level commas, ignoring commas inside `{}` / `[]` / `"…"`. */
-function splitTopLevelCommas(content: string): { text: string; offset: number }[] {
-  const parts: { text: string; offset: number }[] = [];
-  let depth = 0;
-  let inStr = false;
-  let start = 0;
-  for (let i = 0; i < content.length; i += 1) {
-    const ch = content[i]!;
-    if (inStr) {
-      if (ch === '"' && content[i - 1] !== "\\") inStr = false;
-      continue;
-    }
-    if (ch === '"') inStr = true;
-    else if (ch === "{" || ch === "[") depth += 1;
-    else if (ch === "}" || ch === "]") depth -= 1;
-    else if (ch === "," && depth === 0) {
-      parts.push({ text: content.slice(start, i), offset: start });
-      start = i + 1;
-    }
-  }
-  parts.push({ text: content.slice(start), offset: start });
-  return parts;
-}
-
-/**
- * Index of the first top-level `=` outside a double-quoted string and outside any
- * `{}` / `[]` group (the separator before a parameter default `name: T = value`),
- * or -1. A `=` inside a record / array default is skipped.
- */
-function topLevelEquals(s: string): number {
-  let depth = 0;
-  let inStr = false;
-  for (let i = 0; i < s.length; i += 1) {
-    const ch = s[i]!;
-    if (inStr) {
-      if (ch === '"' && s[i - 1] !== "\\") inStr = false;
-      continue;
-    }
-    if (ch === '"') inStr = true;
-    else if (ch === "{" || ch === "[") depth += 1;
-    else if (ch === "}" || ch === "]") depth -= 1;
-    else if (ch === "=" && depth === 0) return i;
-  }
-  return -1;
-}
-
-/** Index of the first top-level `:` in `s` (not inside `{}` / `[]` / `"…"`), or -1. */
-function topLevelColon(s: string): number {
-  let depth = 0;
-  let inStr = false;
-  for (let i = 0; i < s.length; i += 1) {
-    const ch = s[i]!;
-    if (inStr) {
-      if (ch === '"' && s[i - 1] !== "\\") inStr = false;
-      continue;
-    }
-    if (ch === '"') inStr = true;
-    else if (ch === "{" || ch === "[") depth += 1;
-    else if (ch === "}" || ch === "]") depth -= 1;
-    else if (ch === ":" && depth === 0) return i;
-  }
-  return -1;
-}
-
-/**
- * Parse a parenthesised parameter list from a definition header.
- * Input: the content between '(' and ')' (exclusive).
- * Returns validated, deduplicated parameter names. When `onType` is provided
- * (def headers, typed-records 7/11), a `name: type_expr` annotation calls it with
- * the type text; without it (mock defs) a type annotation is rejected. When
- * `onDefault` is provided, a `name: T = value` default (parameter defaults) calls
- * it with the type text, the default text, and the default's start column;
- * without it a default is rejected.
- */
-export function parseParamList(
-  filePath: string,
-  content: string,
-  lineNo: number,
-  baseCol = 1,
-  onType?: (name: string, typeText: string, lineNo: number, col: number) => void,
-  onDefault?: (
-    name: string,
-    typeText: string | undefined,
-    defaultText: string,
-    lineNo: number,
-    col: number,
-    defaultCol: number,
-  ) => void,
-  opts: { lenientNames?: boolean } = {},
-): string[] {
-  if (!content.trim()) return [];
-  const names: string[] = [];
-  const seen = new Set<string>();
-  // An optional parameter (its type ends in `?`) must come after every required
-  // one; once one is seen, a later required parameter is a `E_PARSE` (rule 2).
-  let sawOptional = false;
-  for (const { text: raw, offset } of splitTopLevelCommas(content)) {
-    // 1-based column of the parameter's first non-space character on the line.
-    const col = baseCol + offset + (raw.length - raw.trimStart().length);
-    // Split off a declaration-site default (`name: T = value`, parameter defaults)
-    // at the first top-level `=`; the declaration part is then split on its colon.
-    const eqIdx = topLevelEquals(raw);
-    const declPart = eqIdx === -1 ? raw : raw.slice(0, eqIdx);
-    const colonAt = topLevelColon(declPart);
-    const name = (colonAt === -1 ? declPart : declPart.slice(0, colonAt)).trim();
-    const typeText = colonAt === -1 ? undefined : declPart.slice(colonAt + 1).trim();
-    if (!name && typeText === undefined && eqIdx === -1) {
-      fail(filePath, "empty parameter name in parameter list", lineNo);
-    }
-    // Optionality is written on the type (`name: string?`), never on the name
-    // (`name?` or `name?: T`): there is no untyped optional form (rule 1).
-    if (name.endsWith("?")) {
-      fail(filePath, "optional is written on the type: name: string?", lineNo, col);
-    }
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-      fail(filePath, `invalid parameter name "${name}"; must be an identifier`, lineNo);
-    }
-    // Named-prompt parameters are free text substitution names (`lenientNames`): they
-    // may shadow a keyword (`log`) and are not deduplicated, as before. `def` / mock
-    // parameters keep the reserved-keyword and duplicate checks.
-    if (!opts.lenientNames) {
-      if (JAIPH_KEYWORDS.has(name)) {
-        fail(filePath, `parameter name "${name}" is a reserved keyword`, lineNo);
-      }
-      if (seen.has(name)) {
-        fail(filePath, `duplicate parameter name "${name}"`, lineNo);
-      }
-      seen.add(name);
-    }
-    names.push(name);
-    if (eqIdx !== -1) {
-      // `name: T = value` — a defaulted parameter is an optional call slot, so it
-      // joins the trailing optional group. Without `onDefault` (mock defs) a
-      // default is rejected, as before.
-      if (onDefault === undefined) {
-        fail(
-          filePath,
-          "default values are not supported; make the parameter optional (name: T?) and write ?? at the use site",
-          lineNo,
-          col,
-        );
-      }
-      const defaultText = raw.slice(eqIdx + 1);
-      const defaultCol = baseCol + offset + eqIdx + 1;
-      onDefault(name, typeText, defaultText, lineNo, col, defaultCol);
-      sawOptional = true;
-      continue;
-    }
-    if (typeText !== undefined && onType === undefined) {
-      fail(filePath, "parameters are bare names; default values and types are not supported", lineNo, col);
-    }
-    // A parameter is optional when its type carries a trailing `?`; an untyped
-    // parameter is a required string.
-    const isOptional = typeText !== undefined && /\?\s*$/.test(typeText);
-    if (isOptional) {
-      sawOptional = true;
-    } else if (sawOptional) {
-      fail(filePath, "optional parameters must come after required ones", lineNo, col);
-    }
-    if (typeText !== undefined) {
-      if (typeText === "") {
-        fail(filePath, `parameter "${name}" has an empty type after ':'`, lineNo, col);
-      }
-      onType!(name, typeText, lineNo, col);
-    }
-  }
-  return names;
 }
 
 const CHANNEL_REF = /^([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)$/;

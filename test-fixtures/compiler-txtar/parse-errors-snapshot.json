@@ -1278,21 +1278,28 @@
     "line": 2,
     "col": 1,
     "code": "E_PARSE",
-    "message": "after prompt string expected keyword \"returns\" with quoted schema (e.g. returns \"{ type: string }\") or end of line"
+    "message": "after prompt string expected keyword \"returns\" with a type (e.g. returns { type: string }) or end of line"
   },
   "prompt returns with single-quoted schema": {
     "file": "input.jh",
     "line": 2,
-    "col": 27,
+    "col": 35,
     "code": "E_PARSE",
     "message": "single-quoted strings are not supported; use double quotes (\"...\") instead"
   },
-  "unterminated returns schema string": {
+  "quoted returns schema names the unquoted form": {
     "file": "input.jh",
     "line": 2,
-    "col": 1,
+    "col": 35,
     "code": "E_PARSE",
-    "message": "unterminated returns schema string"
+    "message": "returns takes an unquoted type, not a string: returns { field: type }"
+  },
+  "unterminated inline record in returns": {
+    "file": "input.jh",
+    "line": 1,
+    "col": 31,
+    "code": "E_PARSE",
+    "message": "unterminated '{'; close the record with '}'"
   },
   "test block without opening brace": {
     "file": "input.test.jh",
@@ -1495,12 +1502,12 @@
     "line": 4,
     "col": 1,
     "code": "E_PARSE",
-    "message": "closing \"\"\" must be alone, or followed by returns \"{ ... }\" (same line)"
+    "message": "closing \"\"\" must be alone, or followed by returns { ... } (same line)"
   },
   "prompt identifier body with single-quoted returns": {
     "file": "input.jh",
     "line": 3,
-    "col": 26,
+    "col": 34,
     "code": "E_PARSE",
     "message": "single-quoted strings are not supported; use double quotes (\"...\") instead"
   },
@@ -1511,12 +1518,12 @@
     "code": "E_PARSE",
     "message": "prompt text must be a quoted string or \"\"\" block"
   },
-  "prompt identifier body with unterminated returns schema": {
+  "prompt identifier body with a quoted returns schema": {
     "file": "input.jh",
     "line": 3,
-    "col": 1,
+    "col": 34,
     "code": "E_PARSE",
-    "message": "unterminated returns schema string"
+    "message": "returns takes an unquoted type, not a string: returns { field: type }"
   },
   "script body with invalid rhs character": {
     "file": "input.jh",
@@ -2246,12 +2253,12 @@
     "code": "E_PARSE",
     "message": "prompt text must be a quoted string or \"\"\" block"
   },
-  "unquoted returns schema": {
+  "quoted returns schema is rejected with the unquoted hint": {
     "file": "input.jh",
     "line": 2,
-    "col": 24,
+    "col": 32,
     "code": "E_PARSE",
-    "message": "returns schema must be a quoted string: returns \"{ verdict: string }\""
+    "message": "returns takes an unquoted type, not a string: returns { verdict: \"approve\" | \"reject\" }"
   },
   "if without a comparison operator": {
     "file": "input.jh",
@@ -2354,28 +2361,28 @@
   "optional field written as name?: T is rejected": {
     "file": "input.jh",
     "line": 1,
-    "col": 15,
+    "col": 21,
     "code": "E_PARSE",
     "message": "optional is written on the type: name: T?"
   },
   "optional array element [T?] is rejected": {
     "file": "input.jh",
     "line": 1,
-    "col": 13,
+    "col": 29,
     "code": "E_VALIDATE",
     "message": "array elements cannot be optional"
   },
   "doubled optional suffix T?? is rejected": {
     "file": "input.jh",
     "line": 1,
-    "col": 13,
+    "col": 27,
     "code": "E_PARSE",
     "message": "a type is optional at most once; remove the extra '?'"
   },
   "an optional alias type (type X = T?) is rejected": {
     "file": "input.jh",
     "line": 1,
-    "col": 14,
+    "col": 20,
     "code": "E_VALIDATE",
     "message": "a type cannot be optional; write ? where the type is used"
   }

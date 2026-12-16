@@ -1,5 +1,5 @@
 export def main() {
-  const r = prompt "Classify" returns "{ verdict: string }"
+  const r = prompt "Classify" returns { verdict: string }
   if r.verdict == "ok" {
     log "approved"
   } else {

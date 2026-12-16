@@ -416,7 +416,7 @@ test("a mocked prompt in the body builds a rolling summary", async () => {
       });
       const status = await runtime.runMain([]);
       assert.equal(status, 0);
-      // Each round the echo prompt returns "<acc>|<element>", so the accumulator grows.
+      // Each round the echo prompt returns <acc>|<element>, so the accumulator grows.
       const rf = join(runtime.getRunDir(), "return_value.txt");
       assert.equal(readFileSync(rf, "utf8"), "start|a|b|c");
     } finally {

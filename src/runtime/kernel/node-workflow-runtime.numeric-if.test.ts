@@ -36,7 +36,7 @@ async function runReturn(src: string): Promise<{ status: number; returned: strin
   }
 }
 
-/** A def that returns "yes" when the condition fires, else "no". */
+/** A def that returns yes when the condition fires, else "no". */
 function branch(cond: string, setup: string[] = []): string {
   return [
     "export def main() {",

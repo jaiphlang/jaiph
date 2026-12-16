@@ -14,7 +14,7 @@
  */
 
 import type { Expr, MatchArmDef, MatchExprDef, MatchPatternDef, SourceLoc } from "../types";
-import type { ScalarType, TypeExpr } from "../prompt-schema";
+import { unwrapOptional, type ScalarType, type TypeExpr } from "../prompt-schema";
 import { assignable, type AssignResult, type InferType, type InferField } from "./type-assign";
 import { walkFieldPath } from "./validate-field-path";
 import { plainRoot } from "./validate-split-hop";
@@ -55,8 +55,15 @@ function widen(t: TypeExpr): InferType {
   if (t.kind === "scalar") return { kind: "scalar", type: t.type };
   if (t.kind === "enum") return { kind: "enum", values: t.values };
   if (t.kind === "array") return { kind: "array", element: widen(t.element) };
+  if (t.kind === "optional") return widen(t.type);
   if (t.kind === "record") {
-    return { kind: "record", fields: t.fields.map((f) => ({ name: f.name, optional: f.optional, type: widen(f.type) })) };
+    return {
+      kind: "record",
+      fields: t.fields.map((f) => {
+        const { type, optional } = unwrapOptional(f.type);
+        return { name: f.name, optional, type: widen(type) };
+      }),
+    };
   }
   return STRING;
 }
@@ -221,6 +228,7 @@ export function inferLiteralType(expr: Expr, ctx: LiteralTypeCtx): InferResult {
  * the shared {@link assignable} check. The empty-array literal fills any array.
  */
 export function checkLiteralAgainst(expr: Expr, target: TypeExpr, ctx: LiteralTypeCtx, path = ""): AssignResult {
+  if (target.kind === "optional") return checkLiteralAgainst(expr, target.type, ctx, path);
   if (expr.kind === "record_lit" && target.kind === "record") {
     for (const f of expr.fields) {
       if (!target.fields.some((tf) => tf.name === f.name)) {
@@ -231,7 +239,7 @@ export function checkLiteralAgainst(expr: Expr, target: TypeExpr, ctx: LiteralTy
       const field = expr.fields.find((f) => f.name === tf.name);
       const fp = path ? `${path}.${tf.name}` : tf.name;
       if (!field) {
-        if (tf.optional) continue;
+        if (unwrapOptional(tf.type).optional) continue;
         return failPath(path, `missing required field "${tf.name}"`);
       }
       const r = checkLiteralAgainst(field.value, tf.type, ctx, fp);
@@ -314,5 +322,11 @@ export function toTypeExpr(t: InferType): TypeExpr {
   if (t.kind === "enum") return { kind: "enum", values: t.values };
   if (t.kind === "array") return { kind: "array", element: toTypeExpr(t.element) };
   if (t.kind === "empty_array") return { kind: "array", element: { kind: "scalar", type: "string" } };
-  return { kind: "record", fields: t.fields.map((f) => ({ name: f.name, optional: f.optional, type: toTypeExpr(f.type) })) };
+  return {
+    kind: "record",
+    fields: t.fields.map((f) => {
+      const type = toTypeExpr(f.type);
+      return { name: f.name, type: f.optional ? { kind: "optional", type } : type };
+    }),
+  };
 }

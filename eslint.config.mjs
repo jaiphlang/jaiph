@@ -105,7 +105,9 @@ export default [
       // 28 -> 29: string-comprehension interpolation (`${[ … ].join(sep)}`) extracts
       // the `conditionMet` / `conditionHolds` comparison helpers into the new
       // condition-eval.ts sibling, which this file now imports.
-      "import/max-dependencies": ["error", { max: 29, ignoreTypeImports: true }],
+      // 29 -> 28: prompt `returns` arrives as a parsed TypeExpr, so the runtime
+      // no longer imports prompt-schema's string parser (type-only import now).
+      "import/max-dependencies": ["error", { max: 28, ignoreTypeImports: true }],
       // 2127 -> 2156: optional parameters (`name: T?`) thread absence through def
       // calls — the resolveArgs absence check and the executeDef / executeLocalDef
       // param binders that bind an absent arg as absent instead of "".
@@ -182,7 +184,9 @@ export default [
       // 2434 -> 2432: string split — record-path.ts `readRecordText` now takes the
       // scope (a `.lines()` / `.split` base reads its text binding), so the subject
       // read drops its `scope.records` guard.
-      "max-lines": ["error", { max: 2432, skipBlankLines: true, skipComments: true }],
+      // 2432 -> 2430: one TypeExpr for every type — prompt `returns` is a parsed
+      // tree, so the `returns` / `returnsRef` pair collapses into one argument.
+      "max-lines": ["error", { max: 2430, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -250,7 +254,9 @@ export default [
       // record / array type (computed by `matchRecordType` in validate-const-type.ts).
       // 486 -> 474: typed scalars — every binding site gives a record / array /
       // number / boolean its static type through one `bindTypedValue` helper.
-      "max-lines": ["error", { max: 474, skipBlankLines: true, skipComments: true }],
+      // 474 -> 473: one TypeExpr for every type — `T?` is an optional node, so
+      // the separate `returnTypeOptional` / `paramOptional` flag reads go away.
+      "max-lines": ["error", { max: 473, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -269,7 +275,9 @@ export default [
       // 433 -> 442: parameter defaults fold a callee's defaulted params into the
       // optional-slot set (`lookupCalleeParams`) and widen the `resolvePromptDef`
       // return shape with `paramTypes` / `paramDefaults`.
-      "max-lines": ["error", { max: 442, skipBlankLines: true, skipComments: true }],
+      // 442 -> 436: `returns` is a parsed TypeExpr, so the string field-name
+      // reader (`schemaFieldNames`) and the `returnsRef` branches are gone.
+      "max-lines": ["error", { max: 436, skipBlankLines: true, skipComments: true }],
     },
   },
 ];

@@ -153,7 +153,7 @@ test("parseEnvDecl: multi-line annotated array literal with a trailing comma", (
   const { envDecl, next } = parseEnvDecl(...src(ROSTER, 0));
   assert.equal(envDecl.name, "roster");
   assert.equal(envDecl.value, "");
-  assert.deepEqual(envDecl.annotation, { kind: "array", element: { kind: "type_ref", name: "Tier" } });
+  assert.deepEqual(envDecl.annotation, { kind: "array", element: { kind: "type_ref", name: "Tier", loc: { line: 1, col: 16 } } });
   assert.equal(envDecl.literal?.kind, "array_lit");
   const elements = (envDecl.literal as { elements: { kind: string }[] }).elements;
   assert.deepEqual(elements.map((e) => e.kind), ["record_lit", "record_lit"]);

@@ -7,12 +7,13 @@
 import { describe, it } from "node:test";
 import * as assert from "node:assert/strict";
 import { extractJson, checkValue, canonicalJson, ABSENT_ARG } from "./schema";
-import { parseReturnsSchema, type TypeExpr } from "../../prompt-schema";
+import type { TypeExpr } from "../../prompt-schema";
+import { parsejaiph } from "../../parser";
 
 function recordType(raw: string): TypeExpr {
-  const parsed = parseReturnsSchema(raw);
-  assert.ok(parsed.ok, `schema should parse: ${raw}`);
-  return { kind: "record", fields: parsed.fields };
+  const t = parsejaiph(`type T = ${raw}\n`, "schema.jh").types![0].type;
+  assert.equal(t.kind, "record", `schema should be a record: ${raw}`);
+  return t;
 }
 
 function checkErr(obj: unknown, raw: string, style: "prompt" | "script" = "prompt"): string {
@@ -40,14 +41,14 @@ describe("inherited prototype members never read as present fields", () => {
     // Pre-fix: `"toString" in rec` is true, so the message was
     // `toString expected string, got function`. Reserved names can no longer be
     // declared, so exercise the own-property logic with a plain object literal.
-    const type: TypeExpr = { kind: "record", fields: [{ name: "toString", optional: false, type: { kind: "scalar", type: "string" } }] };
+    const type: TypeExpr = { kind: "record", fields: [{ name: "toString", type: { kind: "scalar", type: "string" } }] };
     const r = checkValue({ a: "x" }, type, "script");
     assert.ok(!r.ok);
     assert.match(r.message, /missing required field "toString"/);
   });
 
   it("an optional field with a prototype name does not read the inherited value", () => {
-    const type: TypeExpr = { kind: "record", fields: [{ name: "toString", optional: true, type: { kind: "scalar", type: "string" } }] };
+    const type: TypeExpr = { kind: "record", fields: [{ name: "toString", type: { kind: "optional", type: { kind: "scalar", type: "string" } } }] };
     const r = checkValue({ a: "x" }, type, "script");
     assert.ok(r.ok);
     assert.deepEqual(r.value, {});
@@ -88,7 +89,7 @@ describe("JSON input carrying __proto__ cannot mutate a prototype", () => {
     // TypeExpr is constructed directly (the schema parser rejects the name).
     const type: TypeExpr = {
       kind: "record",
-      fields: [{ name: "__proto__", optional: false, type: { kind: "record", fields: [{ name: "x", optional: false, type: { kind: "scalar", type: "string" } }] } }],
+      fields: [{ name: "__proto__", type: { kind: "record", fields: [{ name: "x", type: { kind: "scalar", type: "string" } }] } }],
     };
     const r = checkValue(JSON.parse('{"__proto__":{"x":"y"}}'), type, "script");
     assert.ok(r.ok, r.ok ? "" : r.message);

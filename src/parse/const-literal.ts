@@ -7,8 +7,8 @@ import type { Expr, SourceLoc, StepDef } from "../types";
 import type { Trivia } from "./trivia";
 import type { BodyCursor } from "./body-cursor";
 import type { Token } from "./lexer";
-import { parseTypeExpr } from "../prompt-schema";
-import { CONST_DECL_SHAPE_MESSAGE, fail, failTypeParse, isReservedBuiltinName } from "./core";
+import { CONST_DECL_SHAPE_MESSAGE, fail, isReservedBuiltinName } from "./core";
+import { parseTypeSpan } from "./type-expr";
 import { isPunct } from "./body-cursor";
 import { parseLiteralValue } from "./record-literal";
 import { parseConstRhs } from "./const-rhs";
@@ -106,11 +106,7 @@ export function tryParseAnnotatedConst(c: BlockCtx): BlockResult | null {
   if (isReservedBuiltinName(name)) {
     fail(c.filePath, `"${name}" is a reserved builtin record and cannot be used as a const name`, c.innerNo, constCol);
   }
-  const annotationText = c.innerRaw.slice(colonTok!.col, eqTok.col - 1).trim();
-  const parsedType = parseTypeExpr(annotationText);
-  if (!parsedType.ok) {
-    failTypeParse(c.filePath, parsedType.code, parsedType.message, c.innerNo, colonTok!.col + 1);
-  }
+  const annotation = parseTypeSpan(c.filePath, c.tokens, 3, eqIdx, "reject");
   const rhs = c.innerRaw.trimEnd().slice(eqTok.col).trim();
   if (rhs === "") {
     fail(c.filePath, CONST_DECL_SHAPE_MESSAGE, c.innerNo, eqTok.col);
@@ -119,11 +115,11 @@ export function tryParseAnnotatedConst(c: BlockCtx): BlockResult | null {
   // const name: T = SOURCE fold (acc: U = init, x) { ... } — a postfix fold value.
   const fold = tryParseFold(c, eqIdx + 1);
   if (fold) {
-    return { step: { type: "const", name, value: fold.value, annotation: parsedType.type, loc }, next: fold.next };
+    return { step: { type: "const", name, value: fold.value, annotation, loc }, next: fold.next };
   }
   const parsed = parseConstValue(c.cursor, c.at, rhs, c.innerNo, firstCol(c, rhs), name, c.trivia);
   return {
-    step: { type: "const", name, value: parsed.value, annotation: parsedType.type, loc },
+    step: { type: "const", name, value: parsed.value, annotation, loc },
     next: parsed.next,
   };
 }

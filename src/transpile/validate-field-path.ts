@@ -1,6 +1,6 @@
 import { MODULE_FIELDS } from "../parser";
 import { FIELD_PATH_SRC, parseFieldPath, type PathHop } from "../field-path";
-import type { TypeExpr } from "../prompt-schema";
+import { unwrapOptional, type TypeExpr } from "../prompt-schema";
 import type { CondOperand, CondOperator } from "../types";
 import type { ValidatorCtx } from "./validate-step-ctx";
 import { pathRoot, splitHopType } from "./validate-split-hop";
@@ -149,11 +149,12 @@ export function walkFieldPath(
         message: `field "${hop.name}" is not defined on ${typeLabel} for "${curPath}"; available fields: ${names}`,
       };
     }
-    if (field.optional) anyOptional = true;
-    cur = field.type;
+    const slot = unwrapOptional(field.type);
+    if (slot.optional) anyOptional = true;
+    cur = slot.type;
     curName = hop.name;
     curPath = `${curPath}.${hop.name}`;
-    curOptional = field.optional;
+    curOptional = slot.optional;
   }
   return { ok: true, leaf: cur, leafName: curName, leafOptional: curOptional, optional: anyOptional };
 }

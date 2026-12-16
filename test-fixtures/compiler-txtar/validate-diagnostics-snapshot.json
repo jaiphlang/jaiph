@@ -44,13 +44,13 @@
       "message": "not a statement; put the command in a script"
     }
   ],
-  "validate-errors.txt > unsupported type in returns schema": [
+  "validate-errors.txt > unknown type name in a returns record": [
     {
       "file": "input.jh",
       "line": 2,
-      "col": 3,
-      "code": "E_SCHEMA",
-      "message": "unsupported type in returns schema: \"array\" (only string, number, boolean allowed)"
+      "col": 44,
+      "code": "E_VALIDATE",
+      "message": "unknown type \"array\"; types in scope: (none)"
     }
   ],
   "validate-errors.txt > workflow raw shell that names a script must use run": [
@@ -184,49 +184,49 @@
   "validate-errors.txt > run in rule targeting a rule is rejected": [],
   "validate-errors.txt > run rejects local script reference": [],
   "validate-errors.txt > const prompt in rules (caught at parse time)": [],
-  "validate-errors.txt > returns schema cannot be empty": [
+  "validate-errors.txt > returns needs a type": [
     {
       "file": "input.jh",
       "line": 2,
-      "col": 3,
-      "code": "E_SCHEMA",
-      "message": "returns schema cannot be empty"
+      "col": 36,
+      "code": "E_PARSE",
+      "message": "returns needs a type: returns { field: type }, returns [T] or returns TypeName"
     }
   ],
-  "validate-errors.txt > returns schema rejects a type reference": [
+  "validate-errors.txt > returns record field names an unknown type reference": [
     {
       "file": "input.jh",
       "line": 2,
-      "col": 3,
-      "code": "E_PARSE",
-      "message": "type names are not allowed inside a returns string; declare the type and write returns Name"
+      "col": 54,
+      "code": "E_VALIDATE",
+      "message": "unknown type \"Review\"; types in scope: (none)"
     }
   ],
   "validate-errors.txt > returns schema rejects an unquoted type-union": [
     {
       "file": "input.jh",
       "line": 2,
-      "col": 3,
+      "col": 54,
       "code": "E_PARSE",
       "message": "enum values must be quoted string literals (e.g. \"a\" | \"b\"); got string"
     }
   ],
-  "validate-errors.txt > returns schema rejects malformed entry": [
+  "validate-errors.txt > returns record rejects a malformed field": [
     {
       "file": "input.jh",
       "line": 2,
-      "col": 3,
-      "code": "E_SCHEMA",
-      "message": "invalid returns schema entry: expected \"fieldName: type\" (got badentry...)"
+      "col": 55,
+      "code": "E_PARSE",
+      "message": "invalid record field: expected \"fieldName: type\" (got badentry)"
     }
   ],
-  "validate-errors.txt > returns schema rejects unsupported type": [
+  "validate-errors.txt > returns record rejects a lowercase unknown type name": [
     {
       "file": "input.jh",
       "line": 2,
-      "col": 3,
-      "code": "E_SCHEMA",
-      "message": "unsupported type in returns schema: \"array\" (only string, number, boolean allowed)"
+      "col": 51,
+      "code": "E_VALIDATE",
+      "message": "unknown type \"object\"; types in scope: (none)"
     }
   ],
   "validate-errors.txt > run in workflow targeting a rule via import": [],
@@ -838,11 +838,20 @@
       "message": "script \"myscript\" cannot be called as a def"
     }
   ],
+  "validate-errors.txt > unknown type deep inside an inline parameter type points at the name": [
+    {
+      "file": "input.jh",
+      "line": 1,
+      "col": 16,
+      "code": "E_VALIDATE",
+      "message": "unknown type \"strin\"; types in scope: (none)"
+    }
+  ],
   "validate-errors.txt > unknown type in returns reference": [
     {
       "file": "input.jh",
       "line": 2,
-      "col": 3,
+      "col": 32,
       "code": "E_VALIDATE",
       "message": "unknown type \"Nope\"; types in scope: (none)"
     }
@@ -966,7 +975,7 @@
     {
       "file": "input.jh",
       "line": 1,
-      "col": 10,
+      "col": 12,
       "code": "E_VALIDATE",
       "message": "field name \"constructor\" is reserved"
     }
@@ -975,7 +984,7 @@
     {
       "file": "input.jh",
       "line": 1,
-      "col": 19,
+      "col": 22,
       "code": "E_VALIDATE",
       "message": "field name \"prototype\" is reserved"
     }
@@ -984,16 +993,16 @@
     {
       "file": "input.jh",
       "line": 1,
-      "col": 17,
+      "col": 22,
       "code": "E_VALIDATE",
       "message": "field name \"__proto__\" is reserved"
     }
   ],
-  "validate-errors.txt > reserved field name in a returns schema string": [
+  "validate-errors.txt > reserved field name in a returns type": [
     {
       "file": "input.jh",
       "line": 2,
-      "col": 3,
+      "col": 35,
       "code": "E_VALIDATE",
       "message": "field name \"constructor\" is reserved"
     }
@@ -1016,20 +1025,20 @@
       "message": "field name \"prototype\" is reserved"
     }
   ],
-  "validate-errors.txt > optional field as name?: T in a returns string is rejected": [
+  "validate-errors.txt > optional field as name?: T in a returns type is rejected": [
     {
       "file": "input.jh",
       "line": 2,
-      "col": 3,
+      "col": 43,
       "code": "E_PARSE",
       "message": "optional is written on the type: name: T?"
     }
   ],
-  "validate-errors.txt > optional array element [T?] in a returns string is rejected": [
+  "validate-errors.txt > optional array element [T?] in a returns type is rejected": [
     {
       "file": "input.jh",
       "line": 2,
-      "col": 3,
+      "col": 52,
       "code": "E_VALIDATE",
       "message": "array elements cannot be optional"
     }
@@ -1363,7 +1372,7 @@
     {
       "file": "main.jh",
       "line": 3,
-      "col": 3,
+      "col": 32,
       "code": "E_VALIDATE",
       "message": "\"Secret\" is not exported from module \"lib\""
     }

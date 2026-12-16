@@ -21,7 +21,7 @@ function parseErr(src: string): { code: string; line: number; col: number; messa
 test("one typed parameter, one untyped", () => {
   const mod = parsejaiph("def apply(r: Review, note) {\n  log \"x\"\n}", "test.jh");
   assert.deepEqual(mod.defs[0].params, ["r", "note"]);
-  assert.deepEqual(mod.defs[0].paramTypes, { r: { kind: "type_ref", name: "Review" } });
+  assert.deepEqual(mod.defs[0].paramTypes, { r: { kind: "type_ref", name: "Review", loc: { line: 1, col: 14 } } });
 });
 
 test("no annotation leaves paramTypes absent", () => {
@@ -34,7 +34,7 @@ test("scalar, array, and imported-type annotations", () => {
   assert.deepEqual(mod.defs[0].paramTypes, {
     a: { kind: "scalar", type: "string" },
     b: { kind: "array", element: { kind: "scalar", type: "string" } },
-    c: { kind: "type_ref", name: "Review", alias: "lib" },
+    c: { kind: "type_ref", name: "Review", alias: "lib", loc: { line: 1, col: 34 } },
   });
 });
 
@@ -44,8 +44,8 @@ test("an inline record type with commas is one parameter", () => {
   assert.deepEqual(mod.defs[0].paramTypes!.r, {
     kind: "record",
     fields: [
-      { name: "a", optional: false, type: { kind: "scalar", type: "string" } },
-      { name: "b", optional: false, type: { kind: "scalar", type: "string" } },
+      { name: "a", type: { kind: "scalar", type: "string" } },
+      { name: "b", type: { kind: "scalar", type: "string" } },
     ],
   });
 });
@@ -58,7 +58,7 @@ test("typed parameter on a nested def", () => {
   const local = mod.defs[0].steps.find((s) => s.type === "local_decl");
   assert.ok(local && local.type === "local_decl" && local.decl.kind === "def");
   if (local && local.type === "local_decl" && local.decl.kind === "def") {
-    assert.deepEqual(local.decl.def.paramTypes, { r: { kind: "type_ref", name: "Review" } });
+    assert.deepEqual(local.decl.def.paramTypes, { r: { kind: "type_ref", name: "Review", loc: { line: 2, col: 16 } } });
   }
 });
 

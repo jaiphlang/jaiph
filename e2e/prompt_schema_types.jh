@@ -3,7 +3,7 @@
 
 # A string enum field compares in `if` and in `match`.
 export def verdict(task) {
-  const r = prompt "Review \"${task}\"" returns "{ status: \"approve\" | \"reject\" | \"unsure\" }"
+  const r = prompt "Review \"${task}\"" returns { status: "approve" | "reject" | "unsure" }
   if r.status == "approve" {
     return "if-approved"
   }
@@ -16,13 +16,13 @@ export def verdict(task) {
 
 # An array-of-records field is passed on as its JSON text.
 export def changes(task) {
-  const r = prompt "List changes for \"${task}\"" returns "{ key_changes: [{ path: string, start: number, note: string }] }"
+  const r = prompt "List changes for \"${task}\"" returns { key_changes: [{ path: string, start: number, note: string }] }
   return "${r.key_changes}"
 }
 
 # A nested record with an array-of-scalars field, plus an optional field.
 # `${r.meta}` widens to canonical JSON (keys in declared order).
 export def meta(task) {
-  const r = prompt "Describe \"${task}\"" returns "{ meta: { owner: string, tags: [string] }, note: string? }"
+  const r = prompt "Describe \"${task}\"" returns { meta: { owner: string, tags: [string] }, note: string? }
   return "${r.meta}"
 }

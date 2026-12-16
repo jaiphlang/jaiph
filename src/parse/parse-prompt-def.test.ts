@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { printType } from "../prompt-schema";
 import { parsejaiph, parsejaiphWithTrivia } from "../parser";
 import { emitModule } from "../format/index";
 
@@ -29,7 +30,7 @@ test("parse: named prompt triple-quoted body with returns and zero params", () =
       "prompt summarize() = \"\"\"",
       "  Summarize it.",
       "\"\"\"",
-      'returns "{ summary: string }"',
+      'returns { summary: string }',
       "",
     ].join("\n"),
     "t.jh",
@@ -37,7 +38,7 @@ test("parse: named prompt triple-quoted body with returns and zero params", () =
   const p = ast.prompts![0];
   assert.equal(p.name, "summarize");
   assert.deepEqual(p.params, []);
-  assert.equal(p.returns, "{ summary: string }");
+  assert.equal(printType(p.returns!), "{ summary: string }");
 });
 
 test("round-trip: single-line named prompt with use", () => {
@@ -50,7 +51,7 @@ test("round-trip: triple-quoted named prompt with returns", () => {
     "prompt summarize(a, b) = \"\"\"",
     "  Summarize ${a} and ${b}.",
     "\"\"\"",
-    'returns "{ summary: string }"',
+    'returns { summary: string }',
     "",
   ].join("\n");
   assert.equal(roundtrip(src), src);

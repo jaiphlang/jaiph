@@ -1,6 +1,5 @@
 import type { Diagnostics } from "../diagnostics";
 import { findJaiphInterpolation, isJaiphInterpolationRef, jaiphInterpolationInScriptMessage, parseNestedCallArg, scanInlineCaptures } from "../parser";
-import { schemaFieldNames } from "../prompt-schema";
 import { optionalUseMessage, validateDottedRef, validateFieldAccess, type FieldContext } from "./validate-field-path";
 import { validateCoalesce, validateStringOptionals } from "./validate-coalesce";
 // Re-exported so the step / expr validators reach the optional-value helpers
@@ -9,8 +8,10 @@ export { validateCoalesce } from "./validate-coalesce";
 export { optionalUseMessage, resolveSourceInfo } from "./validate-field-path";
 import { classifyLiteralField } from "../literal-field";
 export { checkCondOperandRef, checkPlainSubjectNumeric, checkSubjectLeaf, resolveForSource, resolveSubjectLeaf, validateDottedRef, wholeInterpolationPath } from "./validate-field-path";
-import type { Arg, CoalesceDefault, Expr, jaiphModule, TypeRef } from "../types";
-import type { TypeExpr } from "../prompt-schema";
+import type { Arg, CoalesceDefault, Expr, jaiphModule } from "../types";
+import { optionalParamNames, type TypeExpr } from "../prompt-schema";
+// Re-exported so `validate-step.ts` reaches it through an already-imported module (fan-out cap).
+export { printType } from "../prompt-schema";
 import {
   lookupKind,
   validateRef,
@@ -380,10 +381,8 @@ function lookupCalleeParams(
   // A defaulted parameter (`name: T = x`, parameter defaults) is an optional call
   // slot exactly like a `T?` one: the arity count treats it as not required and a
   // `T?` argument into its slot is accepted.
-  const pick = (wf: { params: string[]; paramOptional?: string[]; paramDefaults?: Record<string, unknown> } | undefined) =>
-    wf
-      ? { params: wf.params, optional: new Set([...(wf.paramOptional ?? []), ...Object.keys(wf.paramDefaults ?? {})]) }
-      : undefined;
+  const pick = (wf: { params: string[]; paramTypes?: Record<string, TypeExpr>; paramDefaults?: Record<string, unknown> } | undefined) =>
+    wf ? { params: wf.params, optional: new Set([...optionalParamNames(wf.paramTypes), ...Object.keys(wf.paramDefaults ?? {})]) } : undefined;
   const parts = ref.split(".");
   if (parts.length === 1) {
     const name = parts[0];
@@ -413,8 +412,7 @@ export function resolvePromptDef(
   params: string[];
   paramTypes?: Record<string, TypeExpr>;
   paramDefaults?: Record<string, CoalesceDefault>;
-  returns?: string;
-  returnsRef?: TypeRef;
+  returns?: TypeExpr;
   modulePath: string;
 } | undefined {
   const parts = ref.split(".");
@@ -446,13 +444,13 @@ export function resolveScriptDef(
   ref: string,
   ast: jaiphModule,
   refCtx: RefResolutionContext,
-): { returns?: string; returnsRef?: TypeRef; modulePath: string } | undefined {
+): { returns?: TypeExpr; modulePath: string } | undefined {
   const parts = ref.split(".");
   const pick = (mod: jaiphModule | undefined, name: string, modulePath: string) => {
     const s = mod?.scripts.find((x) => x.name === name);
-    if (s) return { returns: s.returns, returnsRef: s.returnsRef, modulePath };
+    if (s) return { returns: s.returns, modulePath };
     const si = mod?.scriptImports?.find((x) => x.alias === name);
-    if (si) return { returns: si.returns, returnsRef: si.returnsRef, modulePath };
+    if (si) return { returns: si.returns, modulePath };
     return undefined;
   };
   if (parts.length === 1) return pick(ast, parts[0]!, ast.filePath);
@@ -474,11 +472,11 @@ export function resolveDefReturnSpec(
   ref: string,
   ast: jaiphModule,
   refCtx: RefResolutionContext,
-): { returnType?: TypeExpr; returnTypeOptional?: boolean; modulePath: string } | undefined {
+): { returnType?: TypeExpr; modulePath: string } | undefined {
   const parts = ref.split(".");
   const pick = (mod: jaiphModule | undefined, name: string, modulePath: string) => {
     const d = mod?.defs.find((x) => x.name === name);
-    return d ? { returnType: d.returnType, returnTypeOptional: d.returnTypeOptional, modulePath } : undefined;
+    return d ? { returnType: d.returnType, modulePath } : undefined;
   };
   if (parts.length === 1) return pick(ast, parts[0]!, ast.filePath);
   if (parts.length === 2) {
@@ -500,10 +498,6 @@ export function extractConstScriptName(rhs: string): string | undefined {
 export function promptBareIdentifier(raw: string): string | undefined {
   const m = raw.match(/^"\$\{([A-Za-z_][A-Za-z0-9_]*)\}"$/);
   return m?.[1];
-}
-
-export function parseSchemaFieldNames(rawSchema: string): string[] {
-  return schemaFieldNames(rawSchema);
 }
 
 export function makeImportedKindLookup(

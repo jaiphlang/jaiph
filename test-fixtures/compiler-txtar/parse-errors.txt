@@ -369,7 +369,7 @@ export def main() {
 # @expect error E_PARSE "schema must capture to a variable (e.g. const result = prompt" @2:3
 --- input.jh
 export def main() {
-  prompt "x" returns "{ a: string }"
+  prompt "x" returns { a: string }
 }
 
 === run catch with args after catch
@@ -1276,7 +1276,7 @@ export def main() {
 --- input.jh
 script transform = '''
 echo hello
-''' returns "{ x: string }"
+''' returns { x: string }
 
 === script with double-quoted body rejected
 # @expect error E_PARSE "script bodies use single quotes: script broken = '...'" @1:1
@@ -1621,18 +1621,23 @@ export def main() {
 }
 
 === prompt returns with single-quoted schema
-# @expect error E_PARSE "single-quoted strings are not supported; use double quotes (" @2:27
+# @expect error E_PARSE "single-quoted strings are not supported; use double quotes (" @2:35
 --- input.jh
 export def main() {
   const _ = prompt "text" returns '{ type: string }'
 }
 
-=== unterminated returns schema string
-# @expect error E_PARSE "unterminated returns schema string" @2:1
+=== quoted returns schema names the unquoted form
+# @expect error E_PARSE "returns takes an unquoted type, not a string: returns { field: type }" @2:35
 --- input.jh
 export def main() {
   const _ = prompt "text" returns "{ unterminated
 }
+
+=== unterminated inline record in returns
+# @expect error E_PARSE "unterminated '{'; close the record with '}'" @1:31
+--- input.jh
+script load = 'cat x' returns { verdict: string
 
 === test block without opening brace
 # @expect error E_PARSE "test block must match: test" @3:1
@@ -2020,7 +2025,7 @@ hello
 }
 
 === prompt identifier body with single-quoted returns
-# @expect error E_PARSE "single-quoted strings are not supported; use double quotes (" @3:26
+# @expect error E_PARSE "single-quoted strings are not supported; use double quotes (" @3:34
 --- input.jh
 export def main() {
   const myVar = "text"
@@ -2035,8 +2040,8 @@ export def main() {
   const _ = prompt myVar garbage
 }
 
-=== prompt identifier body with unterminated returns schema
-# @expect error E_PARSE "unterminated returns schema string" @3:1
+=== prompt identifier body with a quoted returns schema
+# @expect error E_PARSE "returns takes an unquoted type, not a string: returns { field: type }" @3:34
 --- input.jh
 export def main() {
   const myVar = "text"
@@ -3039,11 +3044,11 @@ export def main() {
   const r = prompt Summarize this
 }
 
-=== unquoted returns schema
-# @expect error E_PARSE "returns schema must be a quoted string: returns "{ verdict: string }"" @2:24
+=== quoted returns schema is rejected with the unquoted hint
+# @expect error E_PARSE "returns takes an unquoted type, not a string: returns { verdict: "approve" | "reject" }" @2:32
 --- input.jh
 export def main() {
-  const r = prompt "x" returns { verdict: string }
+  const r = prompt "x" returns "{ verdict: \"approve\" | \"reject\" }"
 }
 
 === if without a comparison operator
@@ -3158,7 +3163,7 @@ export def main(r: R) {
 }
 
 === optional field written as name?: T is rejected
-# @expect error E_PARSE "optional is written on the type: name: T?" @1:15
+# @expect error E_PARSE "optional is written on the type: name: T?" @1:21
 --- input.jh
 type Change = { note?: string }
 export def main() {
@@ -3166,7 +3171,7 @@ export def main() {
 }
 
 === optional array element [T?] is rejected
-# @expect error E_VALIDATE "array elements cannot be optional" @1:13
+# @expect error E_VALIDATE "array elements cannot be optional" @1:29
 --- input.jh
 type Tags = { items: [string?] }
 export def main() {
@@ -3174,7 +3179,7 @@ export def main() {
 }
 
 === doubled optional suffix T?? is rejected
-# @expect error E_PARSE "a type is optional at most once" @1:13
+# @expect error E_PARSE "a type is optional at most once" @1:27
 --- input.jh
 type Note = { text: string?? }
 export def main() {
@@ -3182,7 +3187,7 @@ export def main() {
 }
 
 === an optional alias type (type X = T?) is rejected
-# @expect error E_VALIDATE "a type cannot be optional; write ? where the type is used" @1:14
+# @expect error E_VALIDATE "a type cannot be optional; write ? where the type is used" @1:20
 --- input.jh
 type Maybe = string?
 export def main() {

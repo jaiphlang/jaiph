@@ -95,10 +95,10 @@ test("fence: trailing content on closing fence is returned via afterClose", () =
 });
 
 test("fence: closing line may include returns schema on same line as '''", () => {
-  const lines = ["'''", "body", "''' returns \"{ role: string }\""];
+  const lines = ["'''", "body", "''' returns { role: string }"];
   const result = readFence(lines, 0);
   assert.equal(result.body, "body");
-  assert.equal(result.afterClose, ' returns "{ role: string }"');
+  assert.equal(result.afterClose, ' returns { role: string }');
   assert.equal(result.closeLine, 3);
 });
 

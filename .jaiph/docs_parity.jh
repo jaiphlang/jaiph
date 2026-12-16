@@ -107,7 +107,7 @@ script list_docs_md_paths = python3'''
   import glob, json
   print(json.dumps({"paths": sorted(glob.glob("docs/*.md"))}))
 '''
-returns "{ paths: [string] }"
+returns { paths: [string] }
 
 # Docs surfaces the agent may edit: markdown/HTML, CHANGELOG, CLI usage/help
 # strings in usage.ts and per-command USAGE constants (e.g. run.ts).

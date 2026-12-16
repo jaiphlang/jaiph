@@ -8,7 +8,7 @@
 import type { CoalesceDefault, Expr, StepDef } from "../types";
 import type { TypeExpr } from "../prompt-schema";
 import type { Diagnostics } from "../diagnostics";
-import { expandType, expandErrorMessage } from "../type-world";
+import { errorAt, expandType, expandErrorMessage } from "../type-world";
 import { resolveForSource } from "./validate-field-path";
 import { validateCoalesce } from "./validate-step-helpers";
 import { checkLiteralAgainst, inferExprType, type LiteralTypeCtx } from "./validate-literal";
@@ -59,7 +59,7 @@ export function foldElementType(fold: Fold, ctx: ValidatorCtx): TypeExpr | undef
  * (or `undefined` on an error, so a downstream check is not a second error).
  */
 export function expandFoldAccType(fold: Fold, ctx: ValidatorCtx): TypeExpr | undefined {
-  if (fold.accTypeOptional) {
+  if (fold.accType.kind === "optional") {
     ctx.diag.error(
       ctx.ast.filePath,
       fold.loc.line,
@@ -71,7 +71,8 @@ export function expandFoldAccType(fold: Fold, ctx: ValidatorCtx): TypeExpr | und
   }
   const expanded = expandType(fold.accType, ctx.ast.filePath, ctx.typeWorld);
   if (!expanded.ok) {
-    ctx.diag.error(ctx.ast.filePath, fold.loc.line, fold.loc.col, "E_VALIDATE", expandErrorMessage(expanded.error, foldTypeName(fold.accType)));
+    const at = errorAt(expanded.error).at ?? fold.loc;
+    ctx.diag.error(ctx.ast.filePath, at.line, at.col, "E_VALIDATE", expandErrorMessage(expanded.error, foldTypeName(fold.accType)));
     return undefined;
   }
   return expanded.type;

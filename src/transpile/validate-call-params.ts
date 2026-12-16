@@ -13,7 +13,7 @@
 
 import type { Diagnostics } from "../diagnostics";
 import type { Arg, ChannelDef, Def, Expr, jaiphModule, MatchExprDef } from "../types";
-import type { TypeExpr } from "../prompt-schema";
+import { unwrapOptional, type TypeExpr } from "../prompt-schema";
 import { expandType, type TypeWorld } from "../type-world";
 import { parseNestedCallArg } from "../parser";
 import { assignable, widen, type InferType } from "./type-assign";
@@ -104,8 +104,9 @@ export function validateTypedCallArgs(
     resolvePromptType: ctx.resolvePromptType,
   };
   def.params.forEach((pname, i) => {
-    const declared = def.paramTypes![pname];
-    if (declared === undefined || i >= list.length) return;
+    const slot = def.paramTypes![pname];
+    if (slot === undefined || i >= list.length) return;
+    const declared = unwrapOptional(slot).type;
     const expanded = expandType(declared, modulePath, ctx.typeWorld);
     if (!expanded.ok) return;
     checkOneArg(list[i]!, declared, expanded.type, pname, def.name, loc, litCtx, ctx);
@@ -241,8 +242,9 @@ export function validateChannelRoutePayloads(
     const target = resolveCalleeDef(route.value, ast, refCtx);
     const firstParam = target?.def.params[0];
     if (!target || firstParam === undefined) continue;
-    const declared = target.def.paramTypes?.[firstParam];
-    if (declared === undefined) continue; // untyped first parameter receives canonical JSON
+    const slot = target.def.paramTypes?.[firstParam];
+    if (slot === undefined) continue; // untyped first parameter receives canonical JSON
+    const declared = unwrapOptional(slot).type;
     const expandedParam = expandType(declared, target.modulePath, world);
     if (!expandedParam.ok) continue; // the def's own parameter validation reports it
     if (assignable(payloadSource, expandedParam.type).ok) continue;

@@ -96,7 +96,7 @@ export def pick_task() {
     Respond with title (exact task title, no #tags) and notes
     (empty if you took the preferred task; required if you skipped it).
   """
-  returns "{ title: string, notes: string }"
+  returns { title: string, notes: string }
 
   common.arg_nonempty("${result.title}") catch (err) {
     fail "pick_task requires a title"
@@ -136,7 +136,7 @@ export def propose_task(spec) {
     below the heading, no ## heading line), and tags (space-separated
     tag names without #, or empty).
   """
-  returns "{ verdict: string, title: string, body: string, tags: string }"
+  returns { verdict: string, title: string, body: string, tags: string }
 
   common.str_equals("${result.verdict}", "accepted") catch (err) {
     return "rejected: ${result.body}"
@@ -185,7 +185,7 @@ export def report_completed_task(header, notes) {
     Respond with verdict accepted or needs-work, and notes
     (empty if accepted and nothing to record; required if needs-work).
   """
-  returns "{ verdict: string, notes: string }"
+  returns { verdict: string, notes: string }
 
   const tmpdir = common.jaiph_tmp_dir()
   common.mkdir_p_simple(tmpdir)
@@ -234,7 +234,7 @@ export def task_details(header, question) {
 
     Respond with verdict ok and notes equal to the answer.
   """
-  returns "{ verdict: string, notes: string }"
+  returns { verdict: string, notes: string }
 
   common.arg_nonempty("${result.notes}") catch (err) {
     fail "task_details requires an answer"
@@ -280,7 +280,7 @@ export def update_task(header, request) {
     If accepted, body is the full new task body (markdown below the
     heading; no ## heading line). If rejected, body is the reason.
   """
-  returns "{ verdict: string, body: string }"
+  returns { verdict: string, body: string }
 
   common.str_equals("${result.verdict}", "accepted") catch (err) {
     return "rejected: ${result.body}"

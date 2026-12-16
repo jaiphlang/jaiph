@@ -1,81 +1,44 @@
 import type { CoalesceDefault, StepDef } from "../types";
-import type { TypeExpr } from "../prompt-schema";
-import { parseDefReturnType } from "../prompt-schema";
+import { printType, type TypeExpr } from "../prompt-schema";
 import type { Token } from "./lexer";
-import { fail, failTypeParse, parseParamList } from "./core";
-import { parseParamDefault } from "./param-default";
+import { fail } from "./core";
+import { closingParen, parseParamList } from "./param-list";
+import { parseTypeAt } from "./type-expr";
 import { declHead, isPunct, keyOf } from "./body-cursor";
 
 // Def-header parsing shared by the module-level def parser (`defs.ts`) and the
-// nested-def handler in `stmt-decl.ts`. Kept in a leaf that imports only
-// `core` so the def-body statement modules can reuse it without an import
-// cycle through `defs.ts` (which pulls the recursive body parser
-// `parseBraceBlockBody` from workflow-brace).
+// nested-def handler in `stmt-decl.ts`. Kept in a leaf off `defs.ts` so the
+// def-body statement modules can reuse it without an import cycle through
+// `defs.ts` (which pulls the recursive body parser `parseBraceBlockBody` from
+// workflow-brace).
 
 export interface DefHeader {
   name: string;
   params: string[];
   exported: boolean;
-  /** Declared return type (`def name(params): T { … }`), absent when untyped. */
+  /** Declared return type (`def name(params): T { … }`; an `optional` node for `T?`), absent when untyped. */
   returnType?: TypeExpr;
-  /** Set when the declared return type is optional (`def f(): T?`). */
-  returnTypeOptional?: boolean;
-  /** Declared parameter types (`def apply(r: Review, note)`), by name; absent when none. */
+  /** Declared parameter types by name (an `optional` node for `x: T?`); absent when none. */
   paramTypes?: Record<string, TypeExpr>;
-  /**
-   * Names of parameters declared optional with a trailing `?` (`def f(x: T?)`,
-   * optional parameters). Such a parameter may be omitted at the entry; absent
-   * when no parameter is optional.
-   */
-  paramOptional?: string[];
   /** Defaults for parameters written `name: T = value` (parameter defaults), by name. */
   paramDefaults?: Record<string, CoalesceDefault>;
 }
 
 /**
- * Split the text after `)` into an optional `: type_expr` return annotation and
- * the remaining text that must open the body (`{ …`). Returns `null` when there
- * is no `:` return annotation (the caller then checks the body brace as before).
- * The body `{` is the first `{` at bracket depth 0 that follows some type
- * content, so an inline record return type (`{ a: string }`) is matched whole and
- * its own `{` is never mistaken for the body opener.
- */
-function splitReturnAnnotation(after: string): { typeText: string; bodyRest: string } | null {
-  const colonIdx = after.indexOf(":");
-  if (colonIdx === -1 || after.slice(0, colonIdx).trim() !== "") return null;
-  let depth = 0;
-  let seenContent = false;
-  for (let i = colonIdx + 1; i < after.length; i += 1) {
-    const ch = after[i]!;
-    if (ch === "{" && depth === 0 && seenContent) {
-      return { typeText: after.slice(colonIdx + 1, i), bodyRest: after.slice(i) };
-    }
-    if (ch === "{" || ch === "[") {
-      depth += 1;
-      seenContent = true;
-    } else if (ch === "}" || ch === "]") {
-      depth -= 1;
-    } else if (!/\s/.test(ch)) {
-      seenContent = true;
-    }
-  }
-  return { typeText: after.slice(colonIdx + 1), bodyRest: "" };
-}
-
-/**
  * Parse a `[export] def name(params)[: T] {` header from line `raw` and its
- * tokens (`BodyCursor.lineTokensOf`). The parameter list runs to the first `)`;
- * an optional `: type_expr` return annotation (typed-records 6/11) sits between
- * `)` and `{`.
+ * tokens (`BodyCursor.lineTokensOf`; a trailing `# …` comment already cut off
+ * `raw` is ignored). The parameter list runs to its matching `)`; an optional
+ * `: type_expr` return annotation sits between `)` and the body `{`.
  */
-export function parseDefHeader(filePath: string, raw: string, lineNo: number, toks: Token[]): DefHeader {
+export function parseDefHeader(filePath: string, raw: string, lineNo: number, lineToks: Token[]): DefHeader {
+  const contentEnd = raw.trimEnd().length;
+  const toks = lineToks.filter((t) => t.col - 1 < contentEnd);
   const head = declHead(toks, "def");
-  const open = head?.name.kind === "ident" ? toks[head.at + 2] : undefined;
-  const close = isPunct(open, "(") ? raw.indexOf(")", open!.col) : -1;
-  const after = close === -1 ? "" : raw.slice(close + 1);
+  const openIdx = head?.name.kind === "ident" && isPunct(toks[head.at + 2], "(") ? head.at + 2 : -1;
+  const closeIdx = openIdx === -1 ? -1 : closingParen(toks, openIdx);
   const name = head?.name.text;
 
-  if (close !== -1 && after.trim() === "") {
+  if (closeIdx !== -1 && closeIdx === toks.length - 1) {
     fail(
       filePath,
       `def declarations require braces: def ${name}() { … } or def ${name}(params) { … }`,
@@ -86,43 +49,34 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
   // Optional `: type_expr` return annotation between `)` and `{`. A trailing `?`
   // (`def f(): T?`) makes the return optional (optional values).
   let returnType: TypeExpr | undefined;
-  let returnTypeOptional = false;
-  let braceText = after;
-  if (close !== -1) {
-    const ann = splitReturnAnnotation(after);
-    if (ann) {
-      const colonCol = close + 1 + after.indexOf(":") + 1;
-      const typeText = ann.typeText.trim();
-      if (typeText === "") {
-        fail(filePath, `def return type is empty: write the type after ':' (def ${name}(): Review { … })`, lineNo, colonCol);
-      }
-      const parsed = parseDefReturnType(typeText);
-      if (!parsed.ok) {
-        failTypeParse(filePath, parsed.code, parsed.message, lineNo, colonCol + 1);
-      }
-      if (!/^\s*\{/.test(ann.bodyRest)) {
-        fail(filePath, `def declarations require braces: def ${name}(): ${typeText} { … }`, lineNo, colonCol);
-      }
-      returnType = parsed.type;
-      returnTypeOptional = parsed.optional;
-      braceText = ann.bodyRest;
+  let braceIdx = closeIdx + 1;
+  if (closeIdx !== -1 && isPunct(toks[closeIdx + 1], ":")) {
+    const colon = toks[closeIdx + 1]!;
+    const first = toks[closeIdx + 2];
+    if (!first || (isPunct(first, "{") && closeIdx + 2 === toks.length - 1)) {
+      fail(filePath, `def return type is empty: write the type after ':' (def ${name}(): Review { … })`, lineNo, colon.col);
     }
+    const parsed = parseTypeAt(filePath, toks, closeIdx + 2, "allow");
+    if (!isPunct(toks[parsed.next], "{")) {
+      fail(filePath, `def declarations require braces: def ${name}(): ${printType(parsed.type)} { … }`, lineNo, colon.col);
+    }
+    returnType = parsed.type;
+    braceIdx = parsed.next;
   }
 
-  const brace = close === -1 ? null : /^\s*\{/.exec(braceText);
-  if (!head || !brace) {
+  if (!head || closeIdx === -1 || !isPunct(toks[braceIdx], "{")) {
     const loose = keyOf(head?.name);
     if (loose !== undefined) {
       // After `)` with non-brace, non-annotation text (`def f() Review {`): a
       // return type needs a leading colon.
-      const trailing = braceText.trim();
-      if (trailing !== "" && !trailing.startsWith("{")) {
-        const trailCol = close + 1 + (braceText.length - braceText.trimStart().length) + 1;
+      const after = toks[braceIdx];
+      if (closeIdx !== -1 && after) {
+        const trailing = raw.slice(after.col - 1, contentEnd);
         fail(
           filePath,
           `def return type needs a colon: def ${loose}(): ${trailing.replace(/\s*\{.*$/, "").trim()} { … }`,
           lineNo,
-          trailCol,
+          after.col,
         );
       }
       fail(
@@ -134,46 +88,27 @@ export function parseDefHeader(filePath: string, raw: string, lineNo: number, to
     fail(filePath, "invalid def declaration", lineNo);
   }
 
-  if (braceText.slice(brace[0].length).trim() !== "") {
+  if (braceIdx !== toks.length - 1) {
     fail(filePath, "expected newline after '{'", lineNo);
   }
 
-  // Parameter types (`def apply(r: Review, note)`): a `name: type_expr`
-  // annotation is parsed through the shared grammar and collected by name. A
-  // trailing `?` (`def f(x: T?)`, optional parameters) marks the parameter
-  // optional and is recorded separately; the stored type is the definite `T`. An
-  // unannotated parameter stays required `string` (absent from both maps).
+  // Parameters (`def apply(r: Review, note: string?, n: number = 1)`): each type
+  // goes through the type parser; an unannotated parameter stays required
+  // `string` (absent from `paramTypes`).
   const paramTypes: Record<string, TypeExpr> = {};
-  const paramOptional: string[] = [];
   const paramDefaults: Record<string, CoalesceDefault> = {};
-  const params = parseParamList(
-    filePath,
-    raw.slice(open!.col, close),
-    lineNo,
-    open!.col + 1,
-    (paramName, typeText, typeLineNo, typeCol) => {
-      const parsed = parseDefReturnType(typeText);
-      if (!parsed.ok) {
-        failTypeParse(filePath, parsed.code, parsed.message, typeLineNo, typeCol);
-      }
-      paramTypes[paramName] = parsed.type;
-      if (parsed.optional) paramOptional.push(paramName);
-    },
-    (paramName, typeText, defaultText, defLineNo, col, defaultCol) => {
-      const { type, value } = parseParamDefault(filePath, paramName, typeText, defaultText, defLineNo, col, defaultCol);
-      paramTypes[paramName] = type;
-      paramDefaults[paramName] = value;
-    },
-  );
+  const params = parseParamList(filePath, raw, toks.slice(openIdx + 1, closeIdx), lineNo, { types: true, defaults: true });
+  for (const p of params) {
+    if (p.type !== undefined) paramTypes[p.name] = p.type;
+    if (p.default !== undefined) paramDefaults[p.name] = p.default;
+  }
 
   return {
     name: head.name.text,
-    params,
+    params: params.map((p) => p.name),
     exported: head.at === 1,
     ...(returnType !== undefined ? { returnType } : {}),
-    ...(returnTypeOptional ? { returnTypeOptional: true } : {}),
     ...(Object.keys(paramTypes).length > 0 ? { paramTypes } : {}),
-    ...(paramOptional.length > 0 ? { paramOptional } : {}),
     ...(Object.keys(paramDefaults).length > 0 ? { paramDefaults } : {}),
   };
 }

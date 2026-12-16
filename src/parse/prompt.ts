@@ -1,9 +1,10 @@
-import type { Expr, StepDef, TypeRef } from "../types";
+import type { Expr, StepDef } from "../types";
+import type { TypeExpr } from "../prompt-schema";
 import { createTrivia, type Trivia } from "./trivia";
-import { fail, SINGLE_QUOTE_MESSAGE, isJaiphInterpolationRef, rejectTrailingContent } from "./core";
+import { fail, isJaiphInterpolationRef, rejectTrailingContent } from "./core";
 import { firstToken } from "./slice-lexer";
 import { parseCallRef } from "./call-args";
-import { matchReturnsTypeRef } from "./returns-clause";
+import { lineContentOffset, parseReturnsAt } from "./returns-clause";
 import { dedentTripleQuotedBody, readTripleQuoteBlock, tripleQuoteBodyToRaw } from "./triple-quote";
 import { validateInterpolation } from "./interpolation-check";
 import type { BodyCursor } from "./body-cursor";
@@ -22,168 +23,74 @@ function hasNextLine(cursor: BodyCursor, at: number): boolean {
 }
 
 /**
- * When `returns` is present but its schema is not a double-quoted string,
- * say so instead of falling through to the generic "expected returns" message.
- * No-op when `trimmed` does not begin with `returns`.
+ * The optional `returns` clause after a prompt body. `rest` is the text after
+ * the body on the line at `at` (def-body callers have already dropped a
+ * trailing comment) and `restOffset` its source offset. A lone `\` continues
+ * onto the next line. Returns the type, if any, and the position after the
+ * clause; anything else after the body is `E_PARSE`.
  */
-function rejectBadReturnsSchema(filePath: string, trimmed: string, lineNo: number, col: number): void {
-  if (/^returns\s+'/.test(trimmed)) {
-    fail(filePath, SINGLE_QUOTE_MESSAGE, lineNo, col);
-  }
-  if (/^returns(\s|$)/.test(trimmed)) {
-    fail(filePath, 'returns schema must be a quoted string: returns "{ verdict: string }"', lineNo, col);
-  }
-}
-
-/**
- * Split the prompt string token `promptRaw` (at the start of `rawPrompt`, on
- * the line at `at`) from an optional `returns "..."` after it. Consumes line
- * continuation (trailing \) after the closing quote; the schema string may
- * continue on later lines, which are read as text. Returns the optional
- * returns schema string and the position after the last line read.
- */
-function splitPromptAndReturns(
-  filePath: string,
-  lineNo: number,
-  rawPrompt: string,
-  promptRaw: string,
+function promptReturnsTail(
   cursor: BodyCursor,
   at: number,
-): { returns?: string; returnsRef?: TypeRef; next: number } {
-  let rest = rawPrompt.slice(promptRaw.length);
-  let last = at;
-  while (hasNextLine(cursor, last) && /\\\s*$/.test(rest.trimEnd())) {
-    last = cursor.next(last);
-    rest = rest.replace(/\\\s*$/, "") + "\n" + cursor.text(last).replace(/\\\s*$/, "").trimStart();
-  }
-  let trimmed = rest.trim();
-  if (trimmed.length === 0) {
-    return { next: cursor.next(last) };
-  }
-  const typeRef = matchReturnsTypeRef(trimmed);
-  if (typeRef) {
-    return { returnsRef: typeRef, next: cursor.next(last) };
-  }
-  const returnsMatch = trimmed.match(/^returns\s+"/);
-  if (!returnsMatch) {
-    rejectBadReturnsSchema(filePath, trimmed, lineNo, cursor.firstCol(at, "returns") || 1);
-    fail(
-      filePath,
-      'after prompt string expected keyword "returns" with quoted schema (e.g. returns "{ type: string }") or end of line',
-      lineNo,
-      1,
-    );
-  }
-  let contentStart = trimmed.indexOf('"', trimmed.indexOf("returns")) + 1;
-  let contentEnd = -1;
-  while (true) {
-    for (let i = contentStart; i < trimmed.length; i += 1) {
-      if (trimmed[i] === '"' && trimmed[i - 1] !== "\\") {
-        contentEnd = i;
-        break;
-      }
-    }
-    if (contentEnd >= 0) break;
-    if (!hasNextLine(cursor, last)) break;
-    last = cursor.next(last);
-    rest += "\n" + cursor.text(last);
-    trimmed = rest.trim();
-    contentStart = trimmed.indexOf('"', trimmed.indexOf("returns")) + 1;
-  }
-  if (contentEnd === -1) {
-    fail(filePath, "unterminated returns schema string", lineNo, 1);
-  }
-  const returnsContent = trimmed.slice(contentStart, contentEnd).replace(/\\"/g, '"');
-  return { returns: returnsContent, next: cursor.next(last) };
-}
-
-/**
- * Parse optional `returns "..."` after any prompt body form. `rest` is the
- * remaining text after the body on the line at `at`; continuation lines and a
- * schema string that continues on later lines are read as text. Returns the
- * position after the last line read.
- */
-function parseReturnsClause(
-  filePath: string,
-  lineNo: number,
   rest: string,
-  cursor: BodyCursor,
-  at: number,
-): { returns?: string; returnsRef?: TypeRef; next: number } {
-  let buf = rest;
-  let last = at;
-  // consume line continuations
-  while (hasNextLine(cursor, last) && /\\\s*$/.test(buf.trimEnd())) {
-    last = cursor.next(last);
-    buf = buf.replace(/\\\s*$/, "") + "\n" + cursor.text(last).replace(/\\\s*$/, "").trimStart();
+  restOffset: number,
+  what: "string" | "body",
+  inField: boolean,
+): { returns?: TypeExpr; next: number; rest?: string } {
+  let lineAt = at;
+  let text = rest;
+  let offset = restOffset;
+  while (text.trim() === "\\" && hasNextLine(cursor, lineAt)) {
+    lineAt = cursor.next(lineAt);
+    text = cursor.text(lineAt);
+    offset = lineAt;
   }
-  const trimmed = buf.trim();
-  if (trimmed.length === 0) {
-    return { next: cursor.next(last) };
+  const trimmed = text.trim();
+  if (trimmed === "") return { next: cursor.next(lineAt) };
+  if (/^returns\b/.test(trimmed)) {
+    return parseReturnsAt(cursor, offset + (text.length - text.trimStart().length), inField);
   }
-  const typeRef = matchReturnsTypeRef(trimmed);
-  if (typeRef) {
-    return { returnsRef: typeRef, next: cursor.next(last) };
-  }
-  const returnsMatch = trimmed.match(/^returns\s+"/);
-  if (!returnsMatch) {
-    rejectBadReturnsSchema(filePath, trimmed, lineNo, cursor.firstCol(at, "returns") || 1);
-    fail(
-      filePath,
-      'after prompt body expected keyword "returns" with quoted schema (e.g. returns "{ type: string }") or end of line',
-      lineNo,
-      1,
-    );
-  }
-  let contentStart = trimmed.indexOf('"', trimmed.indexOf("returns")) + 1;
-  let contentEnd = -1;
-  let curBuf = buf;
-  while (true) {
-    const curTrimmed = curBuf.trim();
-    contentStart = curTrimmed.indexOf('"', curTrimmed.indexOf("returns")) + 1;
-    contentEnd = -1;
-    for (let i = contentStart; i < curTrimmed.length; i += 1) {
-      if (curTrimmed[i] === '"' && curTrimmed[i - 1] !== "\\") {
-        contentEnd = i;
-        break;
-      }
-    }
-    if (contentEnd >= 0) {
-      const returnsContent = curTrimmed.slice(contentStart, contentEnd).replace(/\\"/g, '"');
-      return { returns: returnsContent, next: cursor.next(last) };
-    }
-    if (!hasNextLine(cursor, last)) break;
-    last = cursor.next(last);
-    curBuf += "\n" + cursor.text(last);
-  }
-  fail(filePath, "unterminated returns schema string", lineNo, 1);
+  fail(
+    cursor.filePath,
+    `after prompt ${what} expected keyword "returns" with a type (e.g. returns { type: string }) or end of line`,
+    cursor.lineNo(at),
+    1,
+  );
 }
 
 /**
- * Parse a prompt triple-quoted block, allowing optional `returns "..."` on the closing `"""` line.
+ * Source offset of `promptArg` (the text after the `prompt` keyword) on the
+ * line at `at`, searching from the keyword column `promptCol`.
+ */
+function promptArgOffset(cursor: BodyCursor, at: number, promptArg: string, promptCol: number): number {
+  const line = cursor.text(at);
+  const idx = line.indexOf(promptArg, Math.max(0, promptCol - 1));
+  return at + (idx === -1 ? line.lastIndexOf(promptArg) : idx);
+}
+
+/**
+ * Parse a prompt triple-quoted block, allowing an optional `returns T` on the
+ * closing `"""` line or on the line after it.
  */
 function parsePromptTripleQuoteBlock(
   cursor: BodyCursor,
   at: number,
   openText: string,
-): { body: string; next: number; returns?: string; returnsRef?: TypeRef } {
-  const { body, next, closeLine, afterClose, rawBody, bodyLine } = readTripleQuoteBlock(cursor, at, openText);
+  inField: boolean,
+): { body: string; next: number; returns?: TypeExpr; rest?: string } {
+  const { body, next, closeLine, closeAt, afterClose, rawBody, bodyLine } = readTripleQuoteBlock(cursor, at, openText);
   validateInterpolation(rawBody, cursor.filePath, bodyLine, 1, "prompt");
   if (afterClose.length === 0) {
-    return { body, next };
+    if (!/^returns\b/.test(cursor.text(next).trim())) return { body, next };
+    return { body, ...parseReturnsAt(cursor, lineContentOffset(cursor, next), inField) };
   }
-  const typeRef = matchReturnsTypeRef(afterClose.trim());
-  if (typeRef) {
-    return { body, returnsRef: typeRef, next };
-  }
-  const m = afterClose.match(/^returns\s+"((?:[^"\\]|\\.)*)"\s*$/);
-  if (m) {
-    const content = m[1].replace(/\\"/g, '"');
-    return { body, returns: content, next };
+  if (/^returns\b/.test(afterClose)) {
+    const closeText = cursor.text(closeAt);
+    return { body, ...parseReturnsAt(cursor, closeAt + closeText.indexOf("returns", closeText.indexOf('"""') + 3), inField) };
   }
   fail(
     cursor.filePath,
-    'closing """ must be alone, or followed by returns "{ ... }" (same line)',
+    'closing """ must be alone, or followed by returns { ... } (same line)',
     closeLine,
   );
 }
@@ -197,6 +104,9 @@ function parsePromptTripleQuoteBlock(
  *   1. Single-line string literal: prompt "text"
  *   2. Bare identifier: prompt myVar
  *   3. Triple-quoted block: prompt """ ... """
+ *
+ * `inField` is set for a record-literal field value: a `,` / `}` after the
+ * `returns` type is left for the literal reader and returned as `rest`.
  */
 export function parsePromptStep(
   cursor: BodyCursor,
@@ -205,7 +115,8 @@ export function parsePromptStep(
   promptCol: number,
   captureName?: string,
   trivia: Trivia = createTrivia(),
-): { step: StepDef; next: number } {
+  inField = false,
+): { step: StepDef; next: number; rest?: string } {
   const filePath = cursor.filePath;
   const lineNo = cursor.lineNo(at);
 
@@ -225,7 +136,8 @@ export function parsePromptStep(
     body: Expr,
     bodyTrivia: { bodyKind?: PromptBodyKind; bodyIdentifier?: string; rawBody?: string },
     next: number,
-  ): { step: StepDef; next: number } => {
+    rest?: string,
+  ): { step: StepDef; next: number; rest?: string } => {
     trivia.setNode(body, {
       ...(bodyTrivia.bodyKind ? { bodyKind: bodyTrivia.bodyKind } : {}),
       ...(bodyTrivia.bodyIdentifier ? { bodyIdentifier: bodyTrivia.bodyIdentifier } : {}),
@@ -237,34 +149,15 @@ export function parsePromptStep(
       ...(captureName ? { captureName } : {}),
       loc: stepLoc,
     };
-    return { step, next };
+    return { step, next, ...(rest !== undefined ? { rest } : {}) };
   };
 
   // --- Case 1: Triple-quoted block ---
   if (promptArg.startsWith('"""')) {
-    const parsed = parsePromptTripleQuoteBlock(cursor, at, promptArg);
-    const { body, next: afterBlock } = parsed;
+    const { body, next, returns, rest } = parsePromptTripleQuoteBlock(cursor, at, promptArg, inField);
     const raw = tripleQuoteBodyToRaw(dedentTripleQuotedBody(body));
-    let returnsSchema: string | undefined = parsed.returns;
-    let returnsRef: TypeRef | undefined = parsed.returnsRef;
-    let consumeEnd = afterBlock;
-    if (returnsSchema === undefined && returnsRef === undefined) {
-      const lineAfterClose = cursor.text(afterBlock).trim();
-      if (lineAfterClose.startsWith("returns ")) {
-        const pr = parseReturnsClause(filePath, cursor.lineNo(afterBlock), lineAfterClose, cursor, afterBlock);
-        returnsSchema = pr.returns;
-        returnsRef = pr.returnsRef;
-        consumeEnd = pr.next;
-      }
-    }
-    const expr: Expr = {
-      kind: "prompt",
-      raw,
-      loc: stepLoc,
-      ...(returnsSchema !== undefined ? { returns: returnsSchema } : {}),
-      ...(returnsRef !== undefined ? { returnsRef } : {}),
-    };
-    return buildStep(expr, { bodyKind: "triple_quoted", rawBody: body }, consumeEnd);
+    const expr: Expr = { kind: "prompt", raw, loc: stepLoc, ...(returns !== undefined ? { returns } : {}) };
+    return buildStep(expr, { bodyKind: "triple_quoted", rawBody: body }, next, rest);
   }
 
   // --- Case 2: String literal ---
@@ -279,15 +172,11 @@ export function parsePromptStep(
     // named prompt def). The string is the first quoted run after it.
     const qCol = cursor.text(at).indexOf('"', promptCol - 1);
     validateInterpolation(promptRaw.slice(1, -1), filePath, lineNo, qCol + 2, "prompt");
-    const { returns: returnsSchema, returnsRef, next } = splitPromptAndReturns(filePath, lineNo, promptArg, promptRaw, cursor, at);
-    const expr: Expr = {
-      kind: "prompt",
-      raw: promptRaw,
-      loc: stepLoc,
-      ...(returnsSchema !== undefined ? { returns: returnsSchema } : {}),
-      ...(returnsRef !== undefined ? { returnsRef } : {}),
-    };
-    return buildStep(expr, { bodyKind: "string" }, next);
+    const argAt = promptArgOffset(cursor, at, promptArg, promptCol);
+    const rest = promptArg.slice(promptRaw.length);
+    const tail = promptReturnsTail(cursor, at, rest, argAt + promptRaw.length, "string", inField);
+    const expr: Expr = { kind: "prompt", raw: promptRaw, loc: stepLoc, ...(tail.returns !== undefined ? { returns: tail.returns } : {}) };
+    return buildStep(expr, { bodyKind: "string" }, tail.next, tail.rest);
   }
 
   // --- Case 2b: Bare ${name} or ${name.field} interpolation ref ---
@@ -297,16 +186,11 @@ export function parsePromptStep(
       const refToken = promptArg.slice(0, closeIdx + 1);
       if (isJaiphInterpolationRef(refToken)) {
         const afterRef = promptArg.slice(closeIdx + 1);
-        const { returns: returnsSchema, returnsRef, next } = parseReturnsClause(filePath, lineNo, afterRef, cursor, at);
+        const argAt = promptArgOffset(cursor, at, promptArg, promptCol);
+        const { returns, next, rest } = promptReturnsTail(cursor, at, afterRef, argAt + closeIdx + 1, "body", inField);
         const raw = `"${refToken}"`;
-        const expr: Expr = {
-          kind: "prompt",
-          raw,
-          loc: stepLoc,
-          ...(returnsSchema !== undefined ? { returns: returnsSchema } : {}),
-          ...(returnsRef !== undefined ? { returnsRef } : {}),
-        };
-        return buildStep(expr, { bodyKind: "string" }, next);
+        const expr: Expr = { kind: "prompt", raw, loc: stepLoc, ...(returns !== undefined ? { returns } : {}) };
+        return buildStep(expr, { bodyKind: "string" }, next, rest);
       }
     }
   }
@@ -345,16 +229,11 @@ export function parsePromptStep(
     fail(filePath, 'prompt text must be a quoted string or """ block', lineNo, cursor.firstCol(at, identifier) || promptCol);
   }
 
-  const { returns: returnsSchema, returnsRef, next } = parseReturnsClause(filePath, lineNo, afterIdent, cursor, at);
+  const argAt = promptArgOffset(cursor, at, promptArg, promptCol);
+  const { returns, next, rest } = promptReturnsTail(cursor, at, afterIdent, argAt + identifier.length, "body", inField);
 
   // Store as "${identifier}" so the runtime interpolates the variable.
   const raw = `"\${${identifier}}"`;
-  const expr: Expr = {
-    kind: "prompt",
-    raw,
-    loc: stepLoc,
-    ...(returnsSchema !== undefined ? { returns: returnsSchema } : {}),
-    ...(returnsRef !== undefined ? { returnsRef } : {}),
-  };
-  return buildStep(expr, { bodyKind: "identifier", bodyIdentifier: identifier }, next);
+  const expr: Expr = { kind: "prompt", raw, loc: stepLoc, ...(returns !== undefined ? { returns } : {}) };
+  return buildStep(expr, { bodyKind: "identifier", bodyIdentifier: identifier }, next, rest);
 }

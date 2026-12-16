@@ -6,16 +6,6 @@ export interface SourceLoc {
 }
 
 /**
- * A reference to a named type: a local `type Review` (`{ name: "Review" }`) or
- * an imported `alias.Review` (`{ name: "Review", alias: "lib" }`). Stored on a
- * prompt's `returnsRef` when `returns` names a type instead of a quoted schema.
- */
-export interface TypeRef {
-  name: string;
-  alias?: string;
-}
-
-/**
  * Top-level `[export] type Name = <type_expr>` declaration. `type` is the shared
  * type grammar (`src/prompt-schema.ts`); a `type_ref` inside it is resolved by
  * the validator against local and imported-exported types. Type declarations are
@@ -46,10 +36,8 @@ export interface ScriptImportDef {
    * `--env KEY[=VALUE]`; script env is otherwise sterile (env-allowlist.ts).
    */
   use?: string[];
-  /** Optional flat returns schema (same rules as a named script's `returns`). */
-  returns?: string;
-  /** Optional `returns <TypeName>` reference (mutually exclusive with `returns`). */
-  returnsRef?: TypeRef;
+  /** Optional `returns <type_expr>` (same rules as a named script's `returns`). */
+  returns?: TypeExpr;
   loc: SourceLoc;
 }
 
@@ -154,8 +142,8 @@ export type Arg =
  *   `run async ref(...)` in capture position.
  * - `inline_script`: an inline-script call (`` 'body'(args) `` or fenced).
  * - `prompt`: a prompt body. `raw` carries the JSON-quoted prompt text (or `"${identifier}"`
- *   sugar) for the anonymous / identifier forms. `returns` carries an optional flat returns
- *   schema. When `name` is set the expression is a **named-prompt invocation**
+ *   sugar) for the anonymous / identifier forms. `returns` carries the optional `returns` type
+ *   (a record). When `name` is set the expression is a **named-prompt invocation**
  *   (`prompt foo(args)`): the body, `returns`, and `use` keys live on the module-level
  *   `PromptDef` named `foo`; `raw` is empty and `args` carries the call arguments.
  * - `match`: a `match <subject> { ... }` expression evaluated for its value.
@@ -170,7 +158,7 @@ export type Expr =
   | { kind: "literal"; raw: string }
   | { kind: "call"; callee: DefRef; args?: Arg[]; async?: boolean }
   | { kind: "inline_script"; lang?: string; body: string; args?: Arg[] }
-  | { kind: "prompt"; raw: string; loc: SourceLoc; returns?: string; returnsRef?: TypeRef; name?: string; args?: Arg[]; async?: boolean }
+  | { kind: "prompt"; raw: string; loc: SourceLoc; returns?: TypeExpr; name?: string; args?: Arg[]; async?: boolean }
   | { kind: "match"; match: MatchExprDef }
   | { kind: "shell"; command: string; loc: SourceLoc }
   | { kind: "bare_ref"; ref: DefRef }
@@ -210,9 +198,8 @@ export type Expr =
    * body is a def-like body: a `return` yields the next accumulator (not the
    * enclosing def's return), every path must return, and the returned value must
    * be assignable to `accType`. The fold's value has type `accType`: the last
-   * returned accumulator, or `init` for an empty source. `accTypeOptional` is set
-   * when the annotation was written `T?` (E_VALIDATE — the accumulator must be
-   * definite). `init` takes the same forms as a `??` default. `loc` is the `fold`
+   * returned accumulator, or `init` for an empty source. An `accType` written
+   * `T?` is an `optional` node (E_VALIDATE — the accumulator must be definite). `init` takes the same forms as a `??` default. `loc` is the `fold`
    * keyword.
    */
   | {
@@ -222,7 +209,6 @@ export type Expr =
       coalesce?: Coalesce;
       accName: string;
       accType: TypeExpr;
-      accTypeOptional?: boolean;
       init: CoalesceDefault;
       elemName: string;
       body: StepDef[];
@@ -384,16 +370,12 @@ export interface Def {
    * and, for the entry def, by the runtime. Each argument at a call site is
    * checked assignable to the parameter type, and the entry def parses each typed
    * argument from outside (`jaiph run` / `serve` / `jaiph mcp`) before the first
-   * step. Absent when no parameter is annotated.
+   * step. A parameter declared optional with a trailing `?` (`def f(x: T?)`,
+   * optional parameters) has an `optional` node as its type: it may be omitted
+   * when the def is invoked as an entry (`jaiph run` / `serve` / `jaiph mcp`);
+   * an omitted one is left unbound. Absent when no parameter is annotated.
    */
   paramTypes?: Record<string, TypeExpr>;
-  /**
-   * Names of parameters declared optional with a trailing `?` (`def f(x: T?)`,
-   * optional parameters). An optional parameter may be omitted when the def is
-   * invoked as an entry (`jaiph run` / `serve` / `jaiph mcp`); an omitted one is
-   * left unbound. Absent when no parameter is optional.
-   */
-  paramOptional?: string[];
   /**
    * Declared defaults for parameters written `name: T = default` (parameter
    * defaults), keyed by parameter name. The type is required (an untyped
@@ -412,16 +394,12 @@ export interface Def {
    * 6/11). `type` is the shared grammar (`src/prompt-schema.ts`); a `type_ref`
    * inside it is resolved by the validator. Every `return` in the body is checked
    * assignable to it, the body must definitely return, and a call site binds a
-   * value of this type. Absent for an untyped def (result is a string, as today).
+   * value of this type. An optional return (`def f(): T?`, optional values) is an
+   * `optional` node: the body may `return` a `T?` or a `T`, and a call yields an
+   * optional value that the caller must coalesce with `??`. Absent for an untyped
+   * def (result is a string, as today).
    */
   returnType?: TypeExpr;
-  /**
-   * Set when the declared return type is optional (`def f(): T?`, optional
-   * values). The body may `return` a `T?` or a `T`; a call to such a def yields
-   * an optional value that the caller must coalesce with `??`. Absent for a
-   * definite return type or an untyped def.
-   */
-  returnTypeOptional?: boolean;
   /** Optional workflow-scoped config (overrides module-level config for steps inside this workflow). */
   metadata?: DefMetadata;
   loc: SourceLoc;
@@ -441,18 +419,17 @@ export interface ScriptDef {
    */
   use?: string[];
   /**
-   * Optional flat returns schema (same rules as a prompt's `returns`). When set,
-   * the script's trimmed stdout must be exactly one JSON value matching the type;
-   * a call then yields a record of that type rather than a byte stream.
+   * Optional `returns <type_expr>`: a record or a list `[T]`, possibly through a
+   * type name. When set, the script's trimmed stdout must be exactly one JSON
+   * value matching the type; a call then yields a value of that type rather
+   * than a byte stream.
    */
-  returns?: string;
-  /** Optional `returns <TypeName>` reference (mutually exclusive with `returns`). */
-  returnsRef?: TypeRef;
+  returns?: TypeExpr;
   loc: SourceLoc;
 }
 
 /**
- * Module-level named prompt: `prompt name(params) [use KEY …] = <body> [returns "…"]`.
+ * Module-level named prompt: `prompt name(params) [use KEY …] = <body> [returns T]`.
  * Shares the module namespace with `script` / `def` / `const` / channels. Invoked with
  * `prompt name(args)` (a `prompt`-kind `Expr` carrying `name` + `args`), never with `run`.
  */
@@ -477,10 +454,8 @@ export interface PromptDef {
   comments: string[];
   /** JSON-quoted prompt body text (same shape as an anonymous prompt `Expr.raw`). */
   raw: string;
-  /** Optional flat returns schema (same rules as a step-level `returns`). */
-  returns?: string;
-  /** Optional `returns <TypeName>` reference (mutually exclusive with `returns`). */
-  returnsRef?: TypeRef;
+  /** Optional `returns <type_expr>`, a record (same rules as a step-level `returns`). */
+  returns?: TypeExpr;
   /**
    * Host env keys this prompt's agent subprocess requests (`use GITHUB_TOKEN`).
    * A key reaches the agent only when the operator also granted it with

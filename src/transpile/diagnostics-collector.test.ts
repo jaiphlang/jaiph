@@ -129,6 +129,7 @@ test("Diagnostics: throwing call-sites match the documented fatal allowlist", ()
     "src/diagnostics.ts",                          // legacy bridge
     "src/parse/core.ts",                           // parser fail()
     "src/parse/interpolation-check.ts",            // parse-time interpolation fail()
+    "src/parse/type-expr.ts",                      // type parser fail() (E_PARSE / E_VALIDATE)
     "src/cli/commands/test.ts",                    // test-file shape fatal
     "src/transpile/module-graph.ts",               // loader fatal
     "src/transpile/validate-string.ts",            // leaf helper (captured)
