@@ -127,6 +127,18 @@ function throwIfNotExported(
 }
 
 /**
+ * A call target `<name>.join` / `.split` / `.lines` on a name that is not an
+ * import alias is a field-path method with a malformed argument list (a
+ * well-formed one never reaches call validation): say what the method takes
+ * instead of "unknown import alias".
+ */
+const METHOD_ARITY_HINTS: ReadonlyMap<string, string> = new Map([
+  ["join", 'takes one separator, a double-quoted string or a name: .join(", ")'],
+  ["split", 'takes one separator, a double-quoted string or a name: .split(",")'],
+  ["lines", "takes no arguments: .lines()"],
+]);
+
+/**
  * Validates a reference: either it must resolve to one of the allowed kinds (expect mode),
  * or it must not resolve to workflow/script (bare send RHS mode).
  * Imported names are private unless listed in the module's exports.
@@ -189,6 +201,8 @@ export function validateRef(
   const [alias, importedName] = parts;
   const importedFile = ctx.importsByAlias.get(alias);
   if (!importedFile) {
+    const methodHint = METHOD_ARITY_HINTS.get(importedName);
+    if (methodHint) throw jaiphError(fp, line, col, "E_VALIDATE", `${alias}.${importedName}(…): ${methodHint}`);
     throw jaiphError(fp, line, col, "E_VALIDATE", expectSpec.unknownImportAlias(alias, ref.value));
   }
   const importedAst = ctx.importedAstCache.get(importedFile)!;

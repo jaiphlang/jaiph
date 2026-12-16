@@ -16,6 +16,10 @@ import type { Arg } from "../types";
 
 const INLINE_CAPTURE_RE = /\$\{([A-Za-z_][A-Za-z0-9_.]*\s*\([^}]*\))\}/g;
 
+/** Why a `.join` / `.split` separator holding `"` is rejected inside `${…}` (and values read as one). */
+const QUOTE_SEP_PROBLEM =
+  'a separator containing a double quote is not supported here; bind it to a const first (const dq = "\\"") and pass the name: .split(dq) / .join(dq)';
+
 export interface InlineCapture {
   ref: string;
   args?: Arg[];
@@ -35,6 +39,8 @@ export interface InlineCaptureMatch {
   body: string;
   /** Parsed call ref, or null when `body` is not a valid call. */
   ref: string | null;
+  /** Why `ref` is null, when more specific than "not a valid call". */
+  problem?: string;
   args?: Arg[];
 }
 
@@ -57,6 +63,13 @@ export function scanInlineCaptures(content: string): InlineCaptureMatch[] {
     // shape check so a join inside a triple-quoted string is recognised too.
     const probe = body.replace(/\\"/g, '"');
     if (matchLeadingJoinPath(probe) === probe) continue;
+    // A `.join` / `.split` path that only matches as written has a `\"` in its
+    // quoted separator; string text is `\"`-decoded before interpolation, so that
+    // separator cannot survive. Not a call: report it as the separator problem.
+    if (matchLeadingJoinPath(body) === body) {
+      matches.push({ index: m.index, length: m[0].length, body, ref: null, problem: QUOTE_SEP_PROBLEM });
+      continue;
+    }
     const call = parseCallRef(body);
     matches.push({
       index: m.index,
