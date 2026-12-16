@@ -23,7 +23,7 @@ This page is the authoritative syntactic reference for Jaiph: lexical rules, sta
 | Comment | A `#` runs to the end of the line. It opens a comment at the start of a line, or after whitespace following a complete statement or a block-opening `{` — anywhere outside a string, a `"""` block, or a script body (where `#` is literal text). `jaiph format` keeps a trailing comment, normalised to two spaces before the `#`. The same trailing `#` comment is allowed after a single-line `log` / `logerr` / `logwarn` / `fail` / `return` string (see the [validation catalog](#validation-catalog)). |
 | Blank line | Preserved between steps inside def bodies (as `blank_line` trivia). `jaiph format` collapses multiple consecutive body blanks to one and trims trailing blanks before `}`. Top-level blank lines are not preserved — the formatter emits one blank line between emitted sections. |
 | Shebang | A `#!` first line of the file is ignored by the parser. |
-| Number literal (`NUMBER`) | An integer or decimal, optionally negative: `7`, `0.5`, `-1`, `-0.5`. The `-` must touch the first digit. A `-` right after a name, a number, `)` or `]` (as in `a-1`) is an operator, not a sign, so arithmetic in a condition still reports `E_PARSE`. The same `NUMBER` is accepted in every number position: an `if` operand, a `??` default, a parameter default, a `const` value, and a test step. |
+| Number literal (`NUMBER`) | An integer or decimal, optionally negative: `7`, `0.5`, `-1`, `-0.5`. The `-` must touch the first digit. A `-` right after a name (other than `return`), a number, `)` or `]` (as in `a-1`) is an operator, not a sign, so arithmetic in a condition still reports `E_PARSE`. The same `NUMBER` is accepted in every number position: an `if` operand, a `??` default, a parameter default, a `const` value, a typed def's `return`, and a test step. |
 | Single-line string | Double-quoted `"…"`. Single-quoted strings are `E_PARSE`. Two escapes: `\"` includes a quote without ending the string, and `\$` writes a literal `$` (so `\${HOME}` is the text `${HOME}` and `\$5` is `$5`). Every other backslash stays as written, so `\n`, `\t`, and `\\` are **not** decoded. Use a `"""…"""` block for multi-line text. Config values, match patterns, and test-DSL strings used to decode `\n`, `\t`, and `\\`; those sequences are `E_PARSE` there for one release, so an old file fails loudly instead of changing meaning. |
 | Multiline string | Triple-quoted `"""…"""`. The opening `"""` must end the line; the closing `"""` must be on its own line. |
 | Script body (single-line) | Single quotes `'…'`, with an optional interpreter tag directly before the opening quote (`python3'…'`). No escapes: the first `'` closes. A body that needs `'` must use a fenced block. Jaiph `${identifier}` / `${identifier.field}` interpolation is `E_PARSE`; bash parameter expansion (for example `${var:-default}`) passes through. One-line backticks are `E_PARSE`. |
@@ -256,7 +256,7 @@ For the RHS forms, the immutable-binding rules, the `const name: type_expr = val
 
 ```ebnf
 return_stmt  = "return" return_value ;
-return_value = double_quoted_string | triple_quoted_block | "$" IDENT | "${" IDENT "}" | IDENT
+return_value = double_quoted_string | triple_quoted_block | "$" IDENT | "${" IDENT "}" | IDENT | NUMBER | "true" | "false"
              | call_ref | inline_script
              | "prompt" ( prompt_body | prompt_call ) [ returns_clause ]
              | "match" IDENT "{" { match_arm } "}" | record_lit | array_lit | comprehension | fold ;

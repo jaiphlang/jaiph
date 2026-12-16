@@ -1751,7 +1751,8 @@ export class NodeWorkflowRuntime {
           // result is in scope when its typed value is read.
           const retIr = await this.interpolateWithCaptures(decoded, scope);
           if (!retIr.ok) return this.mergeStepResult(accOut, accErr, retIr.result);
-          const rec = this.recordForWholeInterp(scope, decoded);
+          // `return 3` / `return false` (a typed def only, by the validator) carries its JSON value.
+          const rec = literalScalar(value.raw) ?? this.recordForWholeInterp(scope, decoded);
           returnValue = retIr.value;
           return this.mergeStepResult(accOut, accErr, {
             status: 0,

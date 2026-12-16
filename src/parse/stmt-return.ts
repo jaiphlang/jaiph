@@ -24,6 +24,7 @@ import {
   dottedReturnToQuotedString,
   isBareDottedIdentifierReturn,
   isBareIdentifierReturn,
+  isScalarLiteralSource,
 } from "./workflow-return-dotted";
 
 /** `return prompt …`: the prompt expression, with its body trivia moved onto it. */
@@ -153,13 +154,13 @@ export function tryParseReturn(c: BlockCtx): BlockResult | null {
   if (returnValue.startsWith("'")) {
     fail(c.filePath, SINGLE_QUOTE_MESSAGE, c.innerNo, retLoc.col);
   }
-  if (/^[0-9]+$/.test(returnValue) || returnValue === "$?") {
-    fail(
-      c.filePath,
-      'bash exit codes are only valid in scripts; use return "..." for a workflow value',
-      c.innerNo,
-      retLoc.col,
-    );
+  // A number / `true` / `false` is stored verbatim (like `const v: number = 3`);
+  // the validator requires a `: number` / `: boolean` def, so a bare `return 0` in an untyped def still fails.
+  if (isScalarLiteralSource(returnValue)) {
+    return { step: { type: "return", value: { kind: "literal", raw: returnValue }, loc: retLoc }, next: c.cursor.next(c.at) };
+  }
+  if (returnValue === "$?") {
+    fail(c.filePath, 'bash exit codes are only valid in scripts; use return "..." for a workflow value', c.innerNo, retLoc.col);
   }
   if (
     returnValue.startsWith('"') ||

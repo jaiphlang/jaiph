@@ -3856,3 +3856,28 @@ This logs `["shadow"]` and `branch`; it should log `["outer"]` and `outer`. The 
 - Existing nested-def tests (`node-workflow-runtime.literal-scalar-type.test.ts`, the nested-def runtime and validator tests) still pass.
 - docs/language.md "Nested def" states the rule in one or two sentences.
 - `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh` pass. Unreleased CHANGELOG entry.
+
+## A mock def can return a number or boolean literal, and its return is checked against the real def
+
+Completed: 2026-12-16
+
+### Current behavior
+
+For `def flag(): boolean` (and `: number`, or a record type with such fields), a `.test.jh` mock cannot return a literal of that type:
+
+- `mock def m.flag() { return false }` passes validation, although in a normal def `return false` is `unknown identifier "false"`. At run time it fails `root expected boolean, got string`.
+- `return "true"` / `return "3"` fail the same way at run time.
+- The only working forms are indirect: `const r = { n: 3 }` then `return r.n`, or a typed `const`.
+- The validator does not check a mock def body's `return` against the real def's declared return type, so these mismatches surface only when the test runs.
+- docs/testing.md says nothing about it.
+
+### Required behavior
+
+- A mock def's body is validated with the real def's parameter types (already done) and its return type: every `return` must be assignable to the real def's declared return, with the same messages a normal typed def gives.
+- A bare `true` / `false` / number literal in `return` is accepted where the return type (or the field) is `boolean` / `number`, in mocks and in normal typed defs alike, and binds the JSON value. Decide whether `return 3` / `return false` becomes valid in every typed def (preferred, matching `const v: number = 3`) and document it; untyped defs keep returning text.
+- docs/testing.md shows a mock returning a boolean and a number.
+
+### Acceptance
+
+- `.test.jh` cases: a mock returning `false`, `3`, and `{ ok: true, n: 2 }` for typed defs pass; a mock returning `"x"` for `: boolean` is `E_VALIDATE` at compile time.
+- `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh` pass. Unreleased CHANGELOG entry.

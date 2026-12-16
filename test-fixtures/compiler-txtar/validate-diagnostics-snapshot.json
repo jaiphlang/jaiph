@@ -1196,6 +1196,24 @@
       "message": "\"m\" is optional; write m ?? <default>"
     }
   ],
+  "validate-errors.txt > return with bare number rejected in untyped def": [
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "def \"main\" has no return type, so return 0 needs one: def main(…): number; or return \"0\" for text"
+    }
+  ],
+  "validate-errors.txt > return with bare boolean rejected in untyped def": [
+    {
+      "file": "input.jh",
+      "line": 2,
+      "col": 3,
+      "code": "E_VALIDATE",
+      "message": "def \"main\" has no return type, so return false needs one: def main(…): boolean; or return \"false\" for text"
+    }
+  ],
   "validate-errors-multi-module.txt > duplicate import alias": [
     {
       "file": "main.jh",

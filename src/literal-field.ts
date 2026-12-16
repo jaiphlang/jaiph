@@ -21,6 +21,11 @@ const NUMBER_RE = /^-?\d+(?:\.\d+)?$/;
 // A bare / dotted / indexed field path value (`r.a.b`, `xs[0]`, `xs.length`).
 const REF_RE = new RegExp(`^${FIELD_PATH_SRC}$`);
 
+/** True for an unquoted number (`3`, `-1`, `0.5`) or `true` / `false` source. */
+export function isScalarLiteralSource(raw: string): boolean {
+  return raw === "true" || raw === "false" || NUMBER_RE.test(raw);
+}
+
 /** Classify a scalar literal field's raw source (`"approve"`, `1`, `true`, `r.a.b`). */
 export function classifyLiteralField(raw: string): LiteralField | null {
   if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {

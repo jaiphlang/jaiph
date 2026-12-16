@@ -2498,13 +2498,6 @@ export def main() {
   send helper() -> c
 }
 
-=== return with bash exit code rejected in workflow
-# @expect error E_PARSE "bash exit codes are only valid in scripts; use return" @2:3
---- input.jh
-export def main() {
-  return 0
-}
-
 === return with bash dollar-question rejected in workflow
 # @expect error E_PARSE "bash exit codes are only valid in scripts; use return" @2:3
 --- input.jh

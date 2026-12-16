@@ -1688,3 +1688,23 @@ def on(p: Stage, mode: "fast" | "slow", tag: string?) {
   }
   log "x"
 }
+
+=== typed def returns number and boolean literals
+# @expect ok
+--- input.jh
+type R = { ok: boolean, n: number }
+def flag(): boolean {
+  return false
+}
+def num(): number {
+  return -1.5
+}
+def maybe(): number? {
+  return 3
+}
+def rec(): R {
+  return { ok: true, n: 2 }
+}
+export def main() {
+  log "x"
+}

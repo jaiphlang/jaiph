@@ -8,7 +8,7 @@ import { constRecordType, isBooleanType, optionalUseMessage, resolveForSource, r
 import { checkFoldInit, checkFoldReturn, expandFoldAccType, foldElementType, rejectAsyncInFold } from "./validate-fold";
 import { checkParamDefault } from "./validate-param-default";
 import { validateDefConfig } from "./validate-config";
-import { annotationName, checkTypedReturn, constLiteralType, matchRecordType, unwrapOptional } from "./validate-const-type";
+import { annotationName, checkTypedReturn, checkUntypedScalarReturn, constLiteralType, matchRecordType, unwrapOptional } from "./validate-const-type";
 // Re-exported so `validate.ts` reaches it through an already-imported module (fan-out cap).
 export { moduleConstTypes } from "./validate-const-type";
 import {
@@ -185,6 +185,8 @@ export function validateDef(
   definiteConsts = false,
   /** A nested def's view of the enclosing names' types, snapshot at the `def` line (the runtime binds them typed). */
   inheritedTypes?: Pick<LexScope, "recordTypes" | "optionalTypes" | "numberVars">,
+  /** A `mock def` body carries its real def's types pre-expanded; this keeps the real return type's name in messages. */
+  returnTypeLabel?: string,
 ): void {
   const { baseCtx, moduleScripts, moduleConstTypes, resolvePromptReturnType, resolveScriptReturnType, resolveDefReturnType, resolveDefReturnOptional } = mod;
   const diag = baseCtx.diag;
@@ -198,7 +200,7 @@ export function validateDef(
   let returnTypeName = "";
   const returnSlot = def.returnType !== undefined ? unwrapOptional(def.returnType) : undefined;
   if (returnSlot !== undefined) {
-    returnTypeName = annotationName(returnSlot.type);
+    returnTypeName = returnTypeLabel ?? annotationName(returnSlot.type);
     const expanded = expandType(returnSlot.type, filePath, typeWorld);
     if (!expanded.ok) {
       const at = errorAt(expanded.error).at ?? def.loc;
@@ -330,9 +332,9 @@ export function validateDef(
         }
       }
     }
-    if (returnTarget !== undefined) {
-      diag.capture(() => checkTypedReturn(diag, filePath, def.name, returnTypeName, s, returnTarget!, litCtxFor(scope)));
-    }
+    // A typed def checks against `T`; an untyped one returns text, so a bare number / boolean needs a type.
+    if (returnTarget !== undefined) diag.capture(() => checkTypedReturn(diag, filePath, def.name, returnTypeName, s, returnTarget!, litCtxFor(scope)));
+    else if (returnSlot === undefined) diag.capture(() => checkUntypedScalarReturn(diag, filePath, def.name, s));
   };
 
   const descend = (
