@@ -12,11 +12,11 @@ import { classifyLiteralField } from "../literal-field";
 import { validateDottedRef } from "./validate-field-path";
 import { validateDotFieldRefs, validateInlineStringCaptures } from "./validate-step-helpers";
 import { validateSimpleInterpolationIdentifiers } from "./validate-string";
-import { validateComprehension } from "./validate-comprehension";
+import { validateComprehension, validateCondition } from "./validate-comprehension";
 import type { ValidatorCtx } from "./validate-step-ctx";
 
 export { validateMatchArmTypes, validateTypedCallArgs, validateTypedChannelSend } from "./validate-call-params";
-export { validateComprehension };
+export { validateComprehension, validateCondition };
 
 type ValidateValue = (v: Expr, loc: { line: number; col: number }, ctx: ValidatorCtx) => void;
 

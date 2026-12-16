@@ -19,6 +19,14 @@
               "type": "say"
             }
           ],
+          "cond": {
+            "operand": {
+              "kind": "string_literal",
+              "value": "a"
+            },
+            "operator": "==",
+            "subject": "kind"
+          },
           "elseBody": [
             {
               "body": [
@@ -31,6 +39,14 @@
                   "type": "say"
                 }
               ],
+              "cond": {
+                "operand": {
+                  "kind": "string_literal",
+                  "value": "b"
+                },
+                "operator": "==",
+                "subject": "kind"
+              },
               "elseBody": [
                 {
                   "level": "log",
@@ -41,21 +57,9 @@
                   "type": "say"
                 }
               ],
-              "operand": {
-                "kind": "string_literal",
-                "value": "b"
-              },
-              "operator": "==",
-              "subject": "kind",
               "type": "if"
             }
           ],
-          "operand": {
-            "kind": "string_literal",
-            "value": "a"
-          },
-          "operator": "==",
-          "subject": "kind",
           "type": "if"
         }
       ]
@@ -78,6 +82,14 @@
               "type": "say"
             }
           ],
+          "cond": {
+            "operand": {
+              "kind": "string_literal",
+              "value": "ok"
+            },
+            "operator": "==",
+            "subject": "status"
+          },
           "elseBody": [
             {
               "body": [
@@ -90,6 +102,14 @@
                   "type": "say"
                 }
               ],
+              "cond": {
+                "operand": {
+                  "kind": "string_literal",
+                  "value": "warn"
+                },
+                "operator": "==",
+                "subject": "status"
+              },
               "elseBody": [
                 {
                   "body": [
@@ -102,6 +122,14 @@
                       "type": "say"
                     }
                   ],
+                  "cond": {
+                    "operand": {
+                      "kind": "string_literal",
+                      "value": "down"
+                    },
+                    "operator": "==",
+                    "subject": "status"
+                  },
                   "elseBody": [
                     {
                       "level": "log",
@@ -112,30 +140,12 @@
                       "type": "say"
                     }
                   ],
-                  "operand": {
-                    "kind": "string_literal",
-                    "value": "down"
-                  },
-                  "operator": "==",
-                  "subject": "status",
                   "type": "if"
                 }
               ],
-              "operand": {
-                "kind": "string_literal",
-                "value": "warn"
-              },
-              "operator": "==",
-              "subject": "status",
               "type": "if"
             }
           ],
-          "operand": {
-            "kind": "string_literal",
-            "value": "ok"
-          },
-          "operator": "==",
-          "subject": "status",
           "type": "if"
         }
       ]

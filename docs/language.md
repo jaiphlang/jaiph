@@ -135,7 +135,7 @@ There are nine `StepDef` variants. A body line that is not one of these statemen
 | `return` | `return <expr>` | Set the managed return value. In a [typed def](#def-return-types) the value is checked assignable to the declared return type. |
 | `send` | `send <expr> -> channel` | Enqueue a payload on a channel for the current def context. |
 | `say` | `log` / `logerr` / `logwarn` / `fail` | `level: "log"` / `"logerr"` / `"logwarn"` / `"fail"`. `level: "fail"` aborts with the message. |
-| `if` | `if <subject> <op> <operand> { … } [ else if … { … } ]* [ else { … } ]` | Conditional block. |
+| `if` | `if <condition> { … } [ else if <condition> { … } ]* [ else { … } ]` | Conditional block. A condition is one or more comparisons joined with `&&` / `\|\|`, grouped with parentheses; see [`if`](#if-conditional-guard). |
 | `for_each` | `for <iter> in <source> { … }` | Iterate the elements of an array source (`[T]`). A string source is `E_VALIDATE`. See [`for`](#for-iterate-the-elements-of-an-array). |
 | `local_decl` | nested `script` / `def` / named `prompt` | A [nested declaration](#nested-declarations) local to the enclosing def (sequential, not hoisted). Nested `const` stays a `const` step. |
 | `trivia` | comments, blank lines | Formatter-only. Skipped by the runtime and validator. |
@@ -665,13 +665,24 @@ if status == "ok" {
 } else {
   logerr "unhealthy: ${status}"
 }
+
+if (r.kind == "src" || r.kind == "test") && is_ready(r) == true {
+  log "ready"
+} else if !(r.score < limit(r)) {
+  log "good enough"
+}
 ```
+
+A condition is one comparison, `<subject> <op> <operand>`, or several combined with `&&`, `||`, `!( … )`, and parentheses.
 
 | Aspect | Rule |
 |---|---|
 | Subject | Bare identifier or deep record field access `r.a.b.c` (including `xs.length` and a `?? <default>` coalesce). Comparing an enum-typed field against a literal checks the literal, and comparing a whole record / array is `E_VALIDATE` — see [Dot notation](#prompt-agent-interaction). |
+| Call subject | A call to a def or script (local, imported `alias.name`, or nested), with the same argument rules as a call statement: `if is_src(f) == true`. The call's static return type picks the operators, exactly as for a field of that type: `boolean` takes `== true` / `== false` / `!=`, `number` the numeric operators, `string` or an enum the string and regex operators (enum literals are checked). A record or array return is `E_VALIDATE`; bind it to a `const` and compare a field. An untyped call is a string. A `T?` return needs `?? <default>` (`if pick(r) ?? "none" == "a"`). A call returning `number` may also sit on the right of `<` / `<=` / `>` / `>=` (`if r.n < limit(x)`). |
+| Combining | `&&` binds tighter than `\|\|`, so `a \|\| b && c` means `a \|\| (b && c)`. Parentheses group to any depth: `if (a == "x" \|\| b == "y") && c(z) == true`. `!` negates a parenthesized group only, as in `if !(a == "x" \|\| b == "y")`. `!` before a bare comparison (`!a == "x"`) is `E_PARSE` with a hint to add parentheses. `!=` is unchanged. `jaiph format` writes one space around `&&` / `\|\|` and none inside parentheses or after `!`. |
+| Evaluation | Left to right, with short-circuiting: once the left side of `&&` is false, or the left side of `\|\|` is true, the right side does not run, and neither does any call in it. A call that runs is a step: it appears in the run tree where the `if` is, with its real name (`script is_src`, `def ready`). A failing call fails the `if` the way a failing call statement fails. A call skipped by short-circuit leaves no node. |
 | Operators | `==`, `!=` with a double-quoted string, a number, or `true` / `false`; `=~`, `!~` with `/regex/`; `<`, `<=`, `>`, `>=` with a number. Numeric operators compare as JSON numbers (so `1.0 == 1`), and both sides must be statically `number` or it is `E_VALIDATE` (`"r.title" is a string; < compares numbers`). A number operand is a literal (`7`, `0.5`, `-1`); `<` / `<=` / `>` / `>=` also take a `number`-typed name or field path on the right (`if r.a < r.b`), while `==` / `!=` take a number literal only (a bare name stays `E_PARSE`). An optional side needs `?? <default>`. There is no arithmetic (`+ - * /` is `E_PARSE`: `arithmetic is not supported; compute it in a script`) — compute values in a `script`. Mixing an operator with the wrong operand kind is `E_PARSE`. |
-| Booleans | `==` and `!=` take `true` or `false` when the subject is statically `boolean` (`if r.ok == true`, `if r.ok != false`). Any other subject is `E_VALIDATE`, and the message names its type (`"r.id" is a string; == true compares booleans`). An optional boolean needs `?? <default>`, e.g. `if r.done ?? false == true`. Comparing a `boolean` subject with a string literal is also `E_VALIDATE` (`"r.ok" is a boolean; compare it with true or false, not a string: r.ok == true`). An untyped (string) subject still compares with string literals. A condition has no truthiness, so a bare `if r.ok {` is `E_PARSE`, and the message suggests `if r.ok == true {`. |
+| Booleans | `==` and `!=` take `true` or `false` when the subject is statically `boolean` (`if r.ok == true`, `if r.ok != false`). Any other subject is `E_VALIDATE`, and the message names its type (`"r.id" is a string; == true compares booleans`). An optional boolean needs `?? <default>`, e.g. `if r.done ?? false == true`. Comparing a `boolean` subject with a string literal is also `E_VALIDATE` (`"r.ok" is a boolean; compare it with true or false, not a string: r.ok == true`). An untyped (string) subject still compares with string literals. A condition has no truthiness, so a bare `if r.ok {` or `if is_src(f) {` is `E_PARSE`, alone or inside `&&` / `\|\|`, and the message suggests `== true`. Booleans are always compared explicitly. |
 | `else` / `else if` | Optional. `} else {` and each `} else if <cond> {` must be on a single line (the closing `}` of the previous arm and the keyword share the line). An `else if` chain of any depth is sugar that desugars to nested `if`/`else`; each `else if` uses the same condition grammar as `if`. An empty `else if` body, an `else if` without a condition, or an `else if` split onto its own line is `E_PARSE`. |
 | Value production | `if` is a statement. For value branching use `match`. |
 | Async handles | Resolved before the comparison. |
@@ -783,7 +794,7 @@ export def main(r) {
 }
 ```
 
-The grammar is `[ <element> for <name> in <source> [ if <subject> <op> <operand> ] ]`.
+The grammar is `[ <element> for <name> in <source> [ if <condition> ] ]`, where `<condition>` is the [`if` condition](#if-conditional-guard).
 The loop variable is scoped to the comprehension, and a comprehension is allowed
 wherever an array literal is: `const`, `return`, call arguments, record-literal
 fields, and `send`. In a call argument or `send` payload the element is data only
@@ -796,9 +807,9 @@ a call, a prompt, or `async` plus a call or prompt.
 | Result type | `[T]`, where `T` is the element's static type. An array cannot hold an absent value, so a `T?` element (an optional field or an index) is `E_VALIDATE` unless coalesced: `[f.owner ?? "-" for f in xs]`. With an annotation (`const xs: [Item] = […]`) the result is checked like an array literal. |
 | Source | Must be an array, exactly like a block [`for`](#for-iterate-the-elements-of-an-array). An optional array source needs `?? []`. |
 | Element | Anything a record-literal field can hold: a field path, a `??` coalesce, a literal, a record or array literal, a string with interpolation, a call, or `async` plus a call / prompt. |
-| Filter | Reuses the [`if` condition](#if-conditional-guard) exactly — string / number / `true` / `false` `==` `!=`, regex `=~` `!~`, and numeric `<` `<=` `>` `>=` (`[i.note for i in r.issues if i.severity >= 3]`, `[x.id for x in xs if x.ok == true]`) — with the loop variable in scope. A filtered-out element runs no step. |
-| Sequential | Without `async`, elements run in input order. Each kept element is its own node in the run tree labelled with its index (`[0]`, `[1]`, …); the element's call / prompt runs as that node's only child and **keeps its real name** (`[0]` → `script review`), so names and the index both survive in the progress tree, `run_summary.jsonl` (the `[i]` node carries an `index`), OTEL spans, and serve run trees. A filtered-out index runs no node. An empty source gives `[]`. |
-| Per-element `async` | `[async f(x) for x in xs]` follows the join rules of [async record-literal fields](#record-literals): every branch starts in input order, the comprehension waits for all of them (no cancellation), results stay in input order, and a failure reports the first failing element by index. Each element still gets its own `[i]` node with the named call as its child. The filter runs before an element starts. `catch` / `recover` on the step is disallowed, as for literals. |
+| Filter | Reuses the [`if` condition](#if-conditional-guard) exactly — string / number / `true` / `false` `==` `!=`, regex `=~` `!~`, and numeric `<` `<=` `>` `>=` (`[i.note for i in r.issues if i.severity >= 3]`, `[x.id for x in xs if x.ok == true]`) — with the loop variable in scope. The loop variable is in scope in every part of a combined filter, including call arguments: `[f.path for f in r.files if is_src(f) == true && f.size > 0]`. A filter without a call runs before its element starts, and a filtered-out element runs no step. A filter that calls a def or script runs inside the element's `[i]` node, so its calls are that node's children. A filtered-out element then keeps its `[i]` node, holding only the filter's calls. A failing filter call fails the comprehension at that element. |
+| Sequential | Without `async`, elements run in input order. Each kept element is its own node in the run tree labelled with its index (`[0]`, `[1]`, …); the element's call / prompt runs as that node's only child and **keeps its real name** (`[0]` → `script review`), so names and the index both survive in the progress tree, `run_summary.jsonl` (the `[i]` node carries an `index`), OTEL spans, and serve run trees. A filtered-out index runs no node, unless the filter calls a def or script (see Filter). An empty source gives `[]`. |
+| Per-element `async` | `[async f(x) for x in xs]` follows the join rules of [async record-literal fields](#record-literals): every branch starts in input order, the comprehension waits for all of them (no cancellation), results stay in input order, and a failure reports the first failing element by index. Each element still gets its own `[i]` node with the named call as its child. A filter without a call runs before an element starts; a filter with a call runs first inside the element's branch. `catch` / `recover` on the step is disallowed, as for literals. |
 | Concurrency | At most [`run.max_async`](configuration.md#concurrency-cap-for-async-branches) branches run at once. |
 | Allowed in | `const`, `return`, call arguments, record-literal fields, `send`. |
 

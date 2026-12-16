@@ -1,12 +1,14 @@
-// Numeric / string / boolean / regex comparison for `if` and comprehension-filter
-// conditions, the `match` arm predicate, and the suffix (`.join(sep)` / `.length` / bare) of a `${[ … ]}` comprehension
+// `if` / comprehension-filter condition evaluation (`&&` / `||` short-circuit,
+// `!( … )`, calls run through the interpreter's `CondHost`) and its numeric /
+// string / boolean / regex comparison, the `match` arm predicate, and the suffix (`.join(sep)` / `.length` / bare) of a `${[ … ]}` comprehension
 // interpolation. Split out of `node-workflow-runtime.ts` (analyzability line cap);
 // these are pure given a subject-value resolver, so the runtime passes a closure.
 
-import type { CondOperand, CondOperator, MatchPatternDef } from "../../types";
+import type { CoalesceDefault, CondCall, CondCompare, CondOperand, CondOperator, Condition, MatchPatternDef } from "../../types";
 import type { ParsedStringComprehension } from "../../parser";
 import { canonicalText, type RecordValue } from "./schema";
 import type { StepResult } from "./runtime-mock";
+import type { FieldResult } from "./build-literal";
 
 /**
  * Evaluate an `if` / comprehension-filter comparison against a resolved subject
@@ -52,26 +54,88 @@ export function patternMatches(pattern: MatchPatternDef, subject: string): boole
   return pattern.patterns.some((p) => patternMatches(p, subject));
 }
 
-type SubjectResolve = (path: string) => Promise<{ ok: true; value: string } | { ok: false; result: StepResult }>;
+type Fail = { ok: false; result: StepResult };
+type Value = { ok: true; value: string } | Fail;
 
 /**
- * Whether an `if` / filter condition holds. A `number_ref` operand is resolved to its
- * canonical value (then to a JSON number) through `resolveRef` before the comparison;
- * a numeric literal carries its own value; string / regex operands need no right value.
+ * The run-time side of a condition, bound to one scope by the interpreter:
+ * `subject` reads a name / field-path subject (or its `??` coalesce), `ref` a
+ * `number_ref` operand, `call` runs a def / script call as a step (its forced
+ * value, `absent` for a `: T?` def that returned nothing), and `coalesceDefault`
+ * evaluates a `??` default.
  */
-export async function conditionHolds(
-  operator: CondOperator,
-  operand: CondOperand,
-  value: string,
-  resolveRef: SubjectResolve,
-): Promise<{ ok: true; met: boolean } | { ok: false; result: StepResult }> {
-  if (operand.kind === "number_ref") {
-    const r = await resolveRef(operand.path);
-    if (!r.ok) return { ok: false, result: r.result };
-    return { ok: true, met: conditionMet(operator, operand, value, Number(r.value)) };
+export interface CondHost {
+  subject(c: CondCompare): Promise<Value>;
+  ref(path: string): Promise<Value>;
+  call(call: CondCall): Promise<{ ok: true; value: string; absent: boolean } | Fail>;
+  coalesceDefault(d: CoalesceDefault): Promise<Value>;
+}
+
+/**
+ * Whether an `if` / filter condition holds. `&&` / `||` evaluate left to right
+ * and short-circuit: the right side (and any call in it) does not run once the
+ * left side decides. A failing call or subject read fails the condition.
+ */
+export async function evalCondition(cond: Condition, host: CondHost): Promise<{ ok: true; met: boolean } | Fail> {
+  if (!("kind" in cond)) return evalCompare(cond, host);
+  if (cond.kind === "and" || cond.kind === "or") {
+    const left = await evalCondition(cond.left, host);
+    if (!left.ok || left.met === (cond.kind === "or")) return left;
+    return evalCondition(cond.right, host);
   }
-  const rhs = operand.kind === "number" ? Number(operand.raw) : undefined;
-  return { ok: true, met: conditionMet(operator, operand, value, rhs) };
+  const inner = await evalCondition(cond.cond, host);
+  if (!inner.ok || cond.kind === "group") return inner;
+  return { ok: true, met: !inner.met };
+}
+
+/**
+ * Run a comprehension element after its call-bearing `filter` (inside the
+ * element's `[i]` node, so the filter's calls are that node's children): a false
+ * filter yields an absent (dropped) element, a failing one the element's failure.
+ */
+export async function whenFilterHolds(
+  filter: Condition | undefined,
+  host: CondHost,
+  run: () => Promise<FieldResult>,
+): Promise<FieldResult> {
+  if (filter) {
+    const keep = await evalCondition(filter, host);
+    if (!keep.ok) return { ok: false, result: keep.result, output: "" };
+    if (!keep.met) return { ok: true, absent: true, output: "" };
+  }
+  return run();
+}
+
+/** True when a condition calls a def / script anywhere (so evaluating it runs steps). */
+export function conditionHasCall(cond: Condition): boolean {
+  if (!("kind" in cond)) return cond.call !== undefined || cond.operand.kind === "number_call";
+  if (cond.kind === "and" || cond.kind === "or") return conditionHasCall(cond.left) || conditionHasCall(cond.right);
+  return conditionHasCall(cond.cond);
+}
+
+/**
+ * One comparison: resolve the subject (a call runs first; an absent `T?` result
+ * takes its `??` default), then the right side (a `number_ref` / `number_call` is
+ * resolved to a JSON number), then compare.
+ */
+async function evalCompare(c: CondCompare, host: CondHost): Promise<{ ok: true; met: boolean } | Fail> {
+  let subject: Value;
+  if (c.call) {
+    const r = await host.call(c.call);
+    subject = r.ok && r.absent && c.coalesce ? await host.coalesceDefault(c.coalesce.default) : r;
+  } else {
+    subject = await host.subject(c);
+  }
+  if (!subject.ok) return subject;
+  let rhs: number | undefined;
+  if (c.operand.kind === "number_ref" || c.operand.kind === "number_call") {
+    const r = c.operand.kind === "number_ref" ? await host.ref(c.operand.path) : await host.call(c.operand.call);
+    if (!r.ok) return r;
+    rhs = Number(r.value);
+  } else if (c.operand.kind === "number") {
+    rhs = Number(c.operand.raw);
+  }
+  return { ok: true, met: conditionMet(c.operator, c.operand, subject.value, rhs) };
 }
 
 /**

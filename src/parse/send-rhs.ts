@@ -42,7 +42,7 @@ export function parseSendRhs(
     const toks = [...lex(t, filePath, { startAt: { line: lineNo, col } })];
     // `send [ <expr> for x in xs … ] -> channel` is a comprehension (data-only element).
     const value = tokensAreComprehension(toks)
-      ? parseComprehensionFromTokens(toks, t, filePath)
+      ? parseComprehensionFromTokens(toks, t, filePath, parseCallRef)
       : parseDataLiteralTokens(toks, filePath);
     return { value, next: defaultNext };
   }

@@ -15,7 +15,7 @@ import {
   scanInlineCaptures,
   shebangForLang,
 } from "../../parser";
-import type { Arg, CatchBody, Coalesce, CondOperand, CondOperator, Def, DefMetadata, Expr, LocalDecl, MatchExprDef, PromptDef, StepDef, TypeRef } from "../../types";
+import type { Arg, CatchBody, Coalesce, Condition, Def, DefMetadata, Expr, LocalDecl, MatchExprDef, PromptDef, StepDef, TypeRef } from "../../types";
 import {
   executePrompt,
   modelForStepEvent,
@@ -35,7 +35,7 @@ import type { PathHop } from "../../field-path";
 import { parseReturnsSchema, type SchemaField, type TypeExpr } from "../../prompt-schema";
 import { buildLiteralValue, buildFieldValue, buildModuleConsts, moduleConstRecords, RECLIT_FIELD_CAPTURE, type LiteralBuildHost, type BuildResult, type FieldResult, type ModuleConsts } from "./build-literal";
 import { runIndexGroup, foldRoundOutcome, comprehensionElementOutcome, type IndexGroupOutcome } from "./run-index-group";
-import { conditionHolds, patternMatches } from "./condition-eval";
+import { conditionHasCall, evalCondition, patternMatches, whenFilterHolds, type CondHost } from "./condition-eval";
 import {
   decodeCallArgLiteral,
   interpolate,
@@ -1436,33 +1436,33 @@ export class NodeWorkflowRuntime {
     element: Extract<Expr, { kind: "call" | "prompt" }>,
     index: number,
     io: StepIO | undefined,
+    callFilter: Condition | undefined,
   ): Promise<FieldResult> {
     this.literalAsyncIndex += 1;
     return this.runInAsyncBranch(this.literalAsyncIndex, () =>
       this.withAsyncSlot(scope.filePath, () =>
         this.indexGroup("comprehension", index, comprehensionElementOutcome, () =>
-          this.runAsyncProducer(scope, element, io).then((r) =>
-            r.ok ? { ok: true as const, value: r.record !== undefined ? r.record : r.value, output: r.output } : r,
+          whenFilterHolds(callFilter, this.conditionHost(scope), () =>
+            this.runAsyncProducer(scope, element, io).then((r) =>
+              r.ok ? { ok: true as const, value: r.record !== undefined ? r.record : r.value, output: r.output } : r,
+            ),
           ),
         ),
       ),
     );
   }
 
-  /** Evaluate a comprehension `if` filter in the iteration scope: true keeps the element. */
-  private async evalComprehensionFilter(
-    scope: Scope,
-    filter: Extract<Expr, { kind: "comprehension" }>["filter"],
-  ): Promise<{ ok: true; keep: boolean } | { ok: false; result: StepResult }> {
-    if (!filter) return { ok: true, keep: true };
-    const resolved = filter.coalesce
-      ? await this.resolveCoalesce(scope, filter.coalesce).then((r) =>
-          r.ok ? { ok: true as const, value: r.value } : { ok: false as const, result: r.result })
-      : await this.resolveSubjectValue(scope, filter.subject);
-    if (!resolved.ok) return { ok: false, result: resolved.result };
-    const held = await conditionHolds(filter.operator, filter.operand, resolved.value, (p) => this.resolveSubjectValue(scope, p));
-    if (!held.ok) return { ok: false, result: held.result };
-    return { ok: true, keep: held.met };
+  /** A condition's run-time host over `scope`: subjects read from it, calls run as steps in it. */
+  private conditionHost(scope: Scope): CondHost {
+    return {
+      subject: (c) => (c.coalesce ? this.resolveCoalesce(scope, c.coalesce) : this.resolveSubjectValue(scope, c.subject)),
+      ref: (path) => this.resolveSubjectValue(scope, path),
+      call: async (call) => {
+        const r = await this.executeRunRef(scope, call.callee.value, call.args);
+        return r.status !== 0 ? { ok: false, result: r } : { ok: true, value: forceValue(r), absent: r.returnAbsent === true };
+      },
+      coalesceDefault: (d) => this.resolveCoalesceDefault(scope, d),
+    };
   }
 
   /**
@@ -1487,19 +1487,24 @@ export class NodeWorkflowRuntime {
     // below awaits every branch; a plain element runs now, labelled `[i]`.
     const pending: Promise<FieldResult>[] = [];
     let syncFail: StepResult | undefined;
+    // A filter that calls a def / script runs inside each element's `[i]` node (its
+    // calls are that node's children); any other filter is evaluated before the
+    // element starts, so a filtered-out element runs no step and has no node.
+    const callFilter = expr.filter && conditionHasCall(expr.filter) ? expr.filter : undefined;
     for (let i = 0; i < src.elements.length && !syncFail; i += 1) {
       const iterScope = this.bindIterVar(scope, expr.iterVar, src.elements[i]!);
-      // The filter is evaluated before the element starts; a filtered-out element runs no step.
-      const keep = await this.evalComprehensionFilter(iterScope, expr.filter);
-      if (!keep.ok) return { ok: false, result: keep.result, output: "" };
-      if (!keep.keep) continue;
+      if (expr.filter && !callFilter) {
+        const keep = await evalCondition(expr.filter, this.conditionHost(iterScope));
+        if (!keep.ok) return { ok: false, result: keep.result, output: "" };
+        if (!keep.met) continue;
+      }
       const label = `[${i}]`;
       if (isAsync) {
-        pending.push(this.startComprehensionElementAsync(iterScope, expr.element as Extract<Expr, { kind: "call" | "prompt" }>, i, io));
+        pending.push(this.startComprehensionElementAsync(iterScope, expr.element as Extract<Expr, { kind: "call" | "prompt" }>, i, io, callFilter));
       } else {
         // The element runs as the sole child of its `[i]` node, keeping its real name.
         const fr = await this.indexGroup("comprehension", i, comprehensionElementOutcome, () =>
-          buildFieldValue(host, iterScope, expr.element, io, label),
+          whenFilterHolds(callFilter, this.conditionHost(iterScope), () => buildFieldValue(host, iterScope, expr.element, io, label)),
         );
         pending.push(Promise.resolve(fr));
         if (!fr.ok) syncFail = fr.result; // a sequential failure stops later elements.
@@ -2055,14 +2060,9 @@ export class NodeWorkflowRuntime {
         });
       }
       if (step.type === "if") {
-        // `if subject ?? default <op> operand`: the coalesced definite value is
-        // the subject (optional values).
-        const resolved = step.coalesce
-          ? await this.resolveCoalesce(scope, step.coalesce).then((r) =>
-              r.ok ? { ok: true as const, value: r.value } : { ok: false as const, result: r.result })
-          : await this.resolveSubjectValue(scope, step.subject);
-        if (!resolved.ok) return this.mergeStepResult(accOut, accErr, resolved.result);
-        const held = await conditionHolds(step.operator, step.operand, resolved.value, (p) => this.resolveSubjectValue(scope, p));
+        // Calls in the condition run as steps here (siblings of the body's steps);
+        // a failing one fails the `if` like a failing call statement.
+        const held = await evalCondition(step.cond, this.conditionHost(scope));
         if (!held.ok) return this.mergeStepResult(accOut, accErr, held.result);
         const branch = held.met ? step.body : step.elseBody;
         if (branch) {

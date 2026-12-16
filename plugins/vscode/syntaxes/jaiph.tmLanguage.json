@@ -1144,6 +1144,7 @@
       "patterns": [
         { "comment": "optional-coalesce `??` (matched before the comparison ops so it is never split)", "name": "keyword.operator.coalesce.jaiph", "match": "\\?\\?" },
         { "name": "keyword.operator.comparison.jaiph", "match": "==|!=|=~|!~" },
+        { "comment": "condition combinators: `&&` / `||`, and `!` negating a parenthesized group (`!=` / `!~` are matched above)", "name": "keyword.operator.logical.jaiph", "match": "&&|\\|\\||!(?=\\s*\\()" },
         { "comment": "numeric comparisons; the lookbehind keeps the `>` of `->`/`=>` out, and `<(?!-)` keeps the deprecated `<-` from being split", "name": "keyword.operator.comparison.jaiph", "match": "(?<![-=<>!])(<=|>=|<(?!-)|>)" },
         { "comment": "string-enum / match alternation and type unions", "name": "keyword.operator.type.jaiph", "match": "\\|" },
         { "name": "keyword.operator.assignment.jaiph", "match": "(?<![<>=!])=(?![>=~])" },

@@ -129,6 +129,10 @@ test("0.17 surface: types, optionals, comprehensions, indexing, and numeric comp
     ["<=", "keyword.operator.comparison.jaiph"],
     [">", "keyword.operator.comparison.jaiph"],
     [">=", "keyword.operator.comparison.jaiph"],
+    // Condition combinators: `&&` / `||`, and `!` before a parenthesized group.
+    ["&&", "keyword.operator.logical.jaiph"],
+    ["||", "keyword.operator.logical.jaiph"],
+    ["!", "keyword.operator.logical.jaiph"],
   ];
   for (const [text, scope] of expect) {
     assert.ok(hasScope(t, text, scope), `expected "${text}" to have scope ${scope}`);

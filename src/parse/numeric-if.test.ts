@@ -6,13 +6,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parsejaiph } from "../parser";
-import type { CondOperand, Expr, StepDef } from "../types";
+import type { CondCompare, CondOperand, Expr, StepDef } from "../types";
 
-function firstIf(body: string[]): Extract<StepDef, { type: "if" }> {
+/** The single comparison of the first step, an `if`. */
+function firstIf(body: string[]): CondCompare {
   const src = ["export def main(r, limit) {", ...body.map((l) => `  ${l}`), "}"].join("\n");
   const step = parsejaiph(src, "test.jh").defs[0]!.steps[0]!;
   assert.equal(step.type, "if");
-  return step as Extract<StepDef, { type: "if" }>;
+  return (step as Extract<StepDef, { type: "if" }>).cond as CondCompare;
 }
 
 function parseErr(lines: string[]): { message: string } | null {
@@ -95,6 +96,6 @@ test("a comprehension filter accepts a numeric comparison", () => {
   const step = parsejaiph(src, "test.jh").defs[0]!.steps[0]! as Extract<StepDef, { type: "const" }>;
   const value = step.value as Extract<Expr, { kind: "comprehension" }>;
   assert.equal(value.kind, "comprehension");
-  assert.equal(value.filter?.operator, ">=");
-  assert.deepEqual(value.filter?.operand, { kind: "number", raw: "3" });
+  assert.equal((value.filter as CondCompare).operator, ">=");
+  assert.deepEqual((value.filter as CondCompare).operand, { kind: "number", raw: "3" });
 });

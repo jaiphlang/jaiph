@@ -386,7 +386,7 @@ export function parseArrayLit(
   const first = parseValueCoalesce(r);
   skipInlineWs(r);
   if (/^for(?![A-Za-z0-9_])/.test(r.line.slice(r.pos))) {
-    const { value, afterPos } = parseComprehensionTail(cursor, r.at, r.pos, first, loc);
+    const { value, afterPos } = parseComprehensionTail(cursor, r.at, r.pos, first, loc, parseCallRef);
     r.pos = afterPos;
     return { value, next: cursor.next(r.at), rest: r.line.slice(r.pos) };
   }

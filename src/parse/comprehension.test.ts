@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parsejaiph } from "../parser";
-import type { Expr, StepDef } from "../types";
+import type { CondCompare, Expr, StepDef } from "../types";
 
 function firstStep(body: string[]): StepDef {
   const src = ["export def main(r, files) {", ...body.map((l) => `  ${l}`), "}"].join("\n");
@@ -85,8 +85,8 @@ test("filter: [f.path for f in r.files if f.kind == \"src\"]", () => {
 
 test("regex filter: [f.path for f in r.files if f.path =~ /\\.ts$/]", () => {
   const c = comp(['const ts = [f.path for f in r.files if f.path =~ /\\.ts$/]']);
-  assert.equal(c.filter?.operator, "=~");
-  assert.deepEqual(c.filter?.operand, { kind: "regex", source: "\\.ts$" });
+  assert.equal((c.filter as CondCompare).operator, "=~");
+  assert.deepEqual((c.filter as CondCompare).operand, { kind: "regex", source: "\\.ts$" });
 });
 
 test("coalesced source: [f.name for f in r.files ?? []]", () => {

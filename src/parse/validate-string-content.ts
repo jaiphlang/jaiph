@@ -81,12 +81,7 @@ export function extractInlineCaptures(content: string): InlineCapture[] {
 export { validateInterpolation } from "./interpolation-check";
 // Re-exported through this one module so the parse public entry adds no extra
 // dependency for the `${[ … ]}` comprehension-interpolation scanner / parser.
-export {
-  parseStringComprehension,
-  scanStringComprehensions,
-} from "./comprehension";
-export type {
-  ParsedStringComprehension,
-  StringComprehensionMatch,
-  StringComprehensionSuffix,
-} from "./comprehension";
+export { scanStringComprehensions } from "./comprehension";
+export { parseStringComprehension } from "./string-comprehension";
+export type { StringComprehensionMatch } from "./comprehension";
+export type { ParsedStringComprehension, StringComprehensionSuffix } from "./string-comprehension";

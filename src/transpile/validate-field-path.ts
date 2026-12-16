@@ -8,12 +8,12 @@ import type { ValidatorCtx } from "./validate-step-ctx";
 const ORDERING: ReadonlySet<string> = new Set(["<", "<=", ">", ">="]);
 
 /** A human label for a scalar / enum leaf type, for the "is a string; … compares numbers" errors. */
-function leafLabel(type: TypeExpr): string {
+export function leafLabel(type: TypeExpr): string {
   return type.kind === "scalar" ? type.type : "string";
 }
 
 /** True when a leaf / source type is definitely the scalar `number`. */
-function isNumberType(type: TypeExpr | undefined): boolean {
+export function isNumberType(type: TypeExpr | undefined): boolean {
   return type?.kind === "scalar" && type.type === "number";
 }
 
@@ -356,7 +356,7 @@ export function checkSubjectLeaf(
   }
   const { operator, operand } = probe;
   const subjIsNumber = isNumberType(leaf.type);
-  const operandIsNumber = operand.kind === "number" || operand.kind === "number_ref";
+  const operandIsNumber = operand.kind === "number" || operand.kind === "number_ref" || operand.kind === "number_call";
   if (operand.kind === "boolean") {
     if (!subjIsBoolean) err(`"${leaf.name}" is a ${leafLabel(leaf.type)}; ${operator} ${operand.value} compares booleans`);
     return;
@@ -400,7 +400,7 @@ export function checkPlainSubjectNumeric(
   const err = (message: string): void =>
     ctx.diag.error(ctx.ast.filePath, loc.line, loc.col, "E_VALIDATE", message);
   const subjIsNumber = !subject.includes(".") && !subject.includes("[") && (ctx.numberVars?.has(subject) ?? false);
-  const operandIsNumber = operand.kind === "number" || operand.kind === "number_ref";
+  const operandIsNumber = operand.kind === "number" || operand.kind === "number_ref" || operand.kind === "number_call";
   if (operand.kind === "boolean") {
     err(`"${subject}" is a ${subjIsNumber ? "number" : "string"}; ${operator} ${operand.value} compares booleans`);
     return;

@@ -1,6 +1,6 @@
 import type { NodeTrivia, Trivia } from "../parser";
 import type { TypeExpr } from "../prompt-schema";
-import type { Arg, Coalesce, CoalesceDefault, CondOperand, ComprehensionFilter, Expr, StepDef, TypeRef } from "../types";
+import type { Arg, Coalesce, CoalesceDefault, CondCall, CondOperand, Condition, Expr, StepDef, TypeRef } from "../types";
 
 // Small formatter helpers shared by the module/declaration emitter (`emit.ts`)
 // and the step/expression emitter (`emit-steps.ts`). Kept in a dependency-free
@@ -82,23 +82,39 @@ export function emitComprehension(
   renderElement: (e: Expr) => string,
 ): string {
   const src = expr.coalesce ? emitCoalesce(expr.coalesce) : expr.sourceVar;
-  const filter = expr.filter ? ` if ${emitComprehensionFilter(expr.filter)}` : "";
+  const filter = expr.filter ? ` if ${emitCondition(expr.filter)}` : "";
   return `[${renderElement(expr.element)} for ${expr.iterVar} in ${src}${filter}]`;
 }
 
-/** Render an `if` / filter condition operand (`"string"`, `/regex/`, a number, `true` / `false`, or a number field path). */
-export function emitCondOperand(operand: CondOperand): string {
+/** Render a call inside a condition, its arguments normalised like a call statement's. */
+function emitCondCall(call: CondCall): string {
+  return `${call.callee.value}(${formatArgs(call.args)})`;
+}
+
+/** Render an `if` / filter condition operand (`"string"`, `/regex/`, a number, `true` / `false`, a number field path, or a call). */
+function emitCondOperand(operand: CondOperand): string {
   if (operand.kind === "string_literal") return `"${operand.value}"`;
   if (operand.kind === "regex") return `/${operand.source}/`;
   if (operand.kind === "number") return operand.raw;
   if (operand.kind === "boolean") return String(operand.value);
+  if (operand.kind === "number_call") return emitCondCall(operand.call);
   return operand.path;
 }
 
-/** Render a comprehension `if` filter `<subject> <op> <operand>`. */
-function emitComprehensionFilter(f: ComprehensionFilter): string {
-  const subject = f.coalesce ? emitCoalesce(f.coalesce) : f.subject;
-  return `${subject} ${f.operator} ${emitCondOperand(f.operand)}`;
+/**
+ * Render an `if` / `else if` / comprehension-filter condition: one space around
+ * `&&` / `||` and each comparison operator, none inside `( … )` or after `!`.
+ */
+export function emitCondition(cond: Condition): string {
+  if (!("kind" in cond)) {
+    const subject = cond.call ? emitCondCall(cond.call) : cond.subject;
+    const coalesced = cond.coalesce ? `${subject} ?? ${emitCoalesceDefault(cond.coalesce.default)}` : subject;
+    return `${coalesced} ${cond.operator} ${emitCondOperand(cond.operand)}`;
+  }
+  if (cond.kind === "and") return `${emitCondition(cond.left)} && ${emitCondition(cond.right)}`;
+  if (cond.kind === "or") return `${emitCondition(cond.left)} || ${emitCondition(cond.right)}`;
+  if (cond.kind === "not") return `!(${emitCondition(cond.cond)})`;
+  return `(${emitCondition(cond.cond)})`;
 }
 
 /**

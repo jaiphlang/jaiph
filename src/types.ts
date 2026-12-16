@@ -245,8 +245,9 @@ export type CondOperator = "==" | "!=" | "=~" | "!~" | "<" | "<=" | ">" | ">=";
 
 /**
  * The right-hand operand of an `if` / filter condition: a `"string"` literal, a
- * `/regex/`, a numeric literal (`7`, `0.5`, `-1` — stored verbatim as `raw`), or a
- * `number`-typed name / field path (`number_ref`), or a `true` / `false` literal
+ * `/regex/`, a numeric literal (`7`, `0.5`, `-1` — stored verbatim as `raw`), a
+ * `number`-typed name / field path (`number_ref`), a call whose return type is
+ * `number` (`number_call`, ordering operators only), or a `true` / `false` literal
  * (`boolean`, `==` / `!=` only). Both sides of a numeric comparison must be
  * statically `number`, and a `boolean` operand needs a `boolean` subject
  * (validator-enforced).
@@ -256,21 +257,52 @@ export type CondOperand =
   | { kind: "regex"; source: string }
   | { kind: "number"; raw: string }
   | { kind: "number_ref"; path: string }
+  | { kind: "number_call"; call: CondCall }
   | { kind: "boolean"; value: boolean };
 
 /**
- * The optional `if <subject> <op> <operand>` filter of a list comprehension.
- * Reuses the `if` condition grammar exactly (`==` / `!=` against a string or
- * number, `=~` / `!~` against a regex, `<` / `<=` / `>` / `>=` ordering numbers),
- * with the loop variable in scope. `coalesce` is set for
- * `if <subject> ?? <default> <op> <operand>` (optional values).
+ * A def or script call inside a condition (`is_src(f)`, `lib.ready()`): a
+ * comparison subject or a `number_call` operand. Same argument rules as a call
+ * statement. `text` is the call as written (labels / messages); `callee.loc` is
+ * where call errors are reported.
  */
-export interface ComprehensionFilter {
+export interface CondCall {
+  callee: DefRef;
+  args?: Arg[];
+  text: string;
+}
+
+/**
+ * One `<subject> <op> <operand>` comparison of an `if` / filter condition. The
+ * subject is a name / field path (`subject`), or a call when `call` is set
+ * (`subject` then holds the call text). `coalesce` is set for
+ * `<subject> ?? <default> <op> <operand>` (optional values); `??` binds tighter
+ * than the comparison, so the coalesced value is compared.
+ */
+export interface CondCompare {
   subject: string;
+  call?: CondCall;
   operator: CondOperator;
   operand: CondOperand;
   coalesce?: Coalesce;
 }
+
+/**
+ * An `if` / `else if` / comprehension-filter condition: comparisons combined with
+ * `&&` / `||` (`&&` binds tighter; both short-circuit left to right), `!(…)`
+ * negating a parenthesized group, and `( … )` grouping (kept so the formatter
+ * round-trips the author's parentheses). A bare comparison has no `kind`; there is
+ * no bare-boolean condition (a boolean is compared with `== true`).
+ */
+export type Condition =
+  | CondCompare
+  | { kind: "and"; left: Condition; right: Condition }
+  | { kind: "or"; left: Condition; right: Condition }
+  | { kind: "not"; cond: Condition }
+  | { kind: "group"; cond: Condition };
+
+/** The optional `if <condition>` filter of a list comprehension (the `if` grammar, loop variable in scope). */
+export type ComprehensionFilter = Condition;
 
 /** One `name: value` field of a record literal (`Expr.record_lit`). */
 export interface RecordLitField {
@@ -535,15 +567,8 @@ export type StepDef =
     }
   | {
       type: "if";
-      subject: string;
-      operator: CondOperator;
-      operand: CondOperand;
-      /**
-       * Set when the subject is `subject ?? default` (optional values). `??` binds
-       * tighter than the comparison operator, so the coalesced value is the
-       * subject compared against `operand`. `coalesce.source` equals `subject`.
-       */
-      coalesce?: Coalesce;
+      /** The condition (`a == "x" && f(y) == true`, …); see {@link Condition}. */
+      cond: Condition;
       body: StepDef[];
       /** Optional `else { ... }` branch on `} else {`. */
       elseBody?: StepDef[];

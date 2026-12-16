@@ -19,6 +19,14 @@
               "type": "say"
             }
           ],
+          "cond": {
+            "operand": {
+              "kind": "string_literal",
+              "value": "ok"
+            },
+            "operator": "==",
+            "subject": "status"
+          },
           "elseBody": [
             {
               "level": "logerr",
@@ -29,12 +37,6 @@
               "type": "say"
             }
           ],
-          "operand": {
-            "kind": "string_literal",
-            "value": "ok"
-          },
-          "operator": "==",
-          "subject": "status",
           "type": "if"
         }
       ]
