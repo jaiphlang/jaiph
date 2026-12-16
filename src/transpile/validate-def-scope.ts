@@ -152,6 +152,18 @@ function isDefiniteNumber(t: TypeExpr | undefined): boolean {
   return t?.kind === "scalar" && t.type === "number";
 }
 
+/**
+ * Give `name` the static type `t` when it is a record, array, number, or boolean:
+ * it joins `recordTypes` (a string stays the untracked default), and a `number`
+ * is also a valid index name. The runtime binds the same values typed, so
+ * `{ n: name }` is `{"n":3}` exactly when the compiler types `name` a number.
+ */
+function bindTypedValue(sc: LexScope, name: string, t: TypeExpr | undefined): void {
+  if (t === undefined) return;
+  if (t.kind === "record" || t.kind === "array" || (t.kind === "scalar" && t.type !== "string")) sc.recordTypes.set(name, t);
+  if (isDefiniteNumber(t)) sc.numberVars.add(name);
+}
+
 function bindingInChain(scope: LexScope, name: string): boolean {
   for (let c: LexScope | undefined = scope; c; c = c.parent) {
     if (c.bindings.has(name)) return true;
@@ -346,11 +358,8 @@ export function validateDef(
           diag.capture(() => {
             const accType = handleFold(s.value as Extract<Expr, { kind: "fold" }>, scope, recoverBindings);
             if (accType !== undefined && s.annotation === undefined) {
-              if (accType.kind === "record" || accType.kind === "array" || accType.kind === "enum") {
-                scope.recordTypes.set(s.name, accType);
-              } else if (isDefiniteNumber(accType)) {
-                scope.numberVars.add(s.name);
-              }
+              if (accType.kind === "enum") scope.recordTypes.set(s.name, accType);
+              else bindTypedValue(scope, s.name, accType);
             }
           });
         }
@@ -366,8 +375,7 @@ export function validateDef(
           });
         } else if (s.value.kind === "match") {
           // `const r = match … { … }` whose arms all produce one record / array type.
-          const t = matchRecordType(s.value.match, litCtxFor(scope));
-          if (t !== undefined) scope.recordTypes.set(s.name, t);
+          bindTypedValue(scope, s.name, matchRecordType(s.value.match, litCtxFor(scope)));
         } else if (s.value.kind === "prompt") {
           const recType = promptRecordType(s.value, scope);
           if (recType !== undefined) scope.recordTypes.set(s.name, recType);
@@ -378,19 +386,14 @@ export function validateDef(
           if (optType !== undefined) {
             scope.optionalTypes.set(s.name, optType);
           } else {
-            const recType = callRecordType(s.value.callee.value, scope);
-            if (recType !== undefined) scope.recordTypes.set(s.name, recType);
+            bindTypedValue(scope, s.name, callRecordType(s.value.callee.value, scope));
           }
         } else if (s.value.kind === "coalesce") {
           // `const m = r.meta ?? { … }` binds a definite value of the source's type.
           const srcCtx = { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope) };
           const info = resolveSourceInfo(s.value.coalesce.source, srcCtx);
-          if (info.kind === "typed" && (info.type.kind === "record" || info.type.kind === "array")) {
-            scope.recordTypes.set(s.name, info.type);
-          } else if (info.kind === "typed" && isDefiniteNumber(info.type)) {
-            // `const n = xs[0] ?? 0` / `const n = r.count ?? 0` is a number.
-            scope.numberVars.add(s.name);
-          }
+          // `const n = xs[0] ?? 0` / `const n = r.count ?? 0` is a number.
+          if (info.kind === "typed") bindTypedValue(scope, s.name, info.type);
         } else if (s.value.kind === "literal") {
           // `const r2 = r` / `const f = r.meta`: a whole-string interpolation of a
           // record path carries the record / array type. An optional source
@@ -404,10 +407,9 @@ export function validateDef(
           } else {
             const recType = constRecordType(flatRecordTypes(scope), path);
             if (recType !== undefined) scope.recordTypes.set(s.name, recType);
-            // `const n = r.count` / `const n = xs.length` binds a number index name.
-            if (info?.kind === "typed" && !info.optional && isDefiniteNumber(info.type)) {
-              scope.numberVars.add(s.name);
-            }
+            // `const n = r.count` / `const ok = r.ok` / `const n = xs.length` keeps the
+            // number / boolean type (a number is also an index name).
+            else if (info?.kind === "typed" && !info.optional) bindTypedValue(scope, s.name, info.type);
           }
         }
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
@@ -452,8 +454,7 @@ export function validateDef(
             if (recType !== undefined) scope.recordTypes.set(s.captureName, recType);
           } else if (s.body.kind === "call") {
             // `const c = stdin x -> load()` final stage: a typed script result.
-            const recType = callRecordType(s.body.callee.value, scope);
-            if (recType !== undefined) scope.recordTypes.set(s.captureName, recType);
+            bindTypedValue(scope, s.captureName, callRecordType(s.body.callee.value, scope));
           }
         }
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
@@ -507,13 +508,10 @@ export function validateDef(
           const src = resolveForSource(s.sourceVar, forCtx, flatVars(scope));
           if (src.kind === "array") el = src.element;
         }
-        if (el && (el.kind === "record" || el.kind === "array" || el.kind === "enum" || isBooleanType(el))) {
-          // A `boolean` element binds its type too, so `if x == true` checks.
-          body.recordTypes.set(s.iterVar, el);
-        } else if (isDefiniteNumber(el)) {
-          // `for n in r.counts` over a `[number]` — `n` is a valid index name.
-          body.numberVars.add(s.iterVar);
-        }
+        // A `boolean` element binds its type too, so `if x == true` checks; a
+        // `number` element (`for n in r.counts`) is also a valid index name.
+        if (el?.kind === "enum") body.recordTypes.set(s.iterVar, el);
+        else bindTypedValue(body, s.iterVar, el);
         descend(s.body, body, recoverBindings, returnCheck);
         continue;
       }
@@ -571,10 +569,8 @@ export function validateDef(
   const bindFoldVar = (sc: LexScope, name: string, type: TypeExpr | undefined, loc: { line: number; col: number }): void => {
     checkBinding(sc, name, "fold binding", loc, false);
     sc.vars.add(name);
-    if (type) {
-      if (type.kind === "record" || type.kind === "array" || type.kind === "enum") sc.recordTypes.set(name, type);
-      else if (isDefiniteNumber(type)) sc.numberVars.add(name);
-    }
+    if (type?.kind === "enum") sc.recordTypes.set(name, type);
+    else bindTypedValue(sc, name, type);
   };
 
   // Every typed parameter gets its declared static type inside the def. Expand each

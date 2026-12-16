@@ -70,12 +70,13 @@ function comprehensionChildCtx(ctx: ValidatorCtx, iterVar: string, el: TypeExpr 
   knownVars.add(iterVar);
   const recordTypes = new Map(ctx.recordTypes);
   const numberVars = new Set(ctx.numberVars ?? []);
-  // A `boolean` element binds its type too, so a filter can test `x == true`.
-  if (el && (el.kind === "record" || el.kind === "array" || el.kind === "enum" || isBooleanType(el))) {
+  // A `boolean` / `number` element binds its type too, so a filter can test
+  // `x == true` and `{ n: x }` keeps the number (the runtime binds it typed); a
+  // `number` element is also a valid index name.
+  if (el && (el.kind === "record" || el.kind === "array" || el.kind === "enum" || isBooleanType(el) || (el.kind === "scalar" && el.type === "number"))) {
     recordTypes.set(iterVar, el);
-  } else if (el && el.kind === "scalar" && el.type === "number") {
-    numberVars.add(iterVar);
   }
+  if (el && el.kind === "scalar" && el.type === "number") numberVars.add(iterVar);
   return { ...ctx, knownVars, recordTypes, numberVars };
 }
 

@@ -114,3 +114,35 @@ test("a match whose arms are all strings stays a string", () => {
     /def "main" returns Usage, got string/,
   );
 });
+
+test("number / boolean arms type the match; mixing one with a string arm is E_VALIDATE", () => {
+  const body = (other: string): string[] => [
+    "def id(x: number): number {",
+    "  return x",
+    "}",
+    "export def main(n: number, b: string): number {",
+    `  const v = match b { "a" => id(n), _ => ${other} }`,
+    "  return v",
+    "}",
+  ];
+  expectOk(body("n"));
+  expectError(body('"none"'), /match arms have no common type: arm `_ => "none"` does not fit the type of arm `"a" => id\(…\)`: expected number, got string/);
+});
+
+test("a const bound from a typed def's number / boolean return is that scalar type", () => {
+  expectOk([
+    "def count(): number {",
+    "  const n: number = 3",
+    "  return n",
+    "}",
+    "def flag(x: boolean): boolean {",
+    "  return x",
+    "}",
+    "type C = { n: number, ok: boolean }",
+    "export def main(): C {",
+    "  const n = count()",
+    "  const ok = flag(true)",
+    "  return { n: n, ok: ok }",
+    "}",
+  ]);
+});

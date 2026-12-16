@@ -94,10 +94,10 @@ export function constLiteralType(
   return toTypeExpr(inferred.type);
 }
 
-/** The record / array type a `const r = match … { … }` binds (its arms' common type), else undefined. */
+/** The record / array / number / boolean type a `const r = match … { … }` binds (its arms' common type), else undefined. */
 export function matchRecordType(m: MatchExprDef, litCtx: LiteralTypeCtx): TypeExpr | undefined {
   const t = toTypeExpr(matchArmsType(m, litCtx).type);
-  return t.kind === "record" || t.kind === "array" ? t : undefined;
+  return t.kind === "record" || t.kind === "array" || (t.kind === "scalar" && t.type !== "string") ? t : undefined;
 }
 
 /**

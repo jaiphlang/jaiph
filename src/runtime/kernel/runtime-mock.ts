@@ -93,6 +93,22 @@ export type ExecuteStepsBack = (
   steps: StepDef[],
 ) => Promise<StepResult>;
 
+/**
+ * The real def `def` seen through a `mock def`'s own parameter names: the mock's
+ * i-th parameter takes the type of the real def's i-th parameter, so binding it
+ * with `materializeTypedParams` makes `mock def m.id(x) { return x }` return a
+ * number for `def id(n: number): number` (not the text `"3"`, which would fail
+ * the mock's return check). An untyped real parameter stays text.
+ */
+export function mockParamDef(def: Def, mockParams: string[]): Def {
+  const paramTypes: Record<string, TypeExpr> = {};
+  mockParams.forEach((name, i) => {
+    const t = def.paramTypes?.[def.params[i] ?? ""];
+    if (t !== undefined) paramTypes[name] = t;
+  });
+  return { ...def, params: mockParams, paramTypes };
+}
+
 export async function executeMockBodyDef(deps: {
   ref: string;
   mockDef: MockBodyDef;

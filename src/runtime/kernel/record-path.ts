@@ -5,6 +5,7 @@
 // `schema.ts`; this module only walks already-parsed values (no JSON re-parse).
 
 import { FIELD_PATH_SRC, STRING_COALESCE_SRC, parseFieldPath, resolveIndexNames, type PathHop } from "../../field-path";
+import { classifyLiteralField } from "../../literal-field";
 import { bindValue, canonicalText, type EntryBindScope, type RecordValue, type ScalarValue } from "./schema";
 
 // Re-export the field-path grammar primitives the kernel interpreter also needs
@@ -117,18 +118,32 @@ export function readTypedValue(
 }
 
 /**
+ * The typed value of an unquoted number / boolean literal (`3`, `-1`, `1.5`,
+ * `true`), or `undefined` for any other source (a quoted string, a reference).
+ */
+export function literalScalar(raw: string): ScalarValue | undefined {
+  const cls = classifyLiteralField(raw);
+  return cls?.kind === "number" || cls?.kind === "boolean" ? cls.value : undefined;
+}
+
+/**
  * `const r2 = r` / `const f = r.meta` / `const m = n` / `const b = r.ok`: when a
  * const RHS is a whole-string interpolation of a path whose value is a record,
  * array, number, or boolean, bind that typed value under `name` (see
- * {@link bindValue}) and return `true`. Returns `false` for a string leaf or an
+ * {@link bindValue}) and return `true`. An annotated `const n: number = 3` /
+ * `= -1` (`annotatedRaw` is the RHS source when the const has a type) binds its
+ * number literal typed; the compiler proved the annotation accepts it, and an
+ * unannotated `const n = 3` is a string. Returns `false` for a string leaf or an
  * untyped path, so the caller binds the interpolated text instead. A `[name]`
  * index is resolved against `vars`.
  */
-export function bindTypedConst(scope: EntryBindScope, name: string, decodedRaw: string): boolean {
+export function bindTypedConst(scope: EntryBindScope, name: string, decodedRaw: string, annotatedRaw?: string): boolean {
+  let value: RecordValue | undefined = annotatedRaw !== undefined ? literalScalar(annotatedRaw) : undefined;
   const path = wholeInterpolationPath(decodedRaw);
-  if (path === undefined) return false;
-  const { base, hops } = parseFieldPath(path);
-  const value = readTypedValue(scope, base, resolveIndexNames(hops, (n) => scope.vars.get(n)));
+  if (value === undefined && path !== undefined) {
+    const { base, hops } = parseFieldPath(path);
+    value = readTypedValue(scope, base, resolveIndexNames(hops, (n) => scope.vars.get(n)));
+  }
   if (value === undefined || value === null || typeof value === "string") return false;
   bindValue(scope, name, value);
   return true;

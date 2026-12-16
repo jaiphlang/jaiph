@@ -139,7 +139,10 @@ export function matchArmsType(
   ctx: LiteralTypeCtx,
 ): { type: InferType; mismatch?: { message: string; loc: SourceLoc } } {
   const arms = m.arms.filter((a) => a.body.kind !== "fail").map((arm) => ({ arm, type: armBodyType(arm, ctx) }));
-  if (!arms.some((a) => a.type.kind === "record" || a.type.kind === "array")) return { type: STRING };
+  // Arms that are all strings type the match `string`. A record / array, number,
+  // or boolean arm (the runtime keeps those typed) needs a common type.
+  const typed = (t: InferType): boolean => t.kind === "record" || t.kind === "array" || (t.kind === "scalar" && t.type !== "string");
+  if (!arms.some((a) => typed(a.type))) return { type: STRING };
   for (const cand of arms) {
     const target = toTypeExpr(cand.type);
     if (arms.every((a) => assignable(a.type, target).ok)) return { type: cand.type };
