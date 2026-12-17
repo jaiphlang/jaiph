@@ -1059,8 +1059,8 @@ def ask() {
 }
 
 
-=== const inside workflow shadows module script name
-# @expect error E_VALIDATE "cannot rebind immutable name" @3:3
+=== const inside workflow reuses module script name
+# @expect error E_VALIDATE "is already bound as script at" @3:3
 --- input.jh
 script greet = 'echo hi'
 export def main() {
@@ -1069,7 +1069,7 @@ export def main() {
 }
 
 === for-loop iterator name collides with const
-# @expect error E_VALIDATE "for loop iterator" @3:3
+# @expect error E_VALIDATE "is already bound as const at" @3:3
 --- input.jh
 export def main(items: [string]) {
   const x = "a"

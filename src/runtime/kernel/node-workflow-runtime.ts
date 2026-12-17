@@ -143,8 +143,8 @@ type Scope = {
   /**
    * Nested (def-local) declarations registered so far in this def body:
    * `script` / `def` / named `prompt`. Populated sequentially as `local_decl`
-   * steps execute, so a name resolves only after its declaration and shadows a
-   * module-level symbol of the same name.
+   * steps execute, so a name resolves only after its declaration (the validator
+   * rejects one that reuses a module-level name).
    */
   locals?: Map<string, LocalDecl>;
   /** Each nested `def` / `prompt`'s scope snapshot at its declaration line (lexical scope); copied with `locals`. */
@@ -161,40 +161,32 @@ function localDeclName(decl: LocalDecl): string {
   return decl.prompt.name;
 }
 
-/**
- * A block-local child scope for an `if` / `else` / `for` / `catch` / `recover`
- * body. `vars` and `locals` are copied so a nested `const` / capture / iterator
- * / `script` / `def` / `prompt` declared inside the body is visible for the rest
- * of that body but does not leak past it — mirroring the validator's block
- * scope, so a shadow inside a branch never overwrites the enclosing binding.
- */
 /** Clone a scope's out-of-band handle map so a child never mutates the parent's. */
 function cloneHandles(scope: Scope): Map<string, string> | undefined {
   return scope.handles ? new Map(scope.handles) : undefined;
 }
 
-/** Clone a scope's typed-value map minus `dropped` names (parameters a child rebinds). */
-function cloneWithout<V>(map: Map<string, V> | undefined, dropped: readonly string[] = []): Map<string, V> | undefined {
-  if (!map) return undefined;
-  const out = new Map(map);
-  for (const name of dropped) out.delete(name);
-  return out;
+/** Copies of a scope's records, typed scalars, and absences (a nested def / prompt's view of them). */
+function cloneTyped(scope: Scope): Pick<Scope, "records" | "scalars" | "absent"> {
+  return {
+    records: scope.records ? new Map(scope.records) : undefined,
+    scalars: scope.scalars ? new Map(scope.scalars) : undefined,
+    absent: scope.absent ? new Set(scope.absent) : undefined,
+  };
 }
 
-/** A nested prompt's view of the enclosing records, typed scalars, and absences: its parameters shadow them. */
-function typedWithout(scope: Scope, params: readonly string[]): Pick<Scope, "records" | "scalars" | "absent"> {
-  const absent = scope.absent ? new Set([...scope.absent].filter((n) => !params.includes(n))) : undefined;
-  return { records: cloneWithout(scope.records, params), scalars: cloneWithout(scope.scalars, params), absent };
-}
-
+/**
+ * A block-local child scope for an `if` / `else` / `for` / `catch` / `recover`
+ * body. `vars` and `locals` are copied so a nested `const` / capture / iterator
+ * / `script` / `def` / `prompt` declared inside the body is visible for the rest
+ * of that body but does not leak past it — mirroring the validator's block scope.
+ */
 function blockChildScope(scope: Scope): Scope {
   return {
     ...scope,
     vars: new Map(scope.vars),
     handles: cloneHandles(scope),
-    records: scope.records ? new Map(scope.records) : undefined,
-    scalars: cloneWithout(scope.scalars),
-    absent: scope.absent ? new Set(scope.absent) : undefined,
+    ...cloneTyped(scope),
     locals: scope.locals ? new Map(scope.locals) : undefined,
     closures: scope.closures ? new Map(scope.closures) : undefined,
   };
@@ -342,8 +334,7 @@ export class NodeWorkflowRuntime {
    * captured string can never land, which is the whole point of the fix.
    */
   private bindHandle(scope: Scope, name: string, handleId: string): void {
-    // A handle shadowing an enclosing binding of the same name leaves no stale
-    // text, record, typed scalar, or absence behind.
+    // The handle leaves no stale text, record, typed scalar, or absence behind.
     clearName(scope, name);
     (scope.handles ??= new Map()).set(name, handleId);
   }
@@ -959,8 +950,8 @@ export class NodeWorkflowRuntime {
       // equals the marker is data, not an omission (it cannot forge an absent argument).
       const absentParams = new Set<string>();
       const defaults = resolved.def.paramDefaults;
-      // The callee module's record consts, minus any a parameter shadows.
-      const calleeRecords = moduleConstRecords(this.moduleConsts, resolved.filePath, resolved.def.params);
+      // The callee module's record consts (no parameter reuses a module name).
+      const calleeRecords = moduleConstRecords(this.moduleConsts, resolved.filePath);
       for (let i = 0; i < resolved.def.params.length; i += 1) {
         const name = resolved.def.params[i]!;
         const absent = i >= args.length || absentArgs?.has(i) || (!inheritCallerMetadataScope && args[i] === ABSENT_ARG);
@@ -1078,8 +1069,7 @@ export class NodeWorkflowRuntime {
     return this.executeManagedStep("def", def.name, args, async (io) => {
       const childVars = new Map(declScope.vars);
       // Bind parameters by position; an absent arg or a trailing omitted optional
-      // binds the parameter as absent, overriding any inherited same-named binding
-      // (optional values, rule 7). A nested def carries absence out of band via
+      // binds the parameter as absent (optional values, rule 7). A nested def carries absence out of band via
       // `absentArgs`, so an argument whose text equals {@link ABSENT_ARG} is data,
       // not an omission (the marker is honoured only on the host entry path).
       const absentParams = new Set<string>();
@@ -1103,11 +1093,10 @@ export class NodeWorkflowRuntime {
           childVars.set(name, resolvedDefault.value);
           continue;
         }
-        childVars.delete(name);
         absentParams.add(name);
       }
-      // The enclosing typed values and absences, minus this def's own (re-bound) parameters.
-      const closed = typedWithout(declScope, def.params);
+      // The enclosing typed values and absences (no parameter reuses an enclosing name).
+      const closed = cloneTyped(declScope);
       for (const n of absentParams) (closed.absent ??= new Set()).add(n);
       const childScope: Scope = {
         filePath: declScope.filePath,
@@ -2499,7 +2488,7 @@ export class NodeWorkflowRuntime {
     const resolvedArgs = await this.resolveArgs(scope, callArgs, absentArgs);
     if (!Array.isArray(resolvedArgs)) return resolvedArgs;
     const args = resolvedArgs;
-    // Nested (def-local) declarations shadow module symbols and win first.
+    // Nested (def-local) declarations resolve first (none reuses a module name).
     if (!ref.includes(".")) {
       const local = scope.locals?.get(ref);
       if (local?.kind === "def") {
@@ -2662,7 +2651,7 @@ export class NodeWorkflowRuntime {
         if (bindErr) return { ok: false, result: bindErr };
         // Clone handles (not share via spread) so the body's force of an
         // enclosing handle var does not mutate the declaration-site binding.
-        const promptScope: Scope = { ...scope, vars: childVars, handles: cloneHandles(declScope), ...typedWithout(declScope, prompt.params) };
+        const promptScope: Scope = { ...scope, vars: childVars, handles: cloneHandles(declScope), ...cloneTyped(declScope) };
         return {
           ok: true,
           promptScope,
@@ -2682,7 +2671,7 @@ export class NodeWorkflowRuntime {
     // Definition-site scope: only the prompt's params + its module `const`s are
     // visible in the body (caller locals are not), mirroring a def call.
     const childVars = this.newScopeVars(resolved.filePath, undefined, scope.env);
-    const childRecords = moduleConstRecords(this.moduleConsts, resolved.filePath, resolved.prompt.params);
+    const childRecords = moduleConstRecords(this.moduleConsts, resolved.filePath);
     const bindErr = await this.bindPromptParams(resolved.prompt, argValues, absentArgs, childVars, {
       filePath: resolved.filePath,
       vars: childVars,

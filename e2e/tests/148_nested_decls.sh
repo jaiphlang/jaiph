@@ -4,8 +4,7 @@
 # and `const` inside a def body.
 #  - a nested `def` is interpreted in-process and closes over the enclosing
 #    def's params/consts (lexical scope);
-#  - a nested `script foo` shadows a module-level `script foo` (the nested body
-#    runs), and a nested script receives argv ($1) — it does not close over the
+#  - a nested script receives argv ($1) — it does not close over the
 #    enclosing binding;
 #  - a nested script's `use KEY` participates in the same `--env` pre-flight as
 #    a module-level `use` (E_ENV_MISSING when ungranted);
@@ -20,7 +19,8 @@
 #    `const` used after its declaration interpolates at runtime;
 #  - a nested decl inside an `if` / `else` / `for` / `catch` / `recover` body is
 #    block-scoped to that body: the taken branch runs it, but naming it after the
-#    branch is E_VALIDATE, and a shadow inside a branch does not leak past it.
+#    branch is E_VALIDATE, and a branch-local name reusing a module name is
+#    E_VALIDATE (no shadowing).
 
 set -euo pipefail
 
@@ -33,10 +33,9 @@ TEST_DIR="${JAIPH_E2E_TEST_DIR}"
 
 unset UE_TOKEN || true
 
-e2e::section "nested def closes over the enclosing scope; nested script shadows + takes argv"
+e2e::section "nested def closes over the enclosing scope; nested script takes argv"
 
 e2e::file "nd.jh" <<'EOF'
-script greet = 'printf MODULE'
 export def main() {
   const who = "world"
   script greet = 'printf "NESTED:$1"'
@@ -329,8 +328,7 @@ e2e::assert_contains "${branch_miss_out}" "E_VALIDATE" "in-branch: post-branch u
 e2e::assert_contains "${branch_miss_out}" 'unknown local def or script reference "s"' \
   "in-branch: message names the out-of-scope local"
 
-# A branch that shadows the module `s` does not leak: after the `if`, the module
-# `s` runs again.
+# No shadowing: a branch-local script named like the module `s` is a collision.
 e2e::file "branch_shadow.jh" <<'EOF'
 script s = 'printf OUTER'
 export def main(flag) {
@@ -343,7 +341,11 @@ export def main(flag) {
 }
 EOF
 
-e2e::run "branch_shadow.jh" y >/dev/null
-e2e::expect_run_file "branch_shadow.jh" "return_value.txt" "OUTER"
+if branch_shadow_out="$(e2e::run "branch_shadow.jh" y 2>&1)"; then
+  e2e::fail "no shadowing: a branch-local script reusing a module script name must be rejected"
+fi
+# assert_contains: the diagnostic embeds the absolute temp path of the test file.
+e2e::assert_contains "${branch_shadow_out}" 'E_VALIDATE name "s" is already bound as script at' \
+  "no shadowing: a branch-local script reusing a module name is E_VALIDATE"
 
-e2e::pass "nested declaration closure, shadowing, argv, use pre-flight, isolation, export, string templates, sequential const visibility, and in-branch block scoping hold"
+e2e::pass "nested declaration closure, no shadowing, argv, use pre-flight, isolation, export, string templates, sequential const visibility, and in-branch block scoping hold"

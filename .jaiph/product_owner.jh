@@ -191,7 +191,7 @@ export def report_completed_task(header, notes) {
   common.mkdir_p_simple(tmpdir)
   const notes_file = "${tmpdir}/po_complete_notes.md"
   common.str_equals("${result.verdict}", "accepted") catch (err) {
-    common.arg_nonempty("${result.notes}") catch (err) {
+    common.arg_nonempty("${result.notes}") catch (notes_err) {
       fail "needs-work requires notes"
     }
     const rest = common.rest_lines_str(task)

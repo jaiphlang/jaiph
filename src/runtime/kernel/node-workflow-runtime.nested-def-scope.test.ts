@@ -1,7 +1,5 @@
 // A nested `def` / named `prompt` reads the scope at its declaration line
-// (lexical scope): a name bound later — a comprehension element or a
-// branch-local const that shadows an enclosing name at the call site — never
-// leaks into its body, with its value or its static type.
+// (lexical scope), including an enclosing `catch` / `recover` failure binding.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -46,61 +44,6 @@ async function run(lines: string[]): Promise<{ status: number; log: string; retu
     rmSync(root, { recursive: true, force: true });
   }
 }
-
-test("a nested def reads the enclosing binding at its declaration, not a call-site shadow", async () => {
-  const r = await run([
-    "export def main() {",
-    '  const who = "outer"',
-    "  def inner() {",
-    '    return "${who}"',
-    "  }",
-    '  const xs = ["shadow"]',
-    "  const a = [inner() for who in xs]",
-    '  log "${a}"',
-    '  if who == "outer" {',
-    '    const who = "branch"',
-    '    log "${inner()}"',
-    "  }",
-    "}",
-  ]);
-  assert.equal(r.status, 0);
-  assert.equal(r.log, '["outer"]\nouter\n');
-});
-
-test("a nested def keeps the enclosing number's value and type inside a comprehension over strings", async () => {
-  const r = await run([
-    "type S = { v: number }",
-    "export def main() {",
-    "  const n: number = 7",
-    "  def inner(): S {",
-    "    return { v: n }",
-    "  }",
-    '  const strs = ["x", "y"]',
-    "  const a = [inner() for n in strs]",
-    "  return a",
-    "}",
-  ]);
-  assert.equal(r.status, 0);
-  assert.equal(r.returned, '[{"v":7},{"v":7}]');
-});
-
-test("a nested prompt interpolates the enclosing binding at its declaration, not a call-site shadow", async () => {
-  const r = await run([
-    "export def main() {",
-    '  const who = "outer"',
-    '  prompt ask(x) = "${who}-${x}"',
-    '  if who == "outer" {',
-    '    const who = "branch"',
-    '    const r = prompt ask("q")',
-    '    log "${r}"',
-    "  }",
-    "}",
-  ]);
-  assert.equal(r.status, 0);
-  // The echo agent's transcript lands in the log; only the declaration-site value may appear.
-  assert.match(r.log, /outer-q/);
-  assert.doesNotMatch(r.log, /branch/);
-});
 
 test("a nested def / prompt / catch inside a catch or recover body reads the enclosing failure binding", async () => {
   // The validator rejected these as unknown identifiers, while the runtime's

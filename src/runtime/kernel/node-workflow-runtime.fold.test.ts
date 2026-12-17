@@ -112,10 +112,10 @@ test("a record accumulator carries structured state", async () => {
       "type Acc = { items: [string], last: string }",
       "export def main() {",
       '  const xs = [{ n: "a" }, { n: "b" }, { n: "c" }]',
-      '  const acc = xs fold (acc: Acc = { items: [], last: "none" }, x) {',
+      '  const state = xs fold (acc: Acc = { items: [], last: "none" }, x) {',
       '    return { items: [x.n], last: x.n }',
       "  }",
-      '  return "${acc.last}"',
+      '  return "${state.last}"',
       "}",
       "",
     ].join("\n"));

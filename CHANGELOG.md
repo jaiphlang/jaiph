@@ -2,7 +2,13 @@
 
 ## Summary
 
+### Breaking changes
+
+- A binding that reuses a name visible where it is declared is now `E_VALIDATE` (`name "x" is already bound as const at file.jh:2; pick another name`). Inner bindings used to shadow outer ones silently. Migration: rename the inner binding. This covers a `const` or capture in an `if` / `match` / loop / `catch` body that reuses a parameter or an enclosing `const`, a comprehension or `fold` variable, a `catch` / `recover` binding, a def parameter or def-level name that reuses a module-level name (`const`, `def`, `script`, `prompt`, `channel`, import alias, `type`), and a nested `def` / `prompt` parameter that reuses an enclosing name.
+
 ## All changes
+
+- **Breaking — Language: no shadowing, a name bound once is never bound again where it is visible.** Within one file a name now means one thing wherever it is visible. Every binding form (def and `prompt` parameters, module-level and nested; `const`; captures; `for`, comprehension, and `fold` variables; `catch` / `recover` bindings; nested `def` / `script` / `prompt` names) is checked against the module's own top-level names and every enclosing binding, and a reuse is one `E_VALIDATE` at the new binding: `name "x" is already bound as <kind> at file.jh:N; pick another name`. This replaces `cannot rebind immutable name` and `for loop iterator "x" conflicts with an existing binding`. Shadowing also hid a type bug: a branch-local string `const n` that shadowed `const n: number` kept the number type, so `const q: number = n` compiled and logged `{"q":"str"}`. That program is now `E_VALIDATE` at the inner `const n`. Scopes that never see each other may still use the same name: two defs, an `if` arm and its `else` arm, and a `const` after a block that reuses a name declared only inside it. A nested `def` still calls itself, and a name from another file is reached as `alias.name`, so it never collides. The runtime drops its per-parameter shadow handling. See [Language — No shadowing](docs/language.md#no-shadowing). Tests: `src/transpile/validate-no-shadowing.test.ts`, `src/transpile/validate-nested-decl.test.ts`, `src/transpile/validate-immutable-bindings.test.ts`.
 
 # 0.17.1
 
