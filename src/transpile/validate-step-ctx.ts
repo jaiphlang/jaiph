@@ -90,6 +90,12 @@ export interface ValidatorCtx {
    * (E_VALIDATE). Absent for callers that do not track sequential visibility.
    */
   forwardConsts?: Set<string>;
+  /**
+   * Where a name visible at this step is bound (scope chain, enclosing def, module
+   * top level), for the no-shadowing check of an expression-level binding (a
+   * comprehension variable). Set only in a def scope.
+   */
+  bindingOf?: (name: string) => Binding | undefined;
   recoverBindings: Set<string> | undefined;
   localChannels: Set<string>;
   localScripts: Set<string>;
@@ -98,6 +104,17 @@ export interface ValidatorCtx {
   importedAstCache: Map<string, jaiphModule>;
   /** Flattened named-type view of the module graph (local + imported-exported types). */
   typeWorld: TypeWorld;
+}
+
+/** A name's binding site: what bound it and on which line of this file. */
+export interface Binding {
+  kind: string;
+  line: number;
+}
+
+/** The one name-collision message for every binding form: a visible name is never bound again. */
+export function nameCollisionMessage(name: string, prev: Binding, filePath: string): string {
+  return `name "${name}" is already bound as ${prev.kind} at ${filePath}:${prev.line}; pick another name`;
 }
 
 /** Which step introduced an expression — selects the string-content rules. */

@@ -554,8 +554,6 @@ export function bindTypedCapture(
   record: { [key: string]: RecordValue },
   fields: TypeField[],
 ): void {
-  // Through `bindValue`, so a typed scalar of the same name (a shadowed
-  // enclosing `n: number`) is cleared, not left to win a later copy by name.
   bindValue(scope, captureName, record);
   for (const field of fields) {
     const key = `${captureName}_${field.name}`;

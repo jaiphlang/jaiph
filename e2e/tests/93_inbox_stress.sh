@@ -258,13 +258,13 @@ def sender() {
   send emit_raw() -> ch_raw
 }
 
-def processor(message, chan, sender) {
+def processor(message, chan, from) {
   send emit_processed(message) -> ch_processed
 }
 
 script nested_sink_impl = 'echo "$1" > nested_result.txt'
 
-def sink(message, chan, sender) {
+def sink(message, chan, from) {
   nested_sink_impl(message)
 }
 

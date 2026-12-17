@@ -63,7 +63,7 @@ test("run_summary.jsonl: workflow, steps, log, inbox dispatch stream", () => {
         "",
         "script write_received_file = 'echo \"$1\" > received.txt'",
         "",
-        "def receiver(message, chan, sender) {",
+        "def receiver(message, chan, from) {",
         "  write_received_file(message)",
         "}",
         "",

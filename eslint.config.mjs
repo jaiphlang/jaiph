@@ -190,7 +190,10 @@ export default [
       // `Scope` at a nested `def` / `prompt` line (`Scope.closures`, copied with
       // `locals` in `blockChildScope`), and `executeLocalDef` / the nested-prompt
       // binder read that snapshot instead of the caller's scope.
-      "max-lines": ["error", { max: 2442, skipBlankLines: true, skipComments: true }],
+      // 2442 -> 2436: no shadowing — no parameter reuses an enclosing or module
+      // name, so the per-parameter drops (`typedWithout` / `cloneWithout`, the
+      // `moduleConstRecords` exclusion list) collapse into one `cloneTyped` copy.
+      "max-lines": ["error", { max: 2436, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -263,7 +266,10 @@ export default [
       // number / boolean its static type through one `bindTypedValue` helper.
       // 474 -> 473: one TypeExpr for every type — `T?` is an optional node, so
       // the separate `returnTypeOptional` / `paramOptional` flag reads go away.
-      "max-lines": ["error", { max: 473, skipBlankLines: true, skipComments: true }],
+      // 473 -> 435: no shadowing — one `checkBinding` against every visible name
+      // (scope chain, enclosing def, module) replaces the per-form rebind / iterator /
+      // module-script checks and the shadow-aware param filters.
+      "max-lines": ["error", { max: 435, skipBlankLines: true, skipComments: true }],
     },
   },
   {

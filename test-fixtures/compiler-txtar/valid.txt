@@ -908,8 +908,8 @@ script write_findings_file = 'echo "$1" > findings_file.md'
 
 def analyst(message, chan, sender) {
   write_findings_file(message)
-  const summary = summarize_findings()
-  send "${summary}" -> summary
+  const summary_text = summarize_findings()
+  send "${summary_text}" -> summary
 }
 
 def reviewer(message, chan, sender) {

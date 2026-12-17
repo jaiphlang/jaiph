@@ -3,8 +3,6 @@
 //    def's `const`s / params (lexical scope);
 //  - a nested `script` runs as a sterile subprocess: it does not see the
 //    enclosing binding unless it is passed as argv (`$1`);
-//  - a nested `script foo` shadows a module-level `script foo` (the nested body
-//    runs);
 //  - a nested named `prompt` interpolates the enclosing scope at invocation.
 
 import test from "node:test";
@@ -79,22 +77,6 @@ test("a nested script does not see the enclosing binding unless passed as argv",
     // With an explicit argv pass the value arrives as $1; the env stays sterile.
     assert.equal(witharg, "argv=[TOPSECRET] env=[UNSET]");
     assert.ok(!noarg.includes("TOPSECRET"), "the enclosing const must not leak into the child");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("a nested `script foo` shadows a module-level `script foo` (the nested body runs)", async () => {
-  const { status, value, root } = await runReturn([
-    "script foo = 'printf MODULE'",
-    "export def main() {",
-    "  script foo = 'printf NESTED'",
-    "  return foo()",
-    "}",
-  ]);
-  try {
-    assert.equal(status, 0);
-    assert.equal(value, "NESTED");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -258,30 +240,6 @@ test("a nested script inside a `catch` body runs on failure and its return is th
     assert.equal(status, 0);
     // `return s()` in the catch body streams s's output handle to the entry.
     assert.equal(value, "recovered\n");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("a script shadowed inside a taken `if` does not leak; the enclosing script runs after", async () => {
-  const { status, value, root } = await runReturn(
-    [
-      "script s = 'printf OUTER'",
-      "export def main(flag) {",
-      '  if flag == "y" {',
-      "    script s = 'printf INNER'",
-      "    const inner = s()",
-      '    log "${inner}"',
-      "  }",
-      "  return s()",
-      "}",
-    ],
-    ["y"],
-  );
-  try {
-    assert.equal(status, 0);
-    // The inner `s` ran inside the branch, but after the `if` the module `s` is restored.
-    assert.equal(value, "OUTER");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

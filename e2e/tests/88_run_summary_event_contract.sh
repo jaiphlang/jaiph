@@ -45,12 +45,12 @@ def sender() {
 }
 
 script write_a = 'echo "a:$1" > contract_a.txt'
-def receiver_a(message, chan, sender) {
+def receiver_a(message, chan, from) {
   write_a(message)
 }
 
 script write_b = 'echo "b:$1" > contract_b.txt'
-def receiver_b(message, chan, sender) {
+def receiver_b(message, chan, from) {
   write_b(message)
 }
 

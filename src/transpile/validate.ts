@@ -10,6 +10,7 @@ import {
   resolveDefReturnSpec,
   resolvePromptDef,
   resolveScriptDef,
+  moduleBindings,
   validateRef,
 } from "./validate-step";
 import { validateDef, moduleConstTypes, type DefScopeModuleCtx } from "./validate-def-scope";
@@ -257,7 +258,7 @@ export function validateModuleInto(
 
   const modCtx: DefScopeModuleCtx = {
     baseCtx,
-    moduleScripts: localScripts,
+    moduleNames: moduleBindings(ast),
     moduleConstTypes: moduleConstTypes(diag, ast, typeWorld),
     resolvePromptReturnType,
     resolveScriptReturnType,

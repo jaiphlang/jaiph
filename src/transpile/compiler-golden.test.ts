@@ -931,18 +931,20 @@ test("compiler: import script emits external file verbatim as script artifact", 
   }
 });
 
-test("compiler golden: nested script emits under __nested_* and does not collide with a shadowed module script", () => {
+test("compiler golden: same-named nested scripts in sibling defs emit under distinct __nested_* names", () => {
   const root = mkdtempSync(join(tmpdir(), "jaiph-golden-nested-script-"));
   try {
     const input = join(root, "entry.jh");
-    const nestedBody = 'printf NESTED';
     writeFileSync(
       input,
       [
-        "script foo = 'printf MODULE'",
+        "def other() {",
+        "  script foo = 'printf OTHER'",
+        "  foo()",
+        "}",
         "",
         "export def main() {",
-        `  script foo = '${nestedBody}'`,
+        "  script foo = 'printf NESTED'",
         "  foo()",
         "}",
         "",
@@ -950,16 +952,13 @@ test("compiler golden: nested script emits under __nested_* and does not collide
     );
 
     const scripts = emitScriptsForModule(input, root);
-    const moduleFoo = scripts.find((s) => s.name === moduleScriptFileName(input, "foo"));
-    assert.ok(moduleFoo, "module-level script foo emits under its module-qualified name");
-    assert.ok(moduleFoo.content.includes("MODULE"), "module script body preserved");
-
-    const expectedNested = nestedScriptName("foo", nestedBody);
-    const nested = scripts.find((s) => s.name === expectedNested);
-    assert.ok(nested, `nested script emits as ${expectedNested}`);
-    assert.ok(nested.content.includes("NESTED"), "nested script body preserved");
+    const nested = scripts.find((s) => s.name === nestedScriptName("foo", "printf NESTED"));
+    const other = scripts.find((s) => s.name === nestedScriptName("foo", "printf OTHER"));
+    assert.ok(nested && other, "each nested script emits under its own __nested_* name");
+    assert.ok(nested.content.includes("NESTED") && other.content.includes("OTHER"), "nested script bodies preserved");
     assert.ok(nested.name.startsWith("__nested_"));
-    assert.notEqual(nested.name, moduleScriptFileName(input, "foo"));
+    assert.notEqual(nested.name, other.name);
+    assert.equal(scripts.find((s) => s.name === moduleScriptFileName(input, "foo")), undefined);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -21,7 +21,7 @@ def sender() {
 }
 
 script write_received = 'echo "$1" > received.txt'
-def receiver(message, chan, sender) {
+def receiver(message, chan, from) {
   write_received(message)
 }
 
@@ -88,7 +88,7 @@ def sender() {
 }
 
 script never_called_impl = 'echo "never called" > dummy.txt'
-def dummy(message, chan, sender) {
+def dummy(message, chan, from) {
   never_called_impl()
 }
 
@@ -363,12 +363,12 @@ def sender() {
 }
 
 script handle_a_impl = 'echo "handled-a"'
-def handler_a(message, chan, sender) {
+def handler_a(message, chan, from) {
   handle_a_impl()
 }
 
 script handle_b_impl = 'echo "handled-b"'
-def handler_b(message, chan, sender) {
+def handler_b(message, chan, from) {
   handle_b_impl()
 }
 
