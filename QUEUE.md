@@ -19,49 +19,6 @@ Process rules:
 7. Acceptance criteria are non-negotiable. A task is not done until every
    acceptance bullet is verified by a test that fails when the contract is violated.
 
-## Go to declaration for scripts, prompts, defs, consts, types, and imports #dev-ready
-
-Clicking a name opens the declaration the compiler resolves at that spot. Do not implement this while any earlier task is still open. `env { }` already parses, and `use KEY …` is still valid. Do not remove `use`, and do not edit any file under `.jaiph/`.
-
-### Current behavior
-
-VS Code highlights, shows `jaiph compile` diagnostics, formats with `jaiph format`, and previews `jaiph graph` (`plugins/vscode`). It registers no definition provider. Zed highlights through tree-sitter (`plugins/zed`, `grammars/tree-sitter-jaiph`) and has a graph task. It has no language server. Zed's go-to-definition is a language server, not a tree-sitter query. Neither editor jumps.
-
-### Required behavior
-
-One resolver, next to the compiler. Both editors call it. Do not copy the resolution into each plugin.
-
-The click target is the declaration that name resolves to under the ordinary reference rules. The cursor is on the name, not the keyword. A click on the declaration's own name stays there. A click in a comment, a script body, or on a keyword does not jump. A parameter, a local `const`, a nested `script`, and a nested `prompt` jump to that binding when it is the name in scope.
-
-Same file:
-
-- A call to a script jumps to that `script`, `export script`, or nested `script`.
-- A call to a named prompt jumps to that `prompt`, `export prompt`, or nested `prompt`.
-- A call to a def jumps to that `def`, `export def`, or nested `def`.
-- A const reference jumps to that `const`. `${name}` and `name.field` land on `const name`. The field is not a declaration.
-- A type reference (`returns Review`, a parameter type, `type Alias = Review`) jumps to that `type`.
-
-Imports use the compiler's path rules. `import "path" as alias` is relative first, appends `.jh` unless the path already ends in `.jh`, then `<workspace>/.jaiph/libs/<lib>/…` when the path contains `/`. `import script "path" as name` is relative only and does not append `.jh`.
-
-- The path string of either import opens that file. A missing file does not jump.
-- A use of an `import script` alias opens that same script file.
-- `alias.name` opens `name` in the imported module when `name` is an exported def, script, prompt, or type.
-- A const is not exported, so `alias.const` does not jump.
-- A bare module alias opens the imported file.
-
-An env key is not a declaration. `use GITHUB_TOKEN`, a key in `env { GITHUB_TOKEN }`, `host.KEY`, and `${host.KEY}` do not jump. `db` in `PGHOST: db.host` and in `${db.host}` still jumps to `const db`.
-
-VS Code registers a definition provider for `jaiph` and calls the same `jaiph` binary diagnostics already use (`compilerPath`, default `jaiph`). Zed's extension starts a language server (`language_server_command` in `plugins/zed`) that answers `textDocument/definition` and nothing else. No completion, hover, rename, or a second diagnostics channel.
-
-### Acceptance
-
-- Resolver tests, each failing without the change: a script call, a named prompt call, a def call, `${db.host}` landing on `const db`, a `returns Review` type, an `import` path (relative and `.jaiph/libs`), an `import script` path, a use of that script alias, `alias.name` for an exported def and an exported type, a parameter, a missing import (no location), `alias.const` (no location), and `use GITHUB_TOKEN` / `env { GITHUB_TOKEN }` (no location).
-- A VS Code test calls the definition provider and gets those locations. A Zed test sends `textDocument/definition` to the server and gets those locations. The Zed test does not launch Zed.
-- plugins/vscode/README.md and plugins/zed/README.md document the jump.
-- CHANGELOG Unreleased: an additive bullet. `use` is not listed as removed.
-- No file under `.jaiph/` is modified.
-- `npm test`, `npm run lint`, `npm run arch:check`, `bash e2e/test_all.sh` pass. `npm test` in `plugins/vscode` and `plugins/zed` passes.
-
 ## Remove use; env { } is the only host-key clause #dev-ready
 
 Breaking change. This is the last task. Do not implement it while any earlier task is still open, and do not start it if `env { … }` does not already parse on a script and on a named prompt. The loop takes the first `#dev-ready` task, so this one runs after the others. Removing `use` earlier breaks `.jaiph`, and this task must not edit `.jaiph/`. The engineer loop reinstalls Jaiph before each task and is not allowed to rework those files. After this task, programs under `.jaiph/` that still say `use` will not parse. That is accepted for the workflows themselves, because nothing in the loop runs after this task. The checks inside this task still have to pass, so the e2e tests that execute those files are updated below. The repository files under `.jaiph/` stay as they are.

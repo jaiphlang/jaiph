@@ -22,6 +22,8 @@ export { emitScriptsForModuleFromGraph } from "./transpile/emit-from-graph";
 export { collectDiagnostics, validateReferences } from "./transpile/validate";
 export { buildWorld } from "./transpile/validate-types";
 export { walkjhFiles } from "./transpile/build";
+export { findDefinition } from "./transpile/definition";
+export type { DefinitionTarget } from "./transpile/definition";
 
 /**
  * Path-based wrapper for callers that don't already have a graph (tests and

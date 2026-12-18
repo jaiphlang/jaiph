@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { ModuleGraph } from "./module-graph";
 import { buildScriptFiles, type ScriptArtifact } from "./emit-script";
-import { moduleSymbolForFile } from "./resolve";
-import { resolveScriptImportPath, validateModule } from "./validate";
+import { moduleSymbolForFile, resolveScriptImportPath } from "./resolve";
+import { validateModule } from "./validate";
 
 /**
  * Parse, validate, and extract per-`script` bash files for one module in the

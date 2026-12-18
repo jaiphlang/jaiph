@@ -1,0 +1,5 @@
+export type Report = { ok: boolean }
+const secret = "s"
+export def check(): Report {
+  return { ok: true }
+}

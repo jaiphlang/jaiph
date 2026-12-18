@@ -1,4 +1,4 @@
-import { jaiphModule, TopLevelEmitOrder } from "../types";
+import type { jaiphModule, TopLevelEmitOrder } from "../types";
 import { Trivia, createTrivia } from "./trivia";
 import { fail, reservedNameMessage } from "./core";
 import { parseChannelLine } from "./channels";
@@ -13,6 +13,10 @@ import {
 } from "./blocks";
 import { parsePromptDefBlock } from "./prompt-def";
 import { BodyCursor, topLevelKeyword } from "./body-cursor";
+
+// Re-exported for the public entry `src/parser.ts`, whose fan-out is at its cap.
+export { tokenize } from "./lexer";
+export type { Token } from "./lexer";
 
 // The module parser: the single top-to-bottom scan that turns the source into a
 // `jaiphModule` AST plus formatting trivia. A `BodyCursor` over the source

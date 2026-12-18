@@ -1,6 +1,6 @@
 id = "jaiph"
 name = "Jaiph"
-description = "Jaiph orchestration language support for Zed (Tree-sitter syntax highlighting)."
+description = "Jaiph orchestration language support for Zed (Tree-sitter syntax highlighting, go to declaration)."
 version = "0.17.1"
 schema_version = 1
 authors = ["Jaiph contributors"]
@@ -18,3 +18,9 @@ repository = "https://github.com/jaiphlang/jaiph"
 repository = "https://github.com/jaiphlang/jaiph"
 rev = "30bff51ed803bbc528de89680c2248e21d94afaf"
 path = "grammars/tree-sitter-jaiph"
+
+# Go to declaration: `src/lib.rs` starts `jaiph lsp` (the `jaiph` CLI on PATH),
+# which answers `textDocument/definition` and nothing else.
+[language_servers.jaiph]
+name = "Jaiph"
+languages = ["Jaiph"]

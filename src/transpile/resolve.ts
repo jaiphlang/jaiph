@@ -23,6 +23,11 @@ export function isUnderRoot(root: string, target: string): boolean {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
+/** `import script "<path>"`: relative to the importing file only, no `.jh` appended. */
+export function resolveScriptImportPath(fromFile: string, importPath: string): string {
+  return resolve(dirname(fromFile), importPath);
+}
+
 export function resolveImportPath(fromFile: string, importPath: string, workspaceRoot?: string): string {
   const dir = dirname(fromFile);
   const relativePath = importPath.endsWith(".jh")

@@ -35,6 +35,8 @@ The reserved internal marker `__workflow-runner` is excluded from `--help`/usage
 | `test` | Execute `*.test.jh` blocks in-process with mocks. |
 | `compile` | Multi-error validation pass — no `scripts/` emission, no runtime spawn. |
 | `graph` | Print a def's execution flow as a Mermaid `flowchart TD` — validates only, nothing runs. |
+| `definition` | Print the declaration a name at a position resolves to (go to declaration, for editors). |
+| `lsp` | Language server on stdio that answers `textDocument/definition` only (for editors). |
 | `format` | Rewrite `.jh` / `.test.jh` files into canonical style. |
 | `init` | Initialize `.jaiph/` directory layout in a workspace. |
 | `install` | Install project-scoped libraries from the registry or git URLs. |
@@ -184,6 +186,36 @@ The entry def is `main` by default; `--def <name>` graphs any def in the file, e
 A limit that is not a non-negative integer or `all` is a usage error (exit `1`). Validation runs first: any diagnostic is written to stderr as `path:line:col CODE message` with exit `1` and nothing on stdout (same shape as `jaiph compile`). Node ids are deterministic (`n1`, `n2`, … in depth-first source order), so the same input gives byte-identical output.
 
 A def left out by a limit is drawn as a dashed call node with no subgraph, and the output ends with a Mermaid comment counting those defs and naming the flags that draw them, for example `%% collapsed: 2 defs beyond --depth 3, 4 library defs (use -d all, -l to expand)`. For how to read the chart and rendered examples, see [Execution flow](execution-flow.md).
+
+## `jaiph definition` and `jaiph lsp`
+{: #jaiph-definition}
+
+These two commands give editors go to declaration, which means jumping from a name to the place where it is declared. Both commands use one resolver in the compiler (`findDefinition`, `src/transpile/definition.ts`). The [VS Code extension](https://github.com/jaiphlang/jaiph/tree/main/plugins/vscode) calls `jaiph definition`, and the [Zed extension](https://github.com/jaiphlang/jaiph/tree/main/plugins/zed) starts `jaiph lsp`. The resolver reads the source text only, so it doesn't validate or run anything, and it still answers while the file has errors.
+
+```text
+jaiph definition [--stdin] [--workspace <dir>] <file.jh> <line> <col>
+jaiph lsp
+```
+
+`jaiph definition` prints one JSON line and exits `0`. The line is the declaration, e.g. `{"file":"/abs/path.jh","line":3,"col":5}`, or `null` when there is nothing to jump to. Lines and columns are 1-based, and columns count UTF-16 code units, the same way LSP does. With `--stdin`, the command reads the file's text from stdin, so an editor can pass an unsaved buffer. `--workspace <dir>` sets the root for `.jaiph/libs` imports. Without it, the root is detected from the file, as in [`jaiph compile`](#jaiph-compile).
+
+`jaiph lsp` is a language server that speaks the Language Server Protocol (LSP) over stdio. It advertises `definitionProvider` and full-text sync, and it uses the text of open buffers for each lookup. It answers `initialize`, `shutdown`, and `textDocument/definition`, and it returns error `-32601` for any other request.
+
+A name resolves to the declaration the compiler resolves at that spot:
+
+| Click on | Opens |
+|---|---|
+| A call or reference to a `script`, named `prompt`, `def`, `const`, or `type` (also `export` and nested ones, parameters, and local `const`s) | That declaration's name. `${name}` and `name.field` land on `name`, because the field is not a declaration. |
+| The path of `import "…" as alias`, or a bare `alias` | The imported file, resolved like the compiler (relative first, `.jh` appended unless the path already ends in `.jh`, then `<workspace>/.jaiph/libs/<lib>/…` for a path with `/`). |
+| The path of `import script "…" as name`, or a use of `name` | The script file (relative only, nothing appended). |
+| `alias.name` | `name` in the imported module, when it is an exported `def`, `script`, `prompt`, or `type`. A `const` is not exported, so `alias.const` does not jump. |
+
+A click on a declaration's own name stays where it is. These places do not jump:
+
+- a comment, a script body, or a keyword
+- string text outside `${…}`
+- an import whose file does not exist
+- an env key (`use KEY`, a key in `env { KEY }`, `host.KEY`, `${host.KEY}`), because an env key is not a declaration. In `PGHOST: db.host`, `db` still jumps to `const db`.
 
 ## `jaiph format`
 
