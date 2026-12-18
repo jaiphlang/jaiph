@@ -178,6 +178,16 @@ export function isReservedBuiltinName(name: string): boolean {
   return name === "module";
 }
 
+/**
+ * The `E_PARSE` message for a declaration that binds a reserved name, or
+ * undefined: a builtin record (`module`), or `env` (the child-env clause keyword).
+ */
+export function reservedNameMessage(name: string, kind: string): string | undefined {
+  if (isReservedBuiltinName(name)) return `"${name}" is a reserved builtin record and cannot be used as a ${kind} name`;
+  if (name === "env") return `"env" is reserved and cannot be used as a ${kind} name`;
+  return undefined;
+}
+
 /** True when `name` is a Jaiph keyword (not usable as a parameter name or bare argument). */
 export function isJaiphKeyword(name: string): boolean {
   return JAIPH_KEYWORDS.has(name);

@@ -99,6 +99,21 @@
     }
   },
   {
+    "type": "string",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "grant_interpolation",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "!",
     "named": false
   },
@@ -108,6 +123,10 @@
   },
   {
     "type": "!~",
+    "named": false
+  },
+  {
+    "type": "\"",
     "named": false
   },
   {
@@ -235,6 +254,10 @@
     "named": true
   },
   {
+    "type": "env",
+    "named": false
+  },
+  {
     "type": "expect_contain",
     "named": false
   },
@@ -265,6 +288,10 @@
   {
     "type": "for",
     "named": false
+  },
+  {
+    "type": "grant_interpolation",
+    "named": true
   },
   {
     "type": "identifier",
@@ -349,10 +376,6 @@
   {
     "type": "stdin",
     "named": false
-  },
-  {
-    "type": "string",
-    "named": true
   },
   {
     "type": "test",

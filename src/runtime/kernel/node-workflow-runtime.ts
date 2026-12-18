@@ -58,7 +58,7 @@ import { createStepIdleOutputWarn } from "./step-idle-warn";
 import { parseMaxSteps, maxStepsTrippedMessage } from "./max-steps";
 import { executeMockBodyDef, dispatchTypedScriptMock, dispatchTypedDefMock, checkDefReturn, mockParamDef, type MockBodyDef, type StepResult } from "./runtime-mock";
 import { resetMockResponses } from "./mock";
-import { buildScriptEnv, parseEnvGrant } from "./env-allowlist";
+import { buildClauseEnv, buildScriptEnv, parseEnvGrant } from "./env-allowlist";
 import {
   defaultPromptSleep,
   formatRetryDelay,
@@ -906,8 +906,7 @@ export class NodeWorkflowRuntime {
 
   /** A root scope over the entry module: its consts and record consts, the scrubbed env. */
   private entryRootScope(): Scope {
-    const [filePath, env] = [this.graph.entryFile, this.scrubKernelKeys({ ...this.env })];
-    return { filePath, vars: this.newScopeVars(filePath, undefined, env), records: moduleConstRecords(this.moduleConsts, filePath), env };
+    return this.moduleRootScope(this.graph.entryFile, this.scrubKernelKeys({ ...this.env }));
   }
 
   private resolveRunsRoot(): string {
@@ -2496,9 +2495,10 @@ export class NodeWorkflowRuntime {
       }
       if (local?.kind === "script") {
         const sc = local.script;
-        // Sterile subprocess env + this script's `use` grant (same as a module
-        // script). Enclosing bindings are NOT exported; args arrive as argv.
-        const scriptEnv = this.buildScriptSpawnEnv(scope.env, sc.use);
+        // Sterile subprocess env + this script's `use` / `env { }` clause (same
+        // as a module script; a const path reads the enclosing def's scope).
+        // Enclosing bindings are NOT exported; args arrive as argv.
+        const scriptEnv = this.buildScriptSpawnEnv(scope.env, sc, () => scope);
         const fileName = nestedScriptName(sc.name, sc.body, sc.lang, sc.use);
         return this.executeManagedStep(
           "script",
@@ -2545,7 +2545,7 @@ export class NodeWorkflowRuntime {
       // this script's `use` keys intersected with the `--env` grant. Both the
       // env and the emitted file are taken from the module this call resolves
       // to, so a same-named script in another module never shadows this one.
-      const scriptEnv = this.buildScriptSpawnEnv(scope.env, resolvedScript.script.use);
+      const scriptEnv = this.buildScriptSpawnEnv(scope.env, resolvedScript.script, () => this.moduleRootScope(resolvedScript.filePath, scope.env));
       const fileName = moduleScriptFileName(resolvedScript.filePath, resolvedScript.script.name);
       return this.executeManagedStep(
         "script",
@@ -2657,7 +2657,7 @@ export class NodeWorkflowRuntime {
           promptScope,
           raw: prompt.raw,
           returns: prompt.returns,
-          useEnv: this.buildPromptUseEnv(prompt.use),
+          useEnv: this.buildClauseSpawnEnv(prompt, () => promptScope),
         };
       }
     }
@@ -2687,7 +2687,7 @@ export class NodeWorkflowRuntime {
       promptScope,
       raw: resolved.prompt.raw,
       returns: resolved.prompt.returns,
-      useEnv: this.buildPromptUseEnv(resolved.prompt.use),
+      useEnv: this.buildClauseSpawnEnv(resolved.prompt, () => promptScope),
     };
   }
 
@@ -2707,23 +2707,6 @@ export class NodeWorkflowRuntime {
     for (const [k, v] of from.vars) {
       if (k.startsWith(prefix)) to.vars.set(k, v);
     }
-  }
-
-  /**
-   * Host keys a named prompt's `use` clause requests, intersected with the
-   * operator's `--env` grant, with values from the off-process grant map
-   * (`grantValues`). These are injected into the agent subprocess on top of
-   * `scrubPromptEnv`.
-   */
-  private buildPromptUseEnv(useKeys: readonly string[] | undefined): NodeJS.ProcessEnv | undefined {
-    if (!useKeys || useKeys.length === 0) return undefined;
-    const out: NodeJS.ProcessEnv = {};
-    for (const key of useKeys) {
-      if (!this.envGrantKeys.has(key)) continue;
-      const value = this.grantValues[key];
-      if (value !== undefined) out[key] = value;
-    }
-    return Object.keys(out).length > 0 ? out : undefined;
   }
 
   /**
@@ -3098,8 +3081,8 @@ export class NodeWorkflowRuntime {
     if (!Array.isArray(resolvedArgs)) return resolvedArgs;
     const args = resolvedArgs;
     const scriptName = inlineScriptName(body, shebang);
-    // Inline scripts have no `use` clause, so they get the sterile base only.
-    const scriptEnv = this.buildScriptSpawnEnv(scope.env, undefined);
+    // Inline scripts have no `use` / `env` clause, so they get the sterile base only.
+    const scriptEnv = this.buildScriptSpawnEnv(scope.env, undefined, () => scope);
     return this.executeManagedStep(
       "script",
       scriptName,
@@ -3182,9 +3165,26 @@ export class NodeWorkflowRuntime {
   /** Sterile script subprocess env (see `buildScriptEnv` in env-allowlist.ts). */
   private buildScriptSpawnEnv(
     scopeEnv: NodeJS.ProcessEnv,
-    useKeys: readonly string[] | undefined,
+    decl: Pick<PromptDef, "use" | "env"> | undefined,
+    pathScope: () => Scope,
   ): NodeJS.ProcessEnv {
-    return buildScriptEnv(scopeEnv, useKeys, this.envGrantKeys, this.grantValues);
+    return buildScriptEnv(scopeEnv, this.buildClauseSpawnEnv(decl, pathScope));
+  }
+
+  /**
+   * What a script's or named prompt's `use` / `env { }` clause sets in its
+   * child (see `buildClauseEnv`): grant values from the off-process grant map,
+   * and const paths read from `pathScope` (the declaration's module, or the
+   * enclosing def scope for a nested declaration). A prompt's map is applied
+   * on top of `scrubPromptEnv`, so it replaces an automatic credential.
+   */
+  private buildClauseSpawnEnv(decl: Pick<PromptDef, "use" | "env"> | undefined, pathScope: () => Scope): NodeJS.ProcessEnv | undefined {
+    return buildClauseEnv(decl, this.envGrantKeys, this.grantValues, (path) => this.configRefReader(pathScope())(path));
+  }
+
+  /** A scope over module `filePath`: its consts and record consts (a module script's `env` const paths). */
+  private moduleRootScope(filePath: string, env: NodeJS.ProcessEnv): Scope {
+    return { filePath, vars: this.newScopeVars(filePath, undefined, env), records: moduleConstRecords(this.moduleConsts, filePath), env };
   }
 
   private resolveRecoverLimit(filePath: string): number {

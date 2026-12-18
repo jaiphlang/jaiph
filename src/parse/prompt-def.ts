@@ -5,13 +5,13 @@ import { fail } from "./core";
 import { closingParen, parseParamList } from "./param-list";
 import { parsePromptStep } from "./prompt";
 import { declHead, isPunct, type BodyCursor } from "./body-cursor";
-import { parseUseClauseKeys, useClauseAndEquals } from "./scripts";
+import { declClauseAndEquals } from "./env-clause";
 
 /**
  * Parse a module-level named prompt definition:
  *
- *   [export] prompt name(params) [use KEY …] = "single line"
- *   [export] prompt name(params) [use KEY …] = """
+ *   [export] prompt name(params) [use KEY … | env { … }] = "single line"
+ *   [export] prompt name(params) [use KEY … | env { … }] = """
  *     multi
  *     line
  *   """
@@ -20,8 +20,8 @@ import { parseUseClauseKeys, useClauseAndEquals } from "./scripts";
  * The RHS uses the same body forms as a `prompt` step (double-quoted single
  * line or `"""…"""`), reusing `parsePromptStep`. The identifier-as-body form is
  * a step-only sugar and is rejected here — a definition RHS must be a string or
- * triple-quoted block. The optional `use` clause shares the grammar and
- * reserved-key rules with `use` on scripts.
+ * triple-quoted block. The optional `use` / `env { }` clause shares the grammar
+ * and reserved-key rules with the clause on scripts (`env-clause.ts`).
  */
 export function parsePromptDefBlock(
   cursor: BodyCursor,
@@ -40,7 +40,7 @@ export function parsePromptDefBlock(
   const openIdx = head?.name.kind === "ident" && isPunct(toks[head.at + 2], "(") ? head.at + 2 : -1;
   const closeIdx = openIdx === -1 ? -1 : closingParen(toks, openIdx);
   const close = closeIdx === -1 ? -1 : toks[closeIdx]!.col - 1;
-  const eq = close === -1 ? null : useClauseAndEquals(raw, close + 1);
+  const eq = close === -1 ? null : declClauseAndEquals(cursor, at, close + 1);
   if (!head || !eq) {
     if (openIdx !== -1) {
       fail(
@@ -73,8 +73,8 @@ export function parsePromptDefBlock(
     if (p.default !== undefined) paramDefaults[p.name] = p.default;
   }
   const params = decls.map((p) => p.name);
-  const useKeys = eq.use !== undefined ? parseUseClauseKeys(filePath, eq.use, lineNo) : undefined;
-  const rhs = raw.slice(eq.afterEq).trim();
+  // A multi-line `env { … }` block moves the `=` and body to its closing line.
+  const rhs = cursor.text(eq.at).slice(eq.afterEq).trim();
 
   if (!rhs.startsWith('"')) {
     fail(
@@ -87,7 +87,7 @@ export function parsePromptDefBlock(
   // Reuse the prompt-step body parser: the RHS after `=` is exactly a prompt
   // step body (string or triple-quoted), with optional `returns`.
   const promptCol = eq.afterEq + 1;
-  const result = parsePromptStep(cursor, at, rhs, promptCol, undefined, trivia);
+  const result = parsePromptStep(cursor, eq.at, rhs, promptCol, undefined, trivia);
   const step = result.step;
   if (step.type !== "exec" || step.body.kind !== "prompt") {
     fail(filePath, "internal: named prompt body parse error", lineNo);
@@ -105,7 +105,8 @@ export function parsePromptDefBlock(
     comments: pendingComments,
     raw: body.raw,
     ...(body.returns !== undefined ? { returns: body.returns } : {}),
-    ...(useKeys ? { use: useKeys } : {}),
+    ...(eq.use ? { use: eq.use } : {}),
+    ...(eq.env ? { env: eq.env } : {}),
     loc: { line: lineNo, col: 1 },
   };
 

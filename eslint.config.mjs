@@ -193,7 +193,11 @@ export default [
       // 2442 -> 2436: no shadowing — no parameter reuses an enclosing or module
       // name, so the per-parameter drops (`typedWithout` / `cloneWithout`, the
       // `moduleConstRecords` exclusion list) collapse into one `cloneTyped` copy.
-      "max-lines": ["error", { max: 2436, skipBlankLines: true, skipComments: true }],
+      // 2436 -> 2432: `env { }` clauses — one `buildClauseSpawnEnv` (shared by
+      // scripts and named prompts, via env-allowlist.ts `buildClauseEnv`) replaces
+      // the prompt-only `buildPromptUseEnv`; `moduleRootScope` is shared with
+      // `entryRootScope`.
+      "max-lines": ["error", { max: 2432, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -240,7 +244,9 @@ export default [
       // assignability + the module-const name check), checked at the def header.
       // 8 -> 9: def-level config references add validate-config.ts, checked against
       // the def's root scope (typed params, optional values) built here.
-      "import/max-dependencies": ["error", { max: 9, ignoreTypeImports: true }],
+      // 9 -> 10: `env { }` const paths on a nested script / prompt add the
+      // validate-env-clause.ts sibling, checked against the visible scope built here.
+      "import/max-dependencies": ["error", { max: 10, ignoreTypeImports: true }],
       // 454 -> 459: optional parameters (`name: T?`) seed the def's optional-value
       // map so a bare body use needs `??` (rule 3).
       // 459 -> 483: array indexing / length — the `numberVars` tracking (flat helper,
@@ -269,7 +275,9 @@ export default [
       // 473 -> 435: no shadowing — one `checkBinding` against every visible name
       // (scope chain, enclosing def, module) replaces the per-form rebind / iterator /
       // module-script checks and the shadow-aware param filters.
-      "max-lines": ["error", { max: 435, skipBlankLines: true, skipComments: true }],
+      // 435 -> 442: `env { }` on a nested script / prompt — the one call that hands
+      // the visible consts, their types, and the pending set to validate-env-clause.ts.
+      "max-lines": ["error", { max: 442, skipBlankLines: true, skipComments: true }],
     },
   },
   {

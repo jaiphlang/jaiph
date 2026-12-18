@@ -66,7 +66,7 @@ Every run executes on the host. Isolation is an outer concern: wrap jaiph in a c
 | `--target` | `<dir>` | Keep emitted script files and run metadata under `<dir>` instead of a temp directory. |
 | `--raw` | — | Skip the banner, live progress tree, hooks, and PASS/FAIL footer. The runner child inherits stdio; `__JAIPH_EVENT__` JSON lines go to stderr unchanged. |
 | `--workspace` | `<dir>` | Override the workspace root used for library resolution. A missing value, missing path, or non-directory aborts with a specific message. There is no `JAIPH_WORKSPACE` env equivalent input — that name is reserved for the runner. |
-| `--env` | `KEY=VALUE` or `KEY` | The only grant for `use` clauses on scripts and named prompts: a host key reaches a `use`ing subprocess only when `--env KEY=VALUE` or `--env KEY` names it. Ungranted, reserved, or invalid names fail with `E_ENV_MISSING`, `E_ENV_RESERVED`, or `E_ENV_INVALID` — see [Environment variables](env-vars.md#script-env). |
+| `--env` | `KEY=VALUE` or `KEY` | The only grant for `use` and `env { }` clauses on scripts and named prompts: a host key reaches a requesting subprocess only when `--env KEY=VALUE` or `--env KEY` names it. Ungranted, reserved, or invalid names fail with `E_ENV_MISSING`, `E_ENV_RESERVED`, or `E_ENV_INVALID` — see [Environment variables](env-vars.md#script-env). |
 | `--` | — | End of Jaiph flags; remaining tokens are forwarded to `export def main`. |
 
 ### Pre-flight
@@ -135,7 +135,7 @@ Auto-detection also checks ownership. The start directory is always eligible, wh
 
 Zero matches with no arguments (or with a directory containing no `*.test.jh` files) writes `jaiph test: no *.test.jh files found (nothing to do)` to stderr and exits `0`. An explicit file path that does not exist or is not `*.test.jh` exits `1`. Plain def files(`*.jh` without `.test`) are not supported as test entries. Extra positional tokens after the path are accepted but ignored.
 
-`--env KEY[=VALUE]` (repeatable) grants keys to matching script and named-prompt `use` clauses, the same grant as `jaiph run --env`. Unlike `jaiph run`, there is no `use` pre-flight: a `use` key that was not granted does not fail the test — the key is simply absent in the subprocess env (mock the script or grant the key when the value matters). A bare `--env KEY` unset on the host still aborts with `E_ENV_MISSING`.
+`--env KEY[=VALUE]` (repeatable) grants keys to matching script and named-prompt `use` and `env { }` clauses, the same grant as `jaiph run --env`. Unlike `jaiph run`, there is no `use` pre-flight: a requested key that was not granted does not fail the test — the key is simply absent in the subprocess env (mock the script or grant the key when the value matters). A bare `--env KEY` unset on the host still aborts with `E_ENV_MISSING`.
 
 Assertions: `expect_contain`, `expect_equal`, `expect_not_contain` — see [Write & run tests](testing.md).
 

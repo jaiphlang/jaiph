@@ -52,13 +52,13 @@ Crossings: interpolating, an `if` subject, or a call argument on a handle **is**
 | Top-level | Description |
 |---|---|
 | `import "path" as alias` | Loads another module. `.jh` is appended unless the path already ends in `.jh`. Resolution: relative-first; then, for paths containing a `/` (and when a workspace root is known), library fallback (`<workspace>/.jaiph/libs/<name>/...`). The resolved file must be inside the workspace or the entry file's directory; otherwise `E_IMPORT_NOT_FOUND`. |
-| `import script "path" as name [use KEY …] [returns T]` | Loads an external script file (no `.jh` appended). Path is relative-only. Treated as a `script` symbol. The optional `use` clause requests host env keys for the script's spawns, same as on a named `script`; an optional [`returns T`](#script) declares the record type its stdout parses into. |
+| `import script "path" as name [use KEY … \| env { … }] [returns T]` | Loads an external script file (no `.jh` appended). Path is relative-only. Treated as a `script` symbol. The optional `use` or [`env`](#the-env-clause) clause sets the script's child environment, same as on a named `script`; an optional [`returns T`](#script) declares the record type its stdout parses into. |
 | `export def` / `export script` | Marks a definition public. Names are private by default: same-file code can call any name; `import` can only call names listed in `mod.exports`. Zero exports means nothing is public. |
 | `channel name [: T] [-> target [, target …]]` | Declares a named queue. Inline routes target defs with 1 to 3 parameters (message, channel, sender). An optional [`: T` payload type](#send-channel-message) checks `send` and the route targets at compile time. |
 | `const NAME [: T] = value` | Module-scoped immutable binding: a double-quoted or triple-quoted string, a single bare token (an identifier or a number), or a data-only record / array literal. See [Module-level `const`](#module-level-const). |
 | `config { … }` | Module-level configuration block (`agent.*`, `run.*`, and `module.*`). See [Configuration](configuration.md). |
-| `script name [use KEY …] = … [returns T]` | Executable definition. Invoked with a bare call `name(args)`. The optional `use` clause requests host env keys for this script's subprocess; each key must be granted with `--env KEY[=VALUE]` (see [Subprocess environment](#subprocess-environment)). An optional [`returns T`](#script) declares the record type its stdout parses into. |
-| `prompt name([params]) [use KEY …] = …` | Named, parameterised [prompt](#named-prompts). Invoked with `prompt name(args)`, never a bare call `name(args)`. The optional `use` clause requests host env keys for this prompt's agent subprocess (same `--env` grant as a script). |
+| `script name [use KEY … \| env { … }] = … [returns T]` | Executable definition. Invoked with a bare call `name(args)`. The optional `use` clause requests host env keys for this script's subprocess; each key must be granted with `--env KEY[=VALUE]` (see [Subprocess environment](#subprocess-environment)). [`env { … }`](#the-env-clause) is the block spelling, which can also set a child variable from a grant or a const. An optional [`returns T`](#script) declares the record type its stdout parses into. |
+| `prompt name([params]) [use KEY … \| env { … }] = …` | Named, parameterised [prompt](#named-prompts). Invoked with `prompt name(args)`, never a bare call `name(args)`. The optional `use` or [`env`](#the-env-clause) clause sets this prompt's agent environment (same `--env` grant as a script). |
 | `def name([params]) [: T] { … }` | Interpreted callable. Invoked with a bare call `name(args)`. A parameter may declare a record [type](#typed-parameters) (`r: Review`); an optional [`: T` return type](#def-return-types) declares the record type the def returns. `export def main` is the `jaiph run` entry; it is optional in library modules. |
 
 Visibility: same-file, all names. Across `import`, only names in `mod.exports` (`E_VALIDATE: "<name>" is not exported from module "<alias>"`). Zero exports means nothing is public.
@@ -387,7 +387,7 @@ export def main() {
 | `returns` | Optional, on the definition (not the call site), same schema rules as a step-level `returns`. Invoking a `returns` named prompt without a `const` capture is `E_PARSE`. |
 | `export` | Allowed (`export prompt …`), same visibility rules as `export script` / `export def`. |
 | Invocation | `prompt name(args)` or `const x = prompt name(args)`; `prompt name()` for zero args. Bare `prompt name` (no `()`) is the identifier-as-body form. A bare call `name()` on a named prompt (without `prompt`) is `E_VALIDATE`. Arity must match (`E_VALIDATE`), including `()`. |
-| `use KEY` | Same clause, reserved-key rules, and `--env` grant as `use` on a script. The requested keys are injected into that invocation's **agent** subprocess on top of the sterile prompt env; anonymous `prompt "…"` steps never receive `--env` secrets. Backend credentials (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, …) stay the default and are not written as `use`. Ungranted `use` keys fail `jaiph run` / `serve` / `mcp` preflight with `E_ENV_MISSING`; `jaiph test` does not hard-fail. |
+| `use KEY` | Same clause, reserved-key rules, and `--env` grant as `use` on a script. The requested keys are injected into that invocation's **agent** subprocess on top of the sterile prompt env; anonymous `prompt "…"` steps never receive `--env` secrets. Backend credentials (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, …) stay the default and are not written as `use`. An [`env` binding](#the-env-clause) can replace that default for one prompt. Ungranted `use` keys fail `jaiph run` / `serve` / `mcp` preflight with `E_ENV_MISSING`; `jaiph test` does not hard-fail. |
 
 ### Nested declarations
 {: #nested-declarations}
@@ -421,8 +421,8 @@ export def main() {
 | Name reuse | A nested name may not reuse a module-level name or an enclosing def / branch name ([No shadowing](#no-shadowing)). Another def cannot call / `prompt` a name declared only inside a different def (`E_VALIDATE`). |
 | Calls | `name(args)` for a nested script or def (`async name(args)` allowed for a nested def); `prompt name(args)` for a nested named prompt. |
 | Nested `def` | Interpreted in-process; interpolates the enclosing def's params and `const`s (lexical scope), including record consts and the failure binding of an enclosing `catch` / `recover` body, plus its own params, which may not reuse an enclosing name ([No shadowing](#no-shadowing)). An enclosing `const` is visible only if declared before this nested `def`; a `${…}` of a later enclosing `const` is `E_VALIDATE` (unknown identifier). Does not inherit a parent `use`. A nested `def` may call **itself** (self-recursion, bounded by the runtime recursion-depth cap); it may **not** call a sibling nested `def` declared later in the same body (still `E_VALIDATE` unknown local — declarations are sequential, not hoisted). The body reads each enclosing name with the value and type it has at the `def` line. |
-| Nested `prompt` | Body interpolated at invocation from the enclosing scope (params and an enclosing `catch` / `recover` binding visible, plus enclosing `const`s declared before this nested `prompt` — a `${…}` of a later one is `E_VALIDATE`) plus its own params, which may not reuse an enclosing name. Like a nested `def`, it reads the enclosing names where it is declared. Its `use` is the only extra host-key injection for that agent spawn. |
-| Nested `script` | Still a subprocess: enclosing bindings are **not** auto-exported into its env — pass argv (`inner(param)` → `$1`). Sterile env + its own `use` + `--env` grant, same as a module-level script. |
+| Nested `prompt` | Body interpolated at invocation from the enclosing scope (params and an enclosing `catch` / `recover` binding visible, plus enclosing `const`s declared before this nested `prompt` — a `${…}` of a later one is `E_VALIDATE`) plus its own params, which may not reuse an enclosing name. Like a nested `def`, it reads the enclosing names where it is declared. Its `use` / `env` clause is the only extra host-key injection for that agent spawn; an `env` binding may read an enclosing `const` declared before the nested `prompt`. |
+| Nested `script` | Still a subprocess: enclosing bindings are **not** auto-exported into its env — pass argv (`inner(param)` → `$1`). Sterile env + its own `use` / `env` clause + `--env` grant, same as a module-level script; an `env` binding may read an enclosing `const` declared before the nested `script`. |
 
 ## `const` — bind a value
 
@@ -923,7 +923,61 @@ String positions interpolate the raw value; the runtime decodes `\$` to `$` afte
 
 Managed script steps (a call to a named script, `import script`, inline scripts) and def inline-shell lines run in a **sterile** environment: a subprocess receives only process mechanics, the `JAIPH_*` script-runtime contract keys, and the host keys named in its own declaration's `use` clause (and only when the operator granted each with `--env`). A def in the call tree neither grants nor denies keys — only each script's own declaration counts — and an inline-shell line has no declaration, so it can carry no `use`. This contract is spawn-env only: a `cursor` or `claude` prompt that can run tools is the same user as `jaiph` and is not confined to that child `env`. The full base set, the reserved names that stay with the runner, and the `E_ENV_*` codes are in [Environment variables — Script subprocess environment](env-vars.md#script-env); see also [Pass a host key to a script](script-env.md) and [Why Jaiph](why-jaiph.md).
 
-Module `const` values are **not** automatically exported into script environments. Pass them as positional arguments (`$1`, `$2`, …) or read Jaiph-provided variables.
+Module `const` values are **not** automatically exported into script environments. Pass them as positional arguments (`$1`, `$2`, …), read Jaiph-provided variables, or bind one by name in an [`env` clause](#the-env-clause).
+
+### The `env` clause
+{: #the-env-clause}
+
+`env { … }` is a second spelling of the `use` clause. It is allowed on a script, an `import script`, or a named prompt, at module level or nested in a def. `use KEY …` keeps its meaning, so a file that says `use` still compiles. The syntax and the parse errors are in [Grammar — The `env` clause](grammar.md#the-env-clause).
+
+Each entry in the block names one variable in the child process. A bare `KEY` passes a granted host key through unchanged. A binding `NAME: value` sets `NAME` to a value that Jaiph computes when it spawns that child.
+
+```jaiph
+const db = { name: "app", host: "localhost" }
+
+script connect env {
+  DATABASE_URL: host.DB_URL
+} = 'psql "$DATABASE_URL"'
+
+script from_const env {
+  PGHOST: db.host
+  PGDATABASE: db.name
+  DATABASE_URL: "postgres://${db.host}/${db.name}"
+} = 'psql "$DATABASE_URL"'
+
+prompt work(task) env {
+  ANTHROPIC_API_KEY: "${host.ANTHROPIC_API_KEY_WORK}"
+} = """
+  ${task}
+"""
+```
+
+| Entry | Meaning |
+|---|---|
+| `KEY` | The child sees `KEY`, and `--env KEY` grants it. This is the same as `use KEY`. |
+| `NAME: host.KEY` | The child sees `NAME`, set to the grant value of `KEY`. The run must still grant `--env KEY`, but the child does not see `KEY` unless the block also lists a bare `KEY`. |
+| `NAME: "…${host.KEY}…"` | The same grant read inside a string. `DATABASE_URL: "postgres://${host.USER}:${host.PASSWORD}@${host.HOST}/${host.DB}"` sets only `DATABASE_URL`, and the child does not see the four source keys. |
+| `NAME: db.host`, `NAME: "${db.host}"` | A const path. No grant is needed, and the value is not read from the host environment. |
+
+`host` is not a const. It means "the `--env` grant" only inside an `env` binding. In any other position, `host.USER` or `${host.USER}` is an ordinary name, which is usually unknown, so a `log "${host.USER}"` does not read a grant. There is no fallback to the host environment and no default value.
+
+A const path is resolved like a name in the same position. It may name any of the following:
+
+- a module `const` declared above the clause, or a field of one (`db.host`)
+- a `const` in the enclosing def, declared before the nested `script` or `prompt`
+- the builtin [`module` record](#the-module-record) (`module.name`, `module.version`, `module.description`)
+
+The following are `E_VALIDATE`:
+
+- a def parameter or a local
+- an unknown name or field
+- a const declared after the clause
+- `lib.name` from an imported module, because a const is not imported
+- a record, an array, or an absent optional value (`env value must be a string, number, or boolean`)
+
+A number or boolean becomes its canonical text, e.g. `3` or `true`. The result goes only into that child's environment and is not a Jaiph value that a def can read.
+
+On a named prompt, Jaiph applies the clause last, over the scrubbed agent environment. A binding such as `ANTHROPIC_API_KEY: host.ANTHROPIC_API_KEY_WORK` therefore replaces that one prompt's automatic credential, so two prompts can use two accounts. A prompt with no clause keeps the host `ANTHROPIC_API_KEY`. The grant and pre-flight rules (`E_ENV_MISSING`) are in [Environment variables — Script subprocess environment](env-vars.md#script-env).
 
 ## Step output contract
 

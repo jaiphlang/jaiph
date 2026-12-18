@@ -107,12 +107,13 @@ export const tryParseLogerr = makeSayHandler("logerr");
 export const tryParseLogwarn = makeSayHandler("logwarn");
 
 /**
- * A named-prompt *definition* (`prompt name(params) [use …] = …`) — distinct
+ * A named-prompt *definition* (`prompt name(params) [use … | env { … }] = …`) — distinct
  * from a prompt *step* / invocation. The `= ` after the parameter list is the
- * discriminator: an invocation `prompt foo(a)` has no `=`.
+ * discriminator (or an `env` clause, whose block may put the `=` on a later
+ * line): an invocation `prompt foo(a)` has neither.
  */
 function looksLikeNamedPromptDef(inner: string): boolean {
-  return /^prompt\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*\)(?:\s+use\s+[^=]+?)?\s*=/.test(inner);
+  return /^prompt\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*\)(?:\s+env(?![A-Za-z0-9_])|(?:\s+use\s+[^=]+?)?\s*=)/.test(inner);
 }
 
 export function tryParsePrompt(c: BlockCtx): BlockResult | null {

@@ -31,6 +31,23 @@ The same clause works on `import script "./gh.sh" as gh use GITHUB_TOKEN` and on
 
 A command that needs a secret belongs in a named `script` with a `use` clause.
 
+You can also write the clause as an `env { }` block. Use the block when the child needs a variable name that differs from the granted key, or a value built from several keys or a const:
+
+```jaiph
+const db = { name: "app", host: "localhost" }
+
+script connect env {
+  DATABASE_URL: "postgres://${host.DB_USER}@${db.host}/${db.name}"
+  PGHOST: db.host
+} = 'psql "$DATABASE_URL"'
+
+export def main() {
+  connect()
+}
+```
+
+`${host.DB_USER}` reads the grant value of `DB_USER`, so the run still needs `--env DB_USER`. The script sees only `DATABASE_URL` and `PGHOST`, and it does not see `DB_USER`. `db.host` reads the `host` field of the module const `db`, so it needs no grant. A bare `env { GITHUB_TOKEN }` is the same as `use GITHUB_TOKEN`. The entry rules are in [Language — The `env` clause](language.md#the-env-clause).
+
 ## 2. Grant it on the command line
 
 ```bash

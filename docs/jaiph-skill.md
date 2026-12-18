@@ -115,7 +115,7 @@ This skill is published independently of the Jaiph repository. Open the absolute
 - `$name`, `$(…)`, or `${var:-default}` in an orchestration string instead of a script body — use `${name}` for a reference, or `\$` for a literal `$` (`\${HOME}`, `cost \$5`) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Interpolating a prompt result into shell code instead of passing it through argv or `stdin` — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Not forwarding a parameter to a called def (`impl(task)`, not `impl()`) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
-- Requesting a host env key without a `use` clause plus a matching `--env` grant — see [https://jaiph.org/reference/env-vars](https://jaiph.org/reference/env-vars).
+- Requesting a host env key without a `use KEY` or `env { … }` clause plus a matching `--env` grant — see [https://jaiph.org/reference/env-vars](https://jaiph.org/reference/env-vars).
 - Leaving any prompt path unmocked in a `*.test.jh` file — see [https://jaiph.org/how-to/testing](https://jaiph.org/how-to/testing).
 
 ## Related

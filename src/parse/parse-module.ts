@@ -1,6 +1,6 @@
 import { jaiphModule, TopLevelEmitOrder } from "../types";
 import { Trivia, createTrivia } from "./trivia";
-import { fail, isReservedBuiltinName } from "./core";
+import { fail, reservedNameMessage } from "./core";
 import { parseChannelLine } from "./channels";
 import { parseImportLine, parseScriptImportAt } from "./imports";
 import {
@@ -227,9 +227,8 @@ export function parsejaiphWithTrivia(source: string, filePath: string): ParseRes
     ...groups.flatMap((g) => g.items.map((it) => ({ name: it.name, loc: it.loc, kind: g.kind }))),
   ];
   for (const { name, loc, kind } of bindings) {
-    if (isReservedBuiltinName(name)) {
-      fail(filePath, `"${name}" is a reserved builtin record and cannot be used as a ${kind} name`, loc.line, loc.col);
-    }
+    const reserved = reservedNameMessage(name, kind);
+    if (reserved) fail(filePath, reserved, loc.line, loc.col);
   }
 
   for (const { items, kind } of groups) {

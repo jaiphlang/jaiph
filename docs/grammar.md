@@ -18,7 +18,7 @@ This page is the authoritative syntactic reference for Jaiph: lexical rules, sta
 | Element | Rule |
 |---|---|
 | Identifier | `[A-Za-z_][A-Za-z0-9_]*`. |
-| Reserved keyword | The words `async`, `catch`, `channel`, `config`, `const`, `def`, `else`, `export`, `fail`, `false`, `for`, `if`, `import`, `in`, `log`, `logerr`, `logwarn`, `match`, `module`, `not`, `prompt`, `return`, `returns`, `script`, `send`, `stdin`, `true`, and `use`. A reserved word cannot be a `def` parameter name or a top-level name in the unified namespace (`E_PARSE`). `module` is the builtin module record and is reserved at every binding site (param, `const`, `def`, `script`, `prompt`, `channel`, import alias — top-level or nested); see [Language — The `module` record](language.md#the-module-record). `not` is reserved but has no syntax yet. `run` is **not** reserved — it is an ordinary identifier, so `run()` calls a symbol named `run`. |
+| Reserved keyword | The words `async`, `catch`, `channel`, `config`, `const`, `def`, `else`, `export`, `fail`, `false`, `for`, `if`, `import`, `in`, `log`, `logerr`, `logwarn`, `match`, `module`, `not`, `prompt`, `return`, `returns`, `script`, `send`, `stdin`, `true`, and `use`. A reserved word cannot be a `def` parameter name or a top-level name in the unified namespace (`E_PARSE`). `module` is the builtin module record and is reserved at every binding site (param, `const`, `def`, `script`, `prompt`, `channel`, import alias — top-level or nested); see [Language — The `module` record](language.md#the-module-record). `env` is the keyword of the [`env` clause](#the-env-clause). It cannot name a `script`, `prompt`, `def`, `const`, `channel`, or import alias, top-level or nested (`E_PARSE`), but it may still be a `def` parameter name. `not` is reserved but has no syntax yet. `run` is **not** reserved — it is an ordinary identifier, so `run()` calls a symbol named `run`. |
 | Reference | `IDENT` (local) or `IDENT.IDENT` (module-qualified). |
 | Comment | A `#` runs to the end of the line. It opens a comment at the start of a line, or after whitespace following a complete statement or a block-opening `{` — anywhere outside a string, a `"""` block, or a script body (where `#` is literal text). `jaiph format` keeps a trailing comment, normalised to two spaces before the `#`. The same trailing `#` comment is allowed after a single-line `log` / `logerr` / `logwarn` / `fail` / `return` string (see the [validation catalog](#validation-catalog)). |
 | Blank line | Preserved between steps inside def bodies (as `blank_line` trivia). `jaiph format` collapses multiple consecutive body blanks to one and trims trailing blanks before `}`. Top-level blank lines are not preserved — the formatter emits one blank line between emitted sections. |
@@ -67,8 +67,12 @@ Values: double-quoted string (single-line; multi-line double-quoted is `E_PARSE`
 
 ```ebnf
 import_stmt        = "import" string "as" IDENT ;
-import_script_stmt = "import" "script" string "as" IDENT [ use_clause ] [ returns_clause ] ;
+import_script_stmt = "import" "script" string "as" IDENT [ use_clause | env_clause ] [ returns_clause ] ;
 use_clause         = "use" ENV_KEY { ENV_KEY } ;
+env_clause         = "env" "{" env_entry { sep env_entry } [ sep ] "}" ;
+env_entry          = ENV_KEY | ENV_KEY ":" env_binding ;
+env_binding        = double_quoted_string | IDENT { "." IDENT } ;  (* host.KEY or a const path; a string interpolates only ${host.KEY} / ${name.field} *)
+sep                = "," | newline ;
 ENV_KEY            = IDENT ;
 ```
 
@@ -78,7 +82,7 @@ ENV_KEY            = IDENT ;
 | Library fallback | When relative resolution finds no file and the path contains `/`, the path is split as `<lib-name>/<sub-path>` and resolved to `<workspace>/.jaiph/libs/<lib-name>/<sub-path>.jh`. |
 | Script import path | Quoted string. Relative-only (no library fallback). The path refers to a raw script file (no `.jh` appended). |
 | Empty path | An empty `""` path in `import` or `import script` is `E_PARSE` (`import path must not be empty`) at the path's column. |
-| `use` clause | Optional, after the alias. Requests host env keys for this script's spawns, same clause as on a named `script` declaration — identifiers only (no quotes, no `${…}`; invalid names are `E_ENV_INVALID`, reserved keys `E_ENV_RESERVED`, same set as `--env`). A key reaches the subprocess only when granted with `--env KEY[=VALUE]`. `use` is reserved: it cannot be a script name or alias. See [Environment variables](env-vars.md#script-env). |
+| `use` clause | Optional, after the alias. Requests host env keys for this script's spawns, same clause as on a named `script` declaration — identifiers only (no quotes, no `${…}`; invalid names are `E_ENV_INVALID`, reserved keys `E_ENV_RESERVED`, same set as `--env`). A key reaches the subprocess only when granted with `--env KEY[=VALUE]`. `use` is reserved: it cannot be a script name or alias. The [`env` clause](#the-env-clause) may stand in its place. See [Environment variables](env-vars.md#script-env). |
 | Missing target | `E_IMPORT_NOT_FOUND` at compile time. |
 | Alias collision | A duplicate module-import alias is `E_VALIDATE`. Script-import aliases (`import script … as name`) join the parse-time unified namespace shared with channels, defs, scripts, and top-level `const`, so a name clash there is `E_PARSE`. See [rule 4](#validation-rules). |
 | `export` | Marks a top-level `def` / `script` as public. Same-file code can call any name; across `import`, only names in `mod.exports` are reachable (`E_VALIDATE: "<name>" is not exported from module "<alias>"`). Zero exports means nothing is public. |
@@ -117,8 +121,8 @@ Crossings (calling a string, `prompt` on a script, `const x = scriptName`, `${sc
 
 ```ebnf
 def_decl      = [ "export" ] "def" IDENT "(" [ def_param_list ] ")" [ ":" opt_type ] "{" [ config_block ] { def_step } "}" ;  (* a "?" suffix makes the return type T? *)
-script_decl   = [ "export" ] "script" IDENT [ use_clause ] "=" script_rhs [ returns_clause ] ;
-prompt_decl   = [ "export" ] "prompt" IDENT "(" [ param_list ] ")" [ use_clause ] "=" prompt_rhs [ returns_clause ] ;
+script_decl   = [ "export" ] "script" IDENT [ use_clause | env_clause ] "=" script_rhs [ returns_clause ] ;
+prompt_decl   = [ "export" ] "prompt" IDENT "(" [ param_list ] ")" [ use_clause | env_clause ] "=" prompt_rhs [ returns_clause ] ;
 type_decl     = [ "export" ] "type" TYPE_NAME "=" type_expr ;
 prompt_rhs    = double_quoted_string | triple_quoted_block ;
 def_param_list = def_param { "," def_param } ;  (* optional / defaulted params follow all required ones *)
@@ -141,9 +145,13 @@ LANG_TAG             = ( letter | "_" ) { letter | digit | "_" | "." | "-" } ;  
 
 The optional `use` clause (`script aaa use GITHUB_TOKEN NPM_TOKEN = …`) sits between the name and `=`: one clause, space-separated env key identifiers. It requests host keys for this script's subprocess; each key must also be granted with `--env KEY[=VALUE]` at run time or `jaiph run` / `serve` / `mcp` refuse to start (`E_ENV_MISSING`). Script env is otherwise sterile — see [Environment variables](env-vars.md#script-env). Invalid key names are `E_ENV_INVALID`; reserved keys are `E_ENV_RESERVED` (same set as `--env`). The identical `use` clause is available on a **named prompt definition** (see below); it is not syntax on defs, plain call sites, `prompt` call sites, or anonymous `prompt` steps.
 
+### The `env` clause
+
+`env_clause` is the block spelling of `use_clause`. It is accepted wherever `use` is, which means on a top-level, exported, or nested `script` or `prompt`, and on `import script`. Defs, inline scripts, and anonymous `prompt "…"` steps take neither clause, and a `#!/usr/bin/env jaiph` shebang is a comment, not the clause. The block may continue over later lines while `{` is open, in the same way as a `returns` record. The `=` and the body follow the closing `}`, and an `import script` may put `returns T` on that closing line. `env {}` and `env KEY` without braces are `E_PARSE` (`host keys go in an env block: env { KEY }`), and so is `use { KEY }`, because the flat list is the only `use` spelling. The same child name twice in one block is `E_PARSE`. A reserved key as a bare entry, a child name, or `host.KEY` is `E_ENV_RESERVED` (the same set as `--env`). A binding value that starts with `host` must name exactly one key, so `host`, `host.KEY.MORE`, and `env.KEY` are `E_PARSE`. A binding string interpolates only `${host.KEY}` and a const path, so `${host}`, `${host.KEY:-x}`, and `${env.KEY}` are `E_PARSE`. `jaiph format` keeps a single bare key on the declaration line (`env { KEY }`), writes one entry per line otherwise, and never rewrites a flat `use` list into a block. What a binding means, and which const paths are valid, is in [Language — The `env` clause](language.md#the-env-clause).
+
 ### Named prompts
 
-A `prompt_decl` binds a reusable, parameterised prompt in the same unified namespace as `script` / `def` / `const` / channels. The `prompt_rhs` uses the same bodies as a `prompt` step — a double-quoted single line or a `"""…"""` block (no script fence). The optional `use` clause (`prompt analyze(log) use GITHUB_TOKEN = …`) sits between the parameter list and `=`, with the same grammar as `use` on a script. For invocation, `returns`, `use` injection, and scope, see [Language — Named prompts](language.md#named-prompts).
+A `prompt_decl` binds a reusable, parameterised prompt in the same unified namespace as `script` / `def` / `const` / channels. The `prompt_rhs` uses the same bodies as a `prompt` step — a double-quoted single line or a `"""…"""` block (no script fence). The optional `use` clause (`prompt analyze(log) use GITHUB_TOKEN = …`) or [`env` clause](#the-env-clause) sits between the parameter list and `=`, with the same grammar as on a script. For invocation, `returns`, `use` injection, and scope, see [Language — Named prompts](language.md#named-prompts).
 
 The interpreter tag maps directly to `#!/usr/bin/env <tag>` (for example `python3'''` becomes `#!/usr/bin/env python3`). Any identifier-like tag is accepted, with no hardcoded allowlist. The tag must touch the quote: `python3 '…'` is `E_PARSE`. The tag works on one-liners too (`node'console.log(1)'`). Combining a tag with a leading `#!` shebang in the body is an error. With neither, the emitter writes `#!/usr/bin/env bash`. The old form with the tag after the opening quotes (`'''python3`) is `E_PARSE` with a message that shows the new spelling.
 

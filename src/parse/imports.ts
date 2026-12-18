@@ -3,8 +3,8 @@ import type { TypeExpr } from "../prompt-schema";
 import type { Token } from "./lexer";
 import { fail, SINGLE_QUOTE_MESSAGE, stripQuotes } from "./core";
 import { adjacent, tokenizeLine, type BodyCursor } from "./body-cursor";
-import { parseUseClauseKeys } from "./scripts";
-import { parseReturnsTokens } from "./returns-clause";
+import { envClauseIndex, parseEnvBlockAt, parseUseClauseKeys } from "./env-clause";
+import { parseReturnsAt, parseReturnsTokens } from "./returns-clause";
 import { typeTokensFrom } from "./type-expr";
 
 /** True when `tok` is the identifier `text`. */
@@ -105,11 +105,35 @@ export function parseScriptImportAt(cursor: BodyCursor, start: number): { decl: 
   const toks = cursor.lineTokensOf(start);
   const raw = cursor.text(start);
   const lineNo = cursor.lineNo(start);
+  const envIdx = envClauseIndex(toks);
+  if (envIdx !== -1) return parseScriptImportEnv(cursor, start, envIdx);
   const retIdx = returnsIndex(toks);
   if (retIdx === -1) return { decl: parseScriptImportLine(cursor.filePath, raw, lineNo, toks), next: cursor.next(start) };
   const type = typeTokensFrom(cursor, toks[retIdx]!.offset);
   const decl = parseScriptImportLine(cursor.filePath, raw, lineNo, [...toks.slice(0, retIdx), ...type.toks]);
   return { decl, next: type.next };
+}
+
+/**
+ * `import script "<path>" as <alias> env { … } [returns T]`: the block may
+ * continue over later lines; a `returns` clause follows its closing `}`.
+ */
+function parseScriptImportEnv(cursor: BodyCursor, start: number, envIdx: number): { decl: ScriptImportDef; next: number } {
+  const toks = cursor.lineTokensOf(start);
+  const lineNo = cursor.lineNo(start);
+  const envTok = toks[envIdx]!;
+  const head = parseScriptImportLine(cursor.filePath, cursor.text(start).slice(0, envTok.col - 1), lineNo, toks.slice(0, envIdx));
+  if (head.use) fail(cursor.filePath, "use and env cannot both appear on one declaration; put every key in the env block", lineNo, envTok.col);
+  const { entries, end } = parseEnvBlockAt(cursor, toks[envIdx + 1]!.offset);
+  const closeAt = cursor.lineStartAt(end);
+  const tail = cursor.text(closeAt).slice(end - closeAt);
+  const decl = { ...head, env: entries };
+  if (tail.trim() === "" || tail.trim().startsWith("#")) return { decl, next: cursor.next(closeAt) };
+  if (!/^\s*returns\b/.test(tail)) {
+    fail(cursor.filePath, `unexpected "${tail.trim().slice(0, 40)}" after the env block`, cursor.lineNo(closeAt), end - closeAt + 1);
+  }
+  const { returns, next } = parseReturnsAt(cursor, end + tail.indexOf("returns"));
+  return { decl: { ...decl, returns }, next };
 }
 
 /** `import script "<path>" as <alias> [use KEY …] [returns T]` on line `raw`. */
@@ -147,10 +171,10 @@ export function parseScriptImportLine(
     headToks,
     2,
     u === -1 ? headToks.length : u,
-    'import script must match: import script "<path>" as <alias> [use KEY ...] [returns T]',
+    'import script must match: import script "<path>" as <alias> [use KEY ... | env { ... }] [returns T]',
   );
-  if (def.alias === "use") {
-    fail(filePath, `"use" is reserved and cannot be a script alias`, lineNo);
+  if (def.alias === "use" || def.alias === "env") {
+    fail(filePath, `"${def.alias}" is reserved and cannot be a script alias`, lineNo);
   }
   const ret = returns !== undefined ? { returns } : {};
   if (u === -1) return { ...def, ...ret };

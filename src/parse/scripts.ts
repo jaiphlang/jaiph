@@ -7,44 +7,11 @@ import { rejectRemovedOnelineBacktick, rejectRemovedScriptFence, rejectTagWithSh
 import { BLOCK_OPENER, declHead, isPunct, keyOf, type BodyCursor } from "./body-cursor";
 import { readFencedScript } from "./triple-quote";
 import { lineContentOffset, parseReturnsAt } from "./returns-clause";
-import { ENV_KEY_RE, isReservedEnvKey } from "../env-reserved";
+import { declClauseAndEquals } from "./env-clause";
 
 /** Re-exported for the public parser entry (match-arm inline-script check in validate). */
 /** Re-exported for the public parser entry (validator, emitter, and runtime share it). */
 export { parseCallRef, parseNestedCallArg, type NestedCallArg } from "./call-args";
-
-/**
- * Parse the `use KEY [KEY …]` clause on a script declaration (named script or
- * `import script`). Identifiers only — no quotes, no `${…}`. Same reserved-key
- * contract as `--env`: the clause requests host keys, `--env` grants them.
- */
-export function parseUseClauseKeys(
-  filePath: string,
-  clause: string,
-  lineNo: number,
-): string[] {
-  const keys = clause.trim().split(/\s+/).filter((k) => k.length > 0);
-  if (keys.length === 0) {
-    fail(filePath, "use clause requires at least one environment variable name: use KEY [KEY ...]", lineNo);
-  }
-  for (const key of keys) {
-    if (!ENV_KEY_RE.test(key)) {
-      fail(
-        filePath,
-        `E_ENV_INVALID use key "${key}" is not a valid environment variable name (must match [A-Za-z_][A-Za-z0-9_]*)`,
-        lineNo,
-      );
-    }
-    if (isReservedEnvKey(key)) {
-      fail(
-        filePath,
-        `E_ENV_RESERVED use cannot request reserved key "${key}" (same rule as --env); runtime-managed keys are off-limits`,
-        lineNo,
-      );
-    }
-  }
-  return keys;
-}
 
 /**
  * Convert an interpreter tag (`python3'…'`) to a shebang line.
@@ -91,17 +58,6 @@ export function jaiphInterpolationInScriptMessage(name: string): string {
   return `script bodies cannot contain Jaiph interpolation (\${${name}}); use $1, $2 positional arguments instead`;
 }
 
-/**
- * The optional `use KEY …` clause and the `=` after a declaration's name or
- * parameter list, read from the line text at index `from`: the clause text
- * (up to the first `=`) and the index just past the `=`. Null when neither
- * `= …` nor `use … =` follows.
- */
-export function useClauseAndEquals(raw: string, from: number): { use?: string; afterEq: number } | null {
-  const m = /^(?:\s+use\s+([^=]+?))?\s*=/.exec(raw.slice(from));
-  return m ? { ...(m[1] !== undefined ? { use: m[1] } : {}), afterEq: from + m[0].length } : null;
-}
-
 function failScriptHeader(filePath: string, toks: Token[], lineNo: number): never {
   const head = declHead(toks, "script");
   const name = keyOf(head?.name);
@@ -137,7 +93,7 @@ function nextLineReturns(
 }
 
 /**
- * `[export] script name [use KEY …] = <body>` on line `startIndex` (module
+ * `[export] script name [use KEY … | env { … }] = <body>` on line `startIndex` (module
  * level, or nested in a def body). The body is one `'…'` script token or a
  * `'''` block, either with an optional interpreter tag (`python3'…'`).
  */
@@ -149,22 +105,25 @@ export function parseScriptBlock(
 ): { scriptDef: ScriptDef; next: number; exported: boolean } {
   const filePath = cursor.filePath;
   const lineNo = cursor.lineNo(at);
-  const raw = cursor.text(at);
-  const toks = cursor.lineTokensOf(at);
+  const headToks = cursor.lineTokensOf(at);
 
-  const head = declHead(toks, "script");
+  const head = declHead(headToks, "script");
   const nameEnd = head ? head.name.col - 1 + head.name.text.length : 0;
-  const eq = head?.name.kind === "ident" ? useClauseAndEquals(raw, nameEnd) : null;
-  if (!head || !eq) {
-    failScriptHeader(filePath, toks, lineNo);
+  if (head && (head.name.text === "use" || head.name.text === "env")) {
+    fail(filePath, `"${head.name.text}" is reserved and cannot be a script name`, lineNo);
+  }
+  const clause = head?.name.kind === "ident" ? declClauseAndEquals(cursor, at, nameEnd) : null;
+  if (!head || !clause) {
+    failScriptHeader(filePath, headToks, lineNo);
   }
 
   const isExported = head.at === 1;
   const scriptName = head.name.text;
-  if (scriptName === "use") {
-    fail(filePath, `"use" is reserved and cannot be a script name`, lineNo);
-  }
-  const useKeys = eq.use !== undefined ? parseUseClauseKeys(filePath, eq.use, lineNo) : undefined;
+  // A multi-line `env { … }` block moves the `=` and body to its closing line.
+  const bodyAt = clause.at;
+  const raw = cursor.text(bodyAt);
+  const toks = cursor.lineTokensOf(bodyAt);
+  const eq = clause;
   const afterEq = raw.slice(eq.afterEq);
   const rhs = afterEq.trim();
   const rhsStart = eq.afterEq + afterEq.length - afterEq.trimStart().length;
@@ -187,7 +146,8 @@ export function parseScriptBlock(
       comments: pendingComments,
       body,
       ...(lang ? { lang } : {}),
-      ...(useKeys ? { use: useKeys } : {}),
+      ...(clause.use ? { use: clause.use } : {}),
+      ...(clause.env ? { env: clause.env } : {}),
       ...(ret.returns !== undefined ? { returns: ret.returns } : {}),
       loc: { line: lineNo, col: 1 },
     };
@@ -201,7 +161,7 @@ export function parseScriptBlock(
   const opener = first?.kind === "other" ? BLOCK_OPENER.exec(first.text) : null;
   if (opener && first!.text.endsWith(SCRIPT_FENCE)) {
     const lang = opener[1];
-    const { body, next, afterClose } = readFencedScript(cursor, at, rhs.slice(lang?.length ?? 0));
+    const { body, next, afterClose } = readFencedScript(cursor, bodyAt, rhs.slice(lang?.length ?? 0));
     if (afterClose.trim()) {
       if (/^returns\b/.test(afterClose.trim())) {
         fail(filePath, "returns goes on the line after the closing ''' fence", lineNo);
@@ -220,7 +180,7 @@ export function parseScriptBlock(
     const body = first.text.slice(quote + 1, -1);
     const trailing = raw.slice(first.col - 1 + first.text.length).trim();
     let ret: Returns = {};
-    let consumeEnd = cursor.next(at);
+    let consumeEnd = cursor.next(bodyAt);
     const onNextLine = !trailing;
     if (!trailing) {
       const after = nextLineReturns(cursor, consumeEnd);
@@ -237,7 +197,7 @@ export function parseScriptBlock(
     validateScriptBodyNoInterpolation(body, filePath, lineNo, 1);
     const lang = quote > 0 ? first.text.slice(0, quote) : undefined;
     const scriptDef = make(body, lang, "oneline", ret);
-    if (onNextLine && consumeEnd !== cursor.next(at)) trivia.setNode(scriptDef, { returnsOnNextLine: true });
+    if (onNextLine && consumeEnd !== cursor.next(bodyAt)) trivia.setNode(scriptDef, { returnsOnNextLine: true });
     return { scriptDef, next: consumeEnd, exported: isExported };
   }
   if (first?.kind === "other" && /^(?:[A-Za-z_][A-Za-z0-9_.-]*)?'$/.test(first.text)) {
