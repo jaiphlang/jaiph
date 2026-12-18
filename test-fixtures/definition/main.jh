@@ -1,0 +1,33 @@
+import "./lib" as lib
+import "acme/tools" as tools
+import script "./gh.sh" as gh
+import "./missing" as gone
+
+# build runs the build
+type Review = { verdict: string }
+const db = { host: "localhost", name: "app" }
+script build = 'echo build'
+prompt summarize(text) = "Summarize ${text}" returns Review
+script deploy use GITHUB_TOKEN = 'echo deploy'
+script migrate env { GITHUB_TOKEN, PGHOST: db.host, TOKEN: host.GH, URL: "${host.URL}/${db.name}" } = 'echo m'
+def helper(task: Review): Review {
+  log "${db.host} ${task.verdict}"
+  return task
+}
+export def main(): lib.Report {
+  script inner = 'echo inner'
+  prompt ask(q) = "Ask ${q}"
+  def sub() {
+    inner()
+  }
+  const local = "x"
+  build()
+  const s = prompt summarize("x")
+  const r = helper({ verdict: "ok" })
+  gh()
+  tools.ping()
+  const a = prompt ask("${local}")
+  sub()
+  log "${lib.secret} ${gone.x} ${s}"
+  return lib.check()
+}

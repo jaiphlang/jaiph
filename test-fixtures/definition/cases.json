@@ -1,0 +1,146 @@
+[
+  {
+    "name": "script call",
+    "line": 24,
+    "col": 3,
+    "target": {
+      "file": "main.jh",
+      "line": 9,
+      "col": 8
+    }
+  },
+  {
+    "name": "named prompt call",
+    "line": 25,
+    "col": 20,
+    "target": {
+      "file": "main.jh",
+      "line": 10,
+      "col": 8
+    }
+  },
+  {
+    "name": "def call",
+    "line": 26,
+    "col": 13,
+    "target": {
+      "file": "main.jh",
+      "line": 13,
+      "col": 5
+    }
+  },
+  {
+    "name": "${db.host} lands on const db",
+    "line": 14,
+    "col": 10,
+    "target": {
+      "file": "main.jh",
+      "line": 8,
+      "col": 7
+    }
+  },
+  {
+    "name": "returns Review type",
+    "line": 10,
+    "col": 54,
+    "target": {
+      "file": "main.jh",
+      "line": 7,
+      "col": 6
+    }
+  },
+  {
+    "name": "import path (relative)",
+    "line": 1,
+    "col": 9,
+    "target": {
+      "file": "lib.jh",
+      "line": 1,
+      "col": 1
+    }
+  },
+  {
+    "name": "import path (.jaiph/libs)",
+    "line": 2,
+    "col": 9,
+    "target": {
+      "file": ".jaiph/libs/acme/tools.jh",
+      "line": 1,
+      "col": 1
+    }
+  },
+  {
+    "name": "import script path",
+    "line": 3,
+    "col": 18,
+    "target": {
+      "file": "gh.sh",
+      "line": 1,
+      "col": 1
+    }
+  },
+  {
+    "name": "use of the import script alias",
+    "line": 27,
+    "col": 3,
+    "target": {
+      "file": "gh.sh",
+      "line": 1,
+      "col": 1
+    }
+  },
+  {
+    "name": "alias.name: exported def",
+    "line": 32,
+    "col": 14,
+    "target": {
+      "file": "lib.jh",
+      "line": 3,
+      "col": 12
+    }
+  },
+  {
+    "name": "alias.name: exported type",
+    "line": 17,
+    "col": 24,
+    "target": {
+      "file": "lib.jh",
+      "line": 1,
+      "col": 13
+    }
+  },
+  {
+    "name": "parameter",
+    "line": 15,
+    "col": 10,
+    "target": {
+      "file": "main.jh",
+      "line": 13,
+      "col": 12
+    }
+  },
+  {
+    "name": "missing import",
+    "line": 4,
+    "col": 11,
+    "target": null
+  },
+  {
+    "name": "alias.const",
+    "line": 31,
+    "col": 14,
+    "target": null
+  },
+  {
+    "name": "use GITHUB_TOKEN",
+    "line": 11,
+    "col": 19,
+    "target": null
+  },
+  {
+    "name": "env { GITHUB_TOKEN }",
+    "line": 12,
+    "col": 22,
+    "target": null
+  }
+]

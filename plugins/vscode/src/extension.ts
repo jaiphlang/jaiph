@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { provideDefinition } from "./definition";
 import { runDiagnostics } from "./diagnostics";
 import { JaiphFormattingProvider } from "./formatting";
 import { GRAPH_PREVIEW_VIEW_TYPE, GraphPreviewManager } from "./graphPreview";
@@ -50,6 +51,24 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("jaiph.compilerPath")) graphPreviews.refreshAll();
+    }),
+  );
+
+  // Go to declaration: `jaiph definition` resolves the name under the cursor.
+  context.subscriptions.push(
+    vscode.languages.registerDefinitionProvider({ language: LANGUAGE_ID }, {
+      async provideDefinition(document, position) {
+        const config = vscode.workspace.getConfiguration("jaiph");
+        const inspected = config.inspect<string>("compilerPath");
+        const target = await provideDefinition(document, position, {
+          compilerPath: config.get<string>("compilerPath", "jaiph"),
+          usingDefaultPath: !inspected?.globalValue && !inspected?.workspaceValue && !inspected?.workspaceFolderValue,
+          cwd: vscode.workspace.getWorkspaceFolder(document.uri)?.uri.fsPath,
+          onConfigError: (message) => vscode.window.showErrorMessage(message),
+        });
+        if (!target) return undefined;
+        return new vscode.Location(vscode.Uri.file(target.file), new vscode.Position(target.line, target.character));
+      },
     }),
   );
 

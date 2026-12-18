@@ -15,6 +15,8 @@ export function printUsage(): void {
       "  jaiph format [--check] [--indent <n>] <file.jh ...>",
       "  jaiph compile [--json] [--workspace <dir>] <file.jh | directory> ...",
       "  jaiph graph [--def <name>] [-d <n|all>] [-i <n|all>] [-l] [--workspace <dir>] <file.jh>  # print a def's execution flow as a Mermaid flowchart",
+      "  jaiph definition [--stdin] [--workspace <dir>] <file.jh> <line> <col>  # print the declaration the name at line:col resolves to (editors)",
+      "  jaiph lsp  # language server on stdio that answers textDocument/definition only (editors)",
       "  jaiph mcp [--workspace <dir>] [--env KEY[=VALUE]]... <file.jh>  # serve the file's defs as MCP tools over stdio (alias: jaiph --mcp)",
       "  jaiph serve [--host <addr>] [--port <n>] [--workspace <dir>] [--allow-anonymous] [--token-header <name>] [--env KEY[=VALUE]]... <file.jh>  # serve defs as an HTTP API + OpenAPI + Swagger UI",
       "",

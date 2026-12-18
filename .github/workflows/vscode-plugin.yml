@@ -2,7 +2,8 @@ name: VS Code plugin
 
 # Path-filtered so core PRs do not rebuild the extension by default. Runs when
 # the plugin tree changes, or when the compile command it depends on changes
-# (the tests invoke the real `jaiph compile --json` and `jaiph graph` contracts).
+# (the tests invoke the real `jaiph compile --json`, `jaiph graph`, and
+# `jaiph definition` contracts).
 on:
   push:
     paths:
@@ -10,6 +11,9 @@ on:
       - "src/cli/commands/compile.ts"
       - "src/cli/commands/graph.ts"
       - "src/graph/**"
+      - "src/cli/commands/definition.ts"
+      - "src/transpile/definition*.ts"
+      - "test-fixtures/definition/**"
       - ".github/workflows/vscode-plugin.yml"
 
 jobs:

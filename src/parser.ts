@@ -13,9 +13,11 @@ import {
   parsejaiph as parsejaiphImpl,
   parsejaiphWithTrivia as parsejaiphWithTriviaImpl,
 } from "./parse/parse-module";
-export type { ParseResult } from "./parse/parse-module";
+export type { ParseResult, Token } from "./parse/parse-module";
 export const parsejaiph = parsejaiphImpl;
 export const parsejaiphWithTrivia = parsejaiphWithTriviaImpl;
+// The lossless tokenizer, for tools that read source positions (go to declaration).
+export { tokenize } from "./parse/parse-module";
 export { configValueHasInterpolation } from "./parse/metadata";
 export {
   matchSendOperator,

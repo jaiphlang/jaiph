@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolveScriptImportPath } from "./resolve";
 import { Diagnostics } from "../diagnostics";
 import type { jaiphModule } from "../types";
 import type { TypeExpr } from "../prompt-schema";
@@ -27,10 +27,6 @@ import {
   validateScriptReturns,
   validateTypeDecls,
 } from "./validate-prompt-def";
-
-export function resolveScriptImportPath(fromFile: string, importPath: string): string {
-  return resolve(dirname(fromFile), importPath);
-}
 
 /**
  * Legacy throwing entry. Builds a `Diagnostics` collector internally and
