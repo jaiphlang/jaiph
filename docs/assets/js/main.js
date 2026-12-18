@@ -15,7 +15,7 @@
         "channel",
         "script",
         "def",
-        "use",
+        "env",
         "test",
         "const",
         "stdin",
@@ -432,8 +432,8 @@
      * - `type Name =` declares a type; a declared name, an uppercase-first name
      *   after `:` / `[` / `returns` (or its `lib.` qualifier hop), and the
      *   `string` / `number` / `boolean` builtins in those positions are types.
-     * - Keys after `use`, top-level `const` names (and every use of them in the
-     *   block), and any other ALL_CAPS name are constants.
+     * - Top-level `const` names (and every use of them in the block) and any
+     *   ALL_CAPS name (such as an `env { KEY }` key) are constants.
      * - An interpreter tag touching its quote (`python3\'\'\'`, `node\'…\'`) is
      *   painted like the quote it opens.
      */
@@ -445,22 +445,10 @@
             annotated[significant[declAt].index].kind = "keyword";
             annotated[significant[declAt + 1].index].kind = "type";
         }
-        let inUse = false;
         for (let i = 0; i < significant.length; i += 1) {
             const entry = significant[i];
             const token = annotated[entry.index];
-            if (entry.token.type === "symbol" && entry.token.value === "=") {
-                inUse = false;
-            }
             if (entry.token.type !== "identifier") {
-                continue;
-            }
-            if (entry.token.value === "use" && token.kind === "keyword") {
-                inUse = true;
-                continue;
-            }
-            if (inUse) {
-                token.kind = "constant";
                 continue;
             }
             const prev = significant[i - 1] ? significant[i - 1].token : null;

@@ -2,7 +2,7 @@
 //
 // `--env KEY[=VALUE]` values must never sit on the runner (workflow-leader)
 // process environment: a host key that was never granted, and a granted value
-// that only a `use` script needs, would otherwise be readable by any child that
+// that only an `env` script needs, would otherwise be readable by any child that
 // inherits the leader's env. The value map is instead written to a private
 // tmpdir file (outside the workspace and the run dir — paths a prompt backend
 // can reach) and the detached leader reads it into an in-memory grant map at

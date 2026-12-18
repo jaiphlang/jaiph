@@ -14,14 +14,14 @@ import { dirname, join } from "node:path";
 
 const CLI_PATH = join(process.cwd(), "dist/src/cli.js");
 
-// `env_probe` reports the granted `use` keys (script env is sterile: a
-// `--env` key reaches a script only through its `use` clause); `write_marker`
+// `env_probe` reports the granted `env` keys (script env is sterile: a
+// `--env` key reaches a script only through its `env { }` clause); `write_marker`
 // makes workspace writes observable. The hook-contract tests run with no
-// `--env` grant, so their fixture carries no `use` clause (an ungranted `use`
-// key would fail the pre-flight before any hook fires).
-function fixtureSource(useClause: string): string {
+// `--env` grant, so their fixture carries no `env` clause (an ungranted key
+// would fail the pre-flight before any hook fires).
+function fixtureSource(envClause: string): string {
   return [
-    `script env_probe${useClause} = '''`,
+    `script env_probe${envClause} = '''`,
     `printf '%s|%s' "\${PROBE_A:-unset}" "\${PROBE_B:-unset}"`,
     "'''",
     "script write_marker = '''",
@@ -42,7 +42,7 @@ function fixtureSource(useClause: string): string {
   ].join("\n");
 }
 
-const FIXTURE = fixtureSource(" use PROBE_A PROBE_B");
+const FIXTURE = fixtureSource(" env { PROBE_A, PROBE_B }");
 const HOOK_FIXTURE = fixtureSource("");
 
 /** Keys that must not leak in from the test-runner env. */

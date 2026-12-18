@@ -114,7 +114,7 @@ export class RuntimeEventEmitter {
   /**
    * Read up to `limit` bytes of a (possibly multi-megabyte) file and redact
    * credentials from the bounded slice — using the emitter's env view, which folds
-   * in granted `use` values — dropping any trailing credential prefix the read may
+   * in granted values — dropping any trailing credential prefix the read may
    * have split before bounding. The runtime calls this at the cut sites that embed a
    * bounded excerpt of a longer file (a streamed leaf capture, a file-sourced prompt
    * body), so a credential straddling the read boundary is handled. See `redactAndBound`.

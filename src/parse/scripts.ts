@@ -93,7 +93,7 @@ function nextLineReturns(
 }
 
 /**
- * `[export] script name [use KEY … | env { … }] = <body>` on line `startIndex` (module
+ * `[export] script name [env { … }] = <body>` on line `startIndex` (module
  * level, or nested in a def body). The body is one `'…'` script token or a
  * `'''` block, either with an optional interpreter tag (`python3'…'`).
  */
@@ -109,8 +109,8 @@ export function parseScriptBlock(
 
   const head = declHead(headToks, "script");
   const nameEnd = head ? head.name.col - 1 + head.name.text.length : 0;
-  if (head && (head.name.text === "use" || head.name.text === "env")) {
-    fail(filePath, `"${head.name.text}" is reserved and cannot be a script name`, lineNo);
+  if (head && head.name.text === "env") {
+    fail(filePath, `"env" is reserved and cannot be a script name`, lineNo);
   }
   const clause = head?.name.kind === "ident" ? declClauseAndEquals(cursor, at, nameEnd) : null;
   if (!head || !clause) {
@@ -146,7 +146,6 @@ export function parseScriptBlock(
       comments: pendingComments,
       body,
       ...(lang ? { lang } : {}),
-      ...(clause.use ? { use: clause.use } : {}),
       ...(clause.env ? { env: clause.env } : {}),
       ...(ret.returns !== undefined ? { returns: ret.returns } : {}),
       loc: { line: lineNo, col: 1 },

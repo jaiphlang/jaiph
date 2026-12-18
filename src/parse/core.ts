@@ -157,7 +157,7 @@ const JAIPH_KEYWORDS = new Set([
   "prompt", "return", "fail", "log", "logerr", "logwarn",
   "if", "else", "not", "const", "match", "import", "export",
   "def", "script", "channel", "config", "catch", "async", "stdin",
-  "returns", "send", "true", "false", "for", "in", "use", "module",
+  "returns", "send", "true", "false", "for", "in", "module",
 ]);
 
 /**

@@ -1,4 +1,5 @@
 import { execFile } from "child_process";
+import { readFileSync } from "fs";
 
 // The Jaiph CLI contract this adapter depends on:
 //   `jaiph compile --json <file>` prints a JSON array of diagnostics to stdout
@@ -74,5 +75,37 @@ export function runCompile(opts: RunCompileOptions): Promise<CompileResult> {
         resolve({ kind: "ok", diagnostics: [] });
       },
     );
+  });
+}
+
+export type FormatResult =
+  | { kind: "ok"; text: string }
+  | { kind: "config-error"; message: string }
+  | { kind: "error"; message: string };
+
+/**
+ * `jaiph format --indent <tabSize> <file>`: the CLI rewrites the file in place
+ * (a flat `use KEY …` list becomes an `env { }` block); the result is the
+ * file's text after it ran. Tests in test/compile.test.ts run the real CLI.
+ */
+export function runFormat(opts: RunCompileOptions & { tabSize: number }): Promise<FormatResult> {
+  const { compilerPath, filePath, cwd, usingDefaultPath, tabSize, timeoutMs = 15_000 } = opts;
+  return new Promise<FormatResult>((resolve) => {
+    execFile(compilerPath, ["format", "--indent", String(tabSize), filePath], { cwd, timeout: timeoutMs }, (error, _stdout, stderr) => {
+      const err = error as ExecError | null;
+      if (isMissingBinaryError(err)) {
+        resolve({ kind: "config-error", message: missingBinaryMessage(compilerPath, usingDefaultPath) });
+        return;
+      }
+      if (err) {
+        resolve({ kind: "error", message: (stderr || err.message).trim() });
+        return;
+      }
+      try {
+        resolve({ kind: "ok", text: readFileSync(filePath, "utf-8") });
+      } catch (readErr) {
+        resolve({ kind: "error", message: readErr instanceof Error ? readErr.message : String(readErr) });
+      }
+    });
   });
 }

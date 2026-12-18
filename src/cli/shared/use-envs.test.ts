@@ -1,4 +1,4 @@
-// Pre-flight for `use` clauses: every `use` key in the import graph must be
+// Pre-flight for `use` clauses: every requested key in the import graph must be
 // granted with `--env KEY[=VALUE]` before `jaiph run` / `serve` / `mcp`
 // spawns anything. Extra --env keys nothing `use`s are allowed; a graph with
 // no `use` requires no --env at all.
@@ -31,7 +31,7 @@ test("planUseEnvs: an ungranted use key is E_ENV_MISSING naming the script and t
   const root = mkdtempSync(join(tmpdir(), "jaiph-use-envs-"));
   try {
     const entry = writeFlow(root, "flow.jh", [
-      "script gh use GITHUB_TOKEN = 'gh pr list'",
+      "script gh env { GITHUB_TOKEN } = 'gh pr list'",
       "export def main() {",
       "  gh()",
       "}",
@@ -50,7 +50,7 @@ test("planUseEnvs: a granted key passes; extra --env keys are allowed", () => {
   const root = mkdtempSync(join(tmpdir(), "jaiph-use-envs-ok-"));
   try {
     const entry = writeFlow(root, "flow.jh", [
-      "script gh use GITHUB_TOKEN = 'gh pr list'",
+      "script gh env { GITHUB_TOKEN } = 'gh pr list'",
       "export def main() {",
       "  gh()",
       "}",
@@ -83,14 +83,14 @@ test("planUseEnvs: use keys are collected across the whole import graph, incl. i
   try {
     writeFileSync(join(root, "gh.sh"), "#!/usr/bin/env bash\necho x\n");
     writeFlow(root, "lib.jh", [
-      "export script publish use NPM_TOKEN = 'npm publish'",
+      "export script publish env { NPM_TOKEN } = 'npm publish'",
       "export def pub() {",
       "  publish()",
       "}",
     ]);
     const entry = writeFlow(root, "flow.jh", [
       'import "lib.jh" as lib',
-      'import script "./gh.sh" as gh use GITHUB_TOKEN',
+      'import script "./gh.sh" as gh env { GITHUB_TOKEN }',
       "export def main() {",
       "  gh()",
       "  lib.pub()",
@@ -108,7 +108,7 @@ test("planUseEnvs: an ungranted use key on a named prompt is E_ENV_MISSING", () 
   const root = mkdtempSync(join(tmpdir(), "jaiph-use-envs-prompt-"));
   try {
     const entry = writeFlow(root, "flow.jh", [
-      'prompt analyze(log) use GITHUB_TOKEN = "Look at ${log}"',
+      'prompt analyze(log) env { GITHUB_TOKEN } = "Look at ${log}"',
       "export def main() {",
       '  const l = "x"',
       "  prompt analyze(l)",
@@ -128,7 +128,7 @@ test("planUseEnvs: a granted named-prompt use key passes", () => {
   const root = mkdtempSync(join(tmpdir(), "jaiph-use-envs-prompt-ok-"));
   try {
     const entry = writeFlow(root, "flow.jh", [
-      'prompt analyze(log) use GITHUB_TOKEN = "Look at ${log}"',
+      'prompt analyze(log) env { GITHUB_TOKEN } = "Look at ${log}"',
       "export def main() {",
       '  const l = "x"',
       "  prompt analyze(l)",

@@ -32,15 +32,15 @@ export function printUsage(): void {
       "  --target <dir>     keep emitted script files and run metadata under <dir> (default: temp dir, cleaned up)",
       "  --raw              skip banner, progress tree, hooks, and failure footer; inherited stdio for embedding",
       "  --workspace <dir>  workspace root for import resolution (default: auto-detect from the .jh file)",
-      "  --env KEY=VALUE    grant KEY to matching `use` / `env` clauses (repeatable); --env KEY forwards the host value.",
-      "                     Values are not placed on the runner process env, only into subprocesses whose `use` / `env` clause requests the key.",
+      "  --env KEY=VALUE    grant KEY to matching `env` clauses (repeatable); --env KEY forwards the host value.",
+      "                     Values are not placed on the runner process env, only into subprocesses whose `env` clause requests the key.",
       "  --                 end of jaiph flags; remaining args are passed to def main",
       "",
       "jaiph test:",
       "  With no path, discovers *.test.jh under the workspace root. Extra arguments after an optional",
       "  path are accepted but ignored (reserved).",
       "  --workspace <dir>  workspace root for import resolution (default: auto-detect).",
-      "  --env KEY[=VALUE]  grant KEY to matching script and named-prompt `use` / `env` clauses (no pre-flight:",
+      "  --env KEY[=VALUE]  grant KEY to matching script and named-prompt `env` clauses (no pre-flight:",
       "                     an ungranted key is simply absent in the subprocess env).",
       "",
       "jaiph install:",
@@ -78,7 +78,7 @@ export function printUsage(): void {
       "  sole export; then expose it under the file's basename. Tool descriptions come from",
       "  `#` comments directly above each def.",
       "  --workspace <dir>  workspace root for import resolution (default: auto-detect).",
-      "  --env KEY=VALUE    grant KEY to matching `use` / `env` clauses on every tool call (repeatable); --env KEY forwards the host value.",
+      "  --env KEY=VALUE    grant KEY to matching `env` clauses on every tool call (repeatable); --env KEY forwards the host value.",
       "",
       "jaiph serve:",
       "  Serve the file's defs as an HTTP API with a generated OpenAPI 3.1 document",
@@ -97,7 +97,7 @@ export function printUsage(): void {
       "  --token-header <name>  also accept JAIPH_SERVE_TOKEN as this header's whole value, for",
       "                     proxies that strip Authorization (env JAIPH_SERVE_TOKEN_HEADER).",
       "  --workspace <dir>  workspace root for import resolution (default: auto-detect).",
-      "  --env KEY=VALUE    grant KEY to matching `use` / `env` clauses on every run (repeatable); --env KEY forwards the host value.",
+      "  --env KEY=VALUE    grant KEY to matching `env` clauses on every run (repeatable); --env KEY forwards the host value.",
       "",
       "Examples:",
       "  jaiph --help",
@@ -160,7 +160,7 @@ export interface EnvSpec {
   value?: string;
 }
 
-// Name-shape and reserved-key policy is shared with the `use` clause on
+// Name-shape and reserved-key policy is shared with the `env` clause on
 // script declarations (`src/parse/scripts.ts`) — see src/env-reserved.ts.
 export { isReservedEnvKey };
 
@@ -170,7 +170,7 @@ export { isReservedEnvKey };
  * `--env KEY` whose value is unset on the host aborts with `E_ENV_MISSING`
  * rather than silently dropping. Later duplicates win (flag order).
  * Name-shape and reserved-key rejection already happened at parse time
- * (`parseArgs`). The record's key set is also the `use` grant
+ * (`parseArgs`). The record's key set is also the `env` grant
  * (`JAIPH_ENV_GRANT`).
  */
 export function resolveEnvPairs(

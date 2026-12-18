@@ -22,11 +22,11 @@ script migrate env {
   (quote_script))
 
 ==================
-env block on a named prompt; flat use list
+env block on a named prompt; one-line env block with two keys
 ==================
 
 prompt work(task) env { ANTHROPIC_API_KEY: host.KEY_WORK, GITHUB_TOKEN } = "${task}"
-script flat use GITHUB_TOKEN NPM_TOKEN = 'gh'
+script flat env { GITHUB_TOKEN, NPM_TOKEN } = 'gh'
 
 ---
 

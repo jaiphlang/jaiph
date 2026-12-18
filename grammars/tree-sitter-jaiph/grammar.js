@@ -41,7 +41,7 @@ module.exports = grammar({
         // standalone `type` token is always surfaced so highlighters can paint
         // type declarations)
         "import", "export", "as", "config", "channel", "script",
-        "def", "test", "use", "env", "type",
+        "def", "test", "env", "type",
         // command keywords (no `run` — calls are bare)
         "const", "prompt", "log", "logerr", "logwarn",
         "fail", "return", "send", "recover", "catch", "stdin",

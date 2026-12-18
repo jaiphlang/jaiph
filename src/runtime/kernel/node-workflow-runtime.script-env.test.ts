@@ -131,7 +131,7 @@ test("use + grant: the key crosses only when named in JAIPH_ENV_GRANT", async ()
     const { scriptsDir } = setup(root);
     writeScriptFile(scriptsDir, join(root, "flow.jh"), "show");
     const jh = writeFlow(root, "flow.jh", [
-      "script show use GITHUB_TOKEN = 'echo x'",
+      "script show env { GITHUB_TOKEN } = 'echo x'",
       "export def main() {",
       "  show()",
       "}",
@@ -175,7 +175,7 @@ test("constructed the way jaiph run/test will: the grant value is off `env` but 
     const { scriptsDir } = setup(root);
     writeScriptFile(scriptsDir, join(root, "flow.jh"), "show");
     const jh = writeFlow(root, "flow.jh", [
-      "script show use GITHUB_TOKEN = 'echo x'",
+      "script show env { GITHUB_TOKEN } = 'echo x'",
       "export def main() {",
       "  show()",
       "}",
@@ -210,7 +210,7 @@ test("import script: `use` on the import line has the same spawn contract as a n
     writeScriptFile(scriptsDir, join(root, "flow.jh"), "gh");
     writeFileSync(join(root, "gh.sh"), "#!/usr/bin/env bash\necho x\n");
     const jh = writeFlow(root, "flow.jh", [
-      'import script "./gh.sh" as gh use GITHUB_TOKEN',
+      'import script "./gh.sh" as gh env { GITHUB_TOKEN }',
       "export def main() {",
       "  gh()",
       "}",
@@ -242,7 +242,7 @@ test("no def-level leak: a callee def's script without `use` stays sterile even 
     writeScriptFile(scriptsDir, join(root, "flow.jh"), "with_use");
     writeScriptFile(scriptsDir, join(root, "flow.jh"), "without_use");
     const jh = writeFlow(root, "flow.jh", [
-      "script with_use use GITHUB_TOKEN = 'echo x'",
+      "script with_use env { GITHUB_TOKEN } = 'echo x'",
       "script without_use = 'echo x'",
       "def callee() {",
       "  without_use()",
@@ -285,7 +285,7 @@ test("cross-module use: `lib.publish()` forwards the imported module's use key",
     const { scriptsDir } = setup(root);
     writeScriptFile(scriptsDir, join(root, "lib.jh"), "publish");
     writeFlow(root, "lib.jh", [
-      "export script publish use UE_TOKEN = 'echo x'",
+      "export script publish env { UE_TOKEN } = 'echo x'",
     ]);
     const jh = writeFlow(root, "flow.jh", [
       'import "./lib.jh" as lib',

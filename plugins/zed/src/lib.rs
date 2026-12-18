@@ -1,6 +1,7 @@
 // Starts `jaiph lsp`, the compiler's language server, for Jaiph buffers. The
-// server answers `textDocument/definition` only (go to declaration); the
-// resolution lives in the `jaiph` CLI, so this extension holds none of it.
+// server answers `textDocument/definition` (go to declaration) and
+// `textDocument/formatting` (`jaiph format`); both live in the `jaiph` CLI, so
+// this extension holds none of it.
 use zed_extension_api::{self as zed, LanguageServerId, Result};
 
 struct JaiphExtension;

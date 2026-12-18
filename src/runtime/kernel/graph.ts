@@ -30,10 +30,9 @@ function attachScriptImportStubs(ast: jaiphModule): void {
       name: si.alias,
       comments: [],
       body: "",
-      // Carry the `use` / `env` clause so the stub's script spawns get the same
+      // Carry the `env` clause so the stub's script spawns get the same
       // sterile-env + `--env`-grant contract as a named script, and the
       // `returns` type so a typed `import script … returns T` checks its output.
-      ...(si.use ? { use: si.use } : {}),
       ...(si.env ? { env: si.env } : {}),
       ...(si.returns !== undefined ? { returns: si.returns } : {}),
       loc: si.loc,

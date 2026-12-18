@@ -1994,26 +1994,26 @@
     "code": "E_PARSE",
     "message": "unknown config key: trusted_envs. Allowed: agent.model, agent.command, agent.backend, agent.trusted_workspace, agent.cursor_flags, agent.claude_flags, run.logs_dir, run.debug, run.recover_limit, run.max_async, module.name, module.version, module.description"
   },
-  "script use key must be a valid env var name": {
+  "removed use clause on a script is E_PARSE at use": {
     "file": "input.jh",
     "line": 1,
-    "col": 1,
+    "col": 12,
     "code": "E_PARSE",
-    "message": "E_ENV_INVALID use key \"1BAD\" is not a valid environment variable name (must match [A-Za-z_][A-Za-z0-9_]*)"
+    "message": "host keys go in an env block: env { KEY }"
   },
-  "script use key must not be reserved": {
+  "removed use clause on a named prompt is E_PARSE at use": {
     "file": "input.jh",
     "line": 1,
-    "col": 1,
+    "col": 21,
     "code": "E_PARSE",
-    "message": "E_ENV_RESERVED use cannot request reserved key \"JAIPH_WORKSPACE\" (same rule as --env); runtime-managed keys are off-limits"
+    "message": "host keys go in an env block: env { KEY }"
   },
-  "use is reserved as a script name": {
+  "script env key must not be reserved": {
     "file": "input.jh",
     "line": 1,
-    "col": 1,
+    "col": 18,
     "code": "E_PARSE",
-    "message": "\"use\" is reserved and cannot be a script name"
+    "message": "E_ENV_RESERVED env cannot name reserved key \"JAIPH_WORKSPACE\" (same rule as --env); runtime-managed keys are off-limits"
   },
   "module.* keys rejected in def-level config": {
     "file": "input.jh",

@@ -47,17 +47,15 @@
     "import-statement": {
       "patterns": [
         {
-          "comment": "import script \"path\" as alias [use KEY …]",
+          "comment": "import script \"path\" as alias",
           "name": "meta.import.script.jaiph",
-          "match": "\\b(import)\\b\\s+\\b(script)\\b\\s+(\"(?:\\\\.|[^\"\\\\])*\")\\s+\\b(as)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?",
+          "match": "\\b(import)\\b\\s+\\b(script)\\b\\s+(\"(?:\\\\.|[^\"\\\\])*\")\\s+\\b(as)\\b\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.control.import.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "string.quoted.double.jaiph" },
             "4": { "name": "keyword.control.import.jaiph" },
-            "5": { "name": "entity.name.namespace.jaiph" },
-            "6": { "name": "keyword.control.use.jaiph" },
-            "7": { "name": "variable.other.constant.env.jaiph" }
+            "5": { "name": "entity.name.namespace.jaiph" }
           }
         },
         {
@@ -96,11 +94,11 @@
           }
         },
         {
-          "comment": "env { KEY, NAME: host.KEY, NAME: \"…${host.KEY}…\", NAME: const.path } after a script / import script / prompt head; scoped like a use list",
+          "comment": "env { KEY, NAME: host.KEY, NAME: \"…${host.KEY}…\", NAME: const.path } after a script / import script / prompt head",
           "name": "meta.env-clause.jaiph",
           "begin": "(?<=[A-Za-z0-9_)])\\s+(env)\\s*(\\{)",
           "beginCaptures": {
-            "1": { "name": "keyword.control.use.jaiph" },
+            "1": { "name": "keyword.control.env.jaiph" },
             "2": { "name": "punctuation.section.block.begin.jaiph" }
           },
           "end": "\\}",
@@ -160,18 +158,16 @@
         {
           "comment": "script NAME = python3''' ... '''",
           "name": "meta.declaration.script.fenced.python.jaiph",
-          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(?<![A-Za-z0-9_.-])(python3|python)(''')\\s*$",
+          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(?<![A-Za-z0-9_.-])(python3|python)(''')\\s*$",
           "beginCaptures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": {
+            "4": { "name": "keyword.operator.assignment.jaiph" },
+            "5": {
               "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
             },
-            "8": { "name": "punctuation.definition.fence.begin.jaiph" }
+            "6": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.python.jaiph",
           "patterns": [{ "include": "source.python" }],
@@ -183,18 +179,16 @@
         {
           "comment": "script NAME = node''' ... '''",
           "name": "meta.declaration.script.fenced.javascript.jaiph",
-          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(?<![A-Za-z0-9_.-])(node)(''')\\s*$",
+          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(?<![A-Za-z0-9_.-])(node)(''')\\s*$",
           "beginCaptures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": {
+            "4": { "name": "keyword.operator.assignment.jaiph" },
+            "5": {
               "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
             },
-            "8": { "name": "punctuation.definition.fence.begin.jaiph" }
+            "6": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.javascript.jaiph",
           "patterns": [{ "include": "source.js" }],
@@ -206,18 +200,16 @@
         {
           "comment": "script NAME = ruby''' ... '''",
           "name": "meta.declaration.script.fenced.ruby.jaiph",
-          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(?<![A-Za-z0-9_.-])(ruby)(''')\\s*$",
+          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(?<![A-Za-z0-9_.-])(ruby)(''')\\s*$",
           "beginCaptures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": {
+            "4": { "name": "keyword.operator.assignment.jaiph" },
+            "5": {
               "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
             },
-            "8": { "name": "punctuation.definition.fence.begin.jaiph" }
+            "6": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.ruby.jaiph",
           "patterns": [{ "include": "source.ruby" }],
@@ -229,18 +221,16 @@
         {
           "comment": "script NAME = perl''' ... '''",
           "name": "meta.declaration.script.fenced.perl.jaiph",
-          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(?<![A-Za-z0-9_.-])(perl)(''')\\s*$",
+          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(?<![A-Za-z0-9_.-])(perl)(''')\\s*$",
           "beginCaptures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": {
+            "4": { "name": "keyword.operator.assignment.jaiph" },
+            "5": {
               "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
             },
-            "8": { "name": "punctuation.definition.fence.begin.jaiph" }
+            "6": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.perl.jaiph",
           "patterns": [{ "include": "source.perl" }],
@@ -252,18 +242,16 @@
         {
           "comment": "script NAME = lua''' ... '''",
           "name": "meta.declaration.script.fenced.lua.jaiph",
-          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(?<![A-Za-z0-9_.-])(lua)(''')\\s*$",
+          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(?<![A-Za-z0-9_.-])(lua)(''')\\s*$",
           "beginCaptures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": {
+            "4": { "name": "keyword.operator.assignment.jaiph" },
+            "5": {
               "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
             },
-            "8": { "name": "punctuation.definition.fence.begin.jaiph" }
+            "6": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.lua.jaiph",
           "patterns": [{ "include": "source.lua" }],
@@ -275,18 +263,16 @@
         {
           "comment": "script NAME = pwsh|powershell''' ... '''",
           "name": "meta.declaration.script.fenced.powershell.jaiph",
-          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(?<![A-Za-z0-9_.-])(pwsh|powershell)(''')\\s*$",
+          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(?<![A-Za-z0-9_.-])(pwsh|powershell)(''')\\s*$",
           "beginCaptures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": {
+            "4": { "name": "keyword.operator.assignment.jaiph" },
+            "5": {
               "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
             },
-            "8": { "name": "punctuation.definition.fence.begin.jaiph" }
+            "6": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.powershell.jaiph",
           "patterns": [{ "include": "source.powershell" }],
@@ -298,18 +284,16 @@
         {
           "comment": "script NAME = deno''' ... '''",
           "name": "meta.declaration.script.fenced.deno.jaiph",
-          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(?<![A-Za-z0-9_.-])(deno)(''')\\s*$",
+          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(?<![A-Za-z0-9_.-])(deno)(''')\\s*$",
           "beginCaptures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": {
+            "4": { "name": "keyword.operator.assignment.jaiph" },
+            "5": {
               "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
             },
-            "8": { "name": "punctuation.definition.fence.begin.jaiph" }
+            "6": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.javascript.jaiph",
           "patterns": [{ "include": "source.js" }],
@@ -321,18 +305,16 @@
         {
           "comment": "script NAME = typescript|ts-node|tsx''' ... '''",
           "name": "meta.declaration.script.fenced.typescript.jaiph",
-          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(?<![A-Za-z0-9_.-])(typescript|ts-node|tsx)(''')\\s*$",
+          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(?<![A-Za-z0-9_.-])(typescript|ts-node|tsx)(''')\\s*$",
           "beginCaptures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": {
+            "4": { "name": "keyword.operator.assignment.jaiph" },
+            "5": {
               "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
             },
-            "8": { "name": "punctuation.definition.fence.begin.jaiph" }
+            "6": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.typescript.jaiph",
           "patterns": [{ "include": "source.ts" }],
@@ -344,18 +326,16 @@
         {
           "comment": "script NAME = bun''' ... '''",
           "name": "meta.declaration.script.fenced.bun.jaiph",
-          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(?<![A-Za-z0-9_.-])(bun)(''')\\s*$",
+          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(?<![A-Za-z0-9_.-])(bun)(''')\\s*$",
           "beginCaptures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": {
+            "4": { "name": "keyword.operator.assignment.jaiph" },
+            "5": {
               "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
             },
-            "8": { "name": "punctuation.definition.fence.begin.jaiph" }
+            "6": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.javascript.jaiph",
           "patterns": [{ "include": "source.js" }],
@@ -367,18 +347,16 @@
         {
           "comment": "script NAME = php''' ... '''",
           "name": "meta.declaration.script.fenced.php.jaiph",
-          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(?<![A-Za-z0-9_.-])(php)(''')\\s*$",
+          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(?<![A-Za-z0-9_.-])(php)(''')\\s*$",
           "beginCaptures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": {
+            "4": { "name": "keyword.operator.assignment.jaiph" },
+            "5": {
               "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
             },
-            "8": { "name": "punctuation.definition.fence.begin.jaiph" }
+            "6": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.php.jaiph",
           "patterns": [{ "include": "source.php" }],
@@ -390,18 +368,16 @@
         {
           "comment": "script NAME = [tag]?''' ... ''' (shell default)",
           "name": "meta.declaration.script.fenced.shell.jaiph",
-          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(?:(?<![A-Za-z0-9_.-])([A-Za-z_][A-Za-z0-9_.-]*))?(''')\\s*$",
+          "begin": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(?:(?<![A-Za-z0-9_.-])([A-Za-z_][A-Za-z0-9_.-]*))?(''')\\s*$",
           "beginCaptures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": {
+            "4": { "name": "keyword.operator.assignment.jaiph" },
+            "5": {
               "name": "punctuation.definition.fence.begin.jaiph meta.interpreter-tag.jaiph"
             },
-            "8": { "name": "punctuation.definition.fence.begin.jaiph" }
+            "6": { "name": "punctuation.definition.fence.begin.jaiph" }
           },
           "contentName": "meta.embedded.block.shell.jaiph",
           "patterns": [{ "include": "source.shell" }],
@@ -672,18 +648,16 @@
     "prompt-triple-quoted": {
       "patterns": [
         {
-          "comment": "[export] prompt NAME(params) [use KEY …] = \"\"\"...\"\"\" [returns TYPE] — the closing \"\"\" ends the body; a trailing returns clause is scoped by the top-level patterns like any type.",
+          "comment": "[export] prompt NAME(params) = \"\"\"...\"\"\" [returns TYPE] — the closing \"\"\" ends the body; a trailing returns clause is scoped by the top-level patterns like any type.",
           "name": "meta.declaration.prompt.triple-quoted.jaiph",
-          "begin": "\\b(?:(export)\\s+)?(prompt)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(\"\"\")\\s*$",
+          "begin": "\\b(?:(export)\\s+)?(prompt)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)\\s*(=)\\s*(\"\"\")\\s*$",
           "beginCaptures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.prompt.jaiph" },
             "3": { "name": "entity.name.function.prompt.jaiph" },
             "4": { "patterns": [{ "include": "#param-list" }] },
-            "5": { "name": "keyword.control.use.jaiph" },
-            "6": { "name": "variable.other.constant.env.jaiph" },
-            "7": { "name": "keyword.operator.assignment.jaiph" },
-            "8": { "name": "punctuation.definition.string.begin.jaiph" }
+            "5": { "name": "keyword.operator.assignment.jaiph" },
+            "6": { "name": "punctuation.definition.string.begin.jaiph" }
           },
           "end": "^\\s*(\"\"\")",
           "endCaptures": {
@@ -843,17 +817,15 @@
           }
         },
         {
-          "comment": "[export] prompt NAME(params) [use KEY …] =",
+          "comment": "[export] prompt NAME(params) =",
           "name": "meta.declaration.prompt.jaiph",
-          "match": "\\b(?:(export)\\s+)?(prompt)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)",
+          "match": "\\b(?:(export)\\s+)?(prompt)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)\\s*(=)",
           "captures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.prompt.jaiph" },
             "3": { "name": "entity.name.function.prompt.jaiph" },
             "4": { "patterns": [{ "include": "#param-list" }] },
-            "5": { "name": "keyword.control.use.jaiph" },
-            "6": { "name": "variable.other.constant.env.jaiph" },
-            "7": { "name": "keyword.operator.assignment.jaiph" }
+            "5": { "name": "keyword.operator.assignment.jaiph" }
           }
         },
         {
@@ -882,31 +854,27 @@
         {
           "comment": "[export] script NAME = [tag]'body' (one-line)",
           "name": "meta.declaration.script.oneline.jaiph",
-          "match": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)\\s*(?:(?<![A-Za-z0-9_.-])([A-Za-z_][A-Za-z0-9_.-]*))?('(?!'')[^']*')",
+          "match": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(?:(?<![A-Za-z0-9_.-])([A-Za-z_][A-Za-z0-9_.-]*))?('(?!'')[^']*')",
           "captures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" },
-            "7": {
+            "4": { "name": "keyword.operator.assignment.jaiph" },
+            "5": {
               "name": "string.unquoted.script.jaiph meta.interpreter-tag.jaiph"
             },
-            "8": { "name": "string.unquoted.script.jaiph" }
+            "6": { "name": "string.unquoted.script.jaiph" }
           }
         },
         {
           "comment": "[export] script NAME = (prefix for non-fence, non-oneline RHS)",
           "name": "meta.declaration.script.jaiph",
-          "match": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+\\b(use)\\b((?:\\s+[A-Za-z_][A-Za-z0-9_]*)+))?\\s*(=)(?!\\s*(?:[A-Za-z_][A-Za-z0-9_.-]*)?')",
+          "match": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)(?!\\s*(?:[A-Za-z_][A-Za-z0-9_.-]*)?')",
           "captures": {
             "1": { "name": "storage.modifier.jaiph" },
             "2": { "name": "storage.type.script.jaiph" },
             "3": { "name": "entity.name.function.script.jaiph" },
-            "4": { "name": "keyword.control.use.jaiph" },
-            "5": { "name": "variable.other.constant.env.jaiph" },
-            "6": { "name": "keyword.operator.assignment.jaiph" }
+            "4": { "name": "keyword.operator.assignment.jaiph" }
           }
         }
       ]
@@ -1215,11 +1183,6 @@
         {
           "name": "keyword.control.command.jaiph",
           "match": "\\b(prompt|log|logerr|logwarn|recover|catch|stdin|fail|return|send)\\b"
-        },
-        {
-          "comment": "use clause (script / import script / named prompt)",
-          "name": "keyword.control.use.jaiph",
-          "match": "\\b(use)\\b"
         },
         { "name": "keyword.control.test.jaiph", "match": "\\b(mock|allow_failure)\\b" },
         {

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 
-# Contract: `env { … }` is the block spelling of the child-env clause on a
-# script or a named prompt, next to the flat `use KEY …` list.
-#  - a bare `KEY` passes the grant of KEY through (same as `use KEY`);
+# Contract: `env { … }` is the child-env clause on a script or a named prompt.
+#  - a bare `KEY` passes the grant of KEY through;
 #  - `NAME: host.KEY` / `NAME: "…${host.KEY}…"` sets only NAME in that child,
 #    from the grant of KEY; the source key does not reach the child;
 #  - `NAME: db.host` / `"${db.host}"` reads a module const (no grant needed);
@@ -38,7 +37,7 @@ script from_const env {
   DATABASE_URL: "postgres://${db.host}/${db.name}"
 } = 'echo "$PGHOST $PGDATABASE $DATABASE_URL"'
 
-script flat use GH_TOKEN = 'echo "flat=${GH_TOKEN:-<unset>}"'
+script flat env { GH_TOKEN } = 'echo "flat=${GH_TOKEN:-<unset>}"'
 
 export def main() {
   const m = migrate()
@@ -50,7 +49,7 @@ export def main() {
 }
 EOF
 
-e2e::section "env { } bindings, a const path, and flat use reach the right children"
+e2e::section "env { } bindings, a const path, and a bare key reach the right children"
 
 run_out="$(PASSWORD=pw HOST=dbhost DB=appdb DB_URL=postgres://x/y GH_TOKEN=gh \
   e2e::run "scripts.jh" --env USER=dbuser --env PASSWORD --env HOST --env DB --env DB_URL --env GH_TOKEN)"

@@ -6,8 +6,8 @@
 #    def's params/consts (lexical scope);
 #  - a nested script receives argv ($1) — it does not close over the
 #    enclosing binding;
-#  - a nested script's `use KEY` participates in the same `--env` pre-flight as
-#    a module-level `use` (E_ENV_MISSING when ungranted);
+#  - a nested script's `env { KEY }` participates in the same `--env` pre-flight as
+#    a module-level `env { }` (E_ENV_MISSING when ungranted);
 #  - a name declared only inside one def is not reachable from another def
 #    (E_VALIDATE);
 #  - `export` on a nested declaration is E_PARSE;
@@ -64,11 +64,11 @@ def main
 inner-sees-world-bob NESTED:world
 EOF
 
-e2e::section "a nested script use KEY without --env fails the same pre-flight as a module use"
+e2e::section "a nested script env { KEY } without --env fails the same pre-flight as a module env"
 
 e2e::file "nested_use.jh" <<'EOF'
 export def main() {
-  script show_impl use UE_TOKEN = 'echo "UE_TOKEN=[${UE_TOKEN:-<unset>}]"'
+  script show_impl env { UE_TOKEN } = 'echo "UE_TOKEN=[${UE_TOKEN:-<unset>}]"'
   const t = show_impl()
   return "${t}"
 }
@@ -76,13 +76,13 @@ EOF
 
 missing_out=""
 if missing_out="$(UE_TOKEN=host-secret e2e::run "nested_use.jh" 2>&1)"; then
-  e2e::fail "nested use: run should abort when a use key was not granted with --env"
+  e2e::fail "nested env: run should abort when an env key was not granted with --env"
 fi
 # assert_contains: the pre-flight error names the varying key + file path and the
 # run never starts, so there is no banner/tree to compare in full.
-e2e::assert_contains "${missing_out}" "E_ENV_MISSING" "nested use: ungranted key aborts pre-flight"
-e2e::assert_contains "${missing_out}" "uses UE_TOKEN" "nested use: E_ENV_MISSING names the requested key"
-e2e::assert_contains "${missing_out}" "--env UE_TOKEN" "nested use: E_ENV_MISSING names the missing grant"
+e2e::assert_contains "${missing_out}" "E_ENV_MISSING" "nested env: ungranted key aborts pre-flight"
+e2e::assert_contains "${missing_out}" "uses UE_TOKEN" "nested env: E_ENV_MISSING names the requested key"
+e2e::assert_contains "${missing_out}" "--env UE_TOKEN" "nested env: E_ENV_MISSING names the missing grant"
 
 granted_out="$(UE_TOKEN=host-secret e2e::run "nested_use.jh" --env UE_TOKEN)"
 e2e::expect_stdout "${granted_out}" <<'EOF'
@@ -348,4 +348,4 @@ fi
 e2e::assert_contains "${branch_shadow_out}" 'E_VALIDATE name "s" is already bound as script at' \
   "no shadowing: a branch-local script reusing a module name is E_VALIDATE"
 
-e2e::pass "nested declaration closure, no shadowing, argv, use pre-flight, isolation, export, string templates, sequential const visibility, and in-branch block scoping hold"
+e2e::pass "nested declaration closure, no shadowing, argv, env pre-flight, isolation, export, string templates, sequential const visibility, and in-branch block scoping hold"

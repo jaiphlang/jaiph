@@ -62,14 +62,14 @@ const BASE_FIXTURE = [
 // must keep serving without any --env.
 const REDACT_FIXTURE = [
   BASE_FIXTURE,
-  "script leak use LEAK_API_KEY = 'echo \"token is $LEAK_API_KEY\"'",
+  "script leak env { LEAK_API_KEY } = 'echo \"token is $LEAK_API_KEY\"'",
   "# Echoes a credential value to stdout to exercise journal redaction.",
   "export def leak_secret() {",
   "  leak()",
   '  return "done"',
   "}",
   "",
-  "script leak_fail use LEAK_API_KEY = 'echo \"stdout token $LEAK_API_KEY\"; echo \"stderr token $LEAK_API_KEY\" >&2; exit 1'",
+  "script leak_fail env { LEAK_API_KEY } = 'echo \"stdout token $LEAK_API_KEY\"; echo \"stderr token $LEAK_API_KEY\" >&2; exit 1'",
   "# Echoes a credential to both streams then fails, to exercise result_text redaction.",
   "export def leak_and_fail() {",
   "  leak_fail()",

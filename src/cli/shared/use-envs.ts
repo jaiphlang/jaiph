@@ -3,23 +3,23 @@ import type { StepDef } from "../../types";
 import { envGrantKeys } from "../../env-reserved";
 
 /**
- * Host-side pre-flight for `use` / `env { }` clauses, computed before any
+ * Host-side pre-flight for `env { }` clauses, computed before any
  * process is spawned (same fail-fast stage as the credential pre-flight and
  * `resolveEnvPairs`). Script environments are sterile: a requested key (a
- * `use` key, a bare `env { KEY }`, or a `host.KEY` / `${host.KEY}` read in a
+ * bare `env { KEY }`, or a `host.KEY` / `${host.KEY}` read in a
  * binding; `envGrantKeys`) reaches its subprocess only when the operator
  * granted it with `--env KEY[=VALUE]`. `jaiph run`, `jaiph serve`, and
  * `jaiph mcp` refuse to start when such a key anywhere in the import graph is
  * not granted —
  * running would only fail later and deeper. Extra `--env` keys no script
- * `use`s are allowed. `jaiph test` skips this pre-flight (a mocked script
+ * `env` keys are allowed. `jaiph test` skips this pre-flight (a mocked script
  * never needs the value; an ungranted key is simply absent in the spawn).
  */
 export interface UseEnvPlan {
   errors: string[];
 }
 
-/** One `use` declaration site, for error messages. */
+/** One `env` declaration site, for error messages. */
 interface UseSite {
   key: string;
   /** "script" or "prompt" — the kind of definition that requested the key. */
@@ -29,8 +29,8 @@ interface UseSite {
 }
 
 /**
- * Collect `use` sites from a def's step tree: nested `script` / named `prompt`
- * declarations (which carry their own `use`), recursing into nested defs and
+ * Collect `env` sites from a def's step tree: nested `script` / named `prompt`
+ * declarations (which carry their own `env`), recursing into nested defs and
  * every control-flow / recovery body.
  */
 function collectNestedUseSites(steps: StepDef[], filePath: string, sites: UseSite[]): void {
@@ -65,7 +65,7 @@ function collectNestedUseSites(steps: StepDef[], filePath: string, sites: UseSit
   }
 }
 
-/** Every `use` key declared on named scripts, `import script` lines, and named prompts, graph-wide. */
+/** Every `env` key declared on named scripts, `import script` lines, and named prompts, graph-wide. */
 function collectUseSites(graph: ModuleGraph): UseSite[] {
   const sites: UseSite[] = [];
   for (const node of graph.modules.values()) {

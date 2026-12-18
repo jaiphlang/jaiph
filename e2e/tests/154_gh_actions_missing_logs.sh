@@ -82,6 +82,9 @@ cp "${ROOT_DIR}/.jaiph/lib_common.jh" "${TEST_DIR}/.jaiph/lib_common.jh"
 cp "${ROOT_DIR}/.jaiph/libs/jaiphlang/gh_actions.jh" "${TEST_DIR}/.jaiph/libs/jaiphlang/gh_actions.jh"
 cp "${ROOT_DIR}/.jaiph/libs/jaiphlang/gh_actions.sh" "${TEST_DIR}/.jaiph/libs/jaiphlang/gh_actions.sh"
 cp "${ROOT_DIR}/.jaiph/libs/jaiphlang/git.jh" "${TEST_DIR}/.jaiph/libs/jaiphlang/git.jh"
+# The repository copy of gh_actions.jh still says `use GITHUB_TOKEN`, which is
+# E_PARSE. Rewrite the temporary copy (never the repository file) to its env block.
+jaiph format "${TEST_DIR}/.jaiph/libs/jaiphlang/gh_actions.jh"
 
 test_out="$(
   cd "${TEST_DIR}"

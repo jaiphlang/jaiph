@@ -43,9 +43,9 @@ test("one-line script: returns alias.Name", () => {
   assert.equal(ret(mod.scripts[0].returns), "lib.Config");
 });
 
-test("one-line script: use clause stays before =, returns after the body", () => {
-  const mod = parsejaiph("script load use TOKEN = 'cat x' returns Config", "test.jh");
-  assert.deepEqual(mod.scripts[0].use, ["TOKEN"]);
+test("one-line script: env clause stays before =, returns after the body", () => {
+  const mod = parsejaiph("script load env { TOKEN } = 'cat x' returns Config", "test.jh");
+  assert.deepEqual(mod.scripts[0].env?.map((e) => e.name), ["TOKEN"]);
   assert.equal(ret(mod.scripts[0].returns), "Config");
 });
 
@@ -69,13 +69,13 @@ test("import script: returns after the path/alias", () => {
   assert.equal(ret(mod.scriptImports?.[0].returns), "Config");
 });
 
-test("import script: returns after the optional use clause", () => {
+test("import script: returns after the optional env clause", () => {
   const src = [
-    'import script "./load.py" as load use TOKEN returns Config',
+    'import script "./load.py" as load env { TOKEN } returns Config',
     "export def main() {", "  load()", "}",
   ].join("\n");
   const mod = parsejaiph(src, "test.jh");
-  assert.deepEqual(mod.scriptImports?.[0].use, ["TOKEN"]);
+  assert.deepEqual(mod.scriptImports?.[0].env?.map((e) => e.name), ["TOKEN"]);
   assert.equal(ret(mod.scriptImports?.[0].returns), "Config");
 });
 
