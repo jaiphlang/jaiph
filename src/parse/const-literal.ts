@@ -7,7 +7,7 @@ import type { Expr, SourceLoc, StepDef } from "../types";
 import type { Trivia } from "./trivia";
 import type { BodyCursor } from "./body-cursor";
 import type { Token } from "./lexer";
-import { CONST_DECL_SHAPE_MESSAGE, fail, isReservedBuiltinName } from "./core";
+import { CONST_DECL_SHAPE_MESSAGE, fail, reservedNameMessage } from "./core";
 import { parseTypeSpan } from "./type-expr";
 import { isPunct } from "./body-cursor";
 import { parseLiteralValue } from "./record-literal";
@@ -103,9 +103,8 @@ export function tryParseAnnotatedConst(c: BlockCtx): BlockResult | null {
   const eqTok = c.tokens[eqIdx]!;
   const name = nameTok!.text;
   const constCol = constTok!.col;
-  if (isReservedBuiltinName(name)) {
-    fail(c.filePath, `"${name}" is a reserved builtin record and cannot be used as a const name`, c.innerNo, constCol);
-  }
+  const reserved = reservedNameMessage(name, "const");
+  if (reserved) fail(c.filePath, reserved, c.innerNo, constCol);
   const annotation = parseTypeSpan(c.filePath, c.tokens, 3, eqIdx, "reject");
   const rhs = c.innerRaw.trimEnd().slice(eqTok.col).trim();
   if (rhs === "") {

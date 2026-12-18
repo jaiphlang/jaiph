@@ -11,6 +11,8 @@ import { validateDefConfig } from "./validate-config";
 import { annotationName, checkTypedReturn, checkUntypedScalarReturn, constLiteralType, matchRecordType, unwrapOptional } from "./validate-const-type";
 // Re-exported so `validate.ts` reaches it through an already-imported module (fan-out cap).
 export { moduleConstTypes } from "./validate-const-type";
+import { validateEnvClause } from "./validate-env-clause";
+export { validateEnvClause } from "./validate-env-clause";
 import {
   DEF_SCOPE,
   localDeclName,
@@ -408,7 +410,13 @@ export function validateDef(
           const selfLocals = flatLocals(scope);
           selfLocals.set(name, localSymFromDecl(s.decl));
           validateDef(s.decl.def, mod, inheritedKnownVars, selfLocals, false, { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope), numberVars: flatNumberVars(scope), bindings: visibleBindings(scope) });
-        } else if (s.decl.kind === "prompt") {
+        } else {
+          // A nested script / prompt `env { }` reads only consts visible here.
+          const decl = s.decl.kind === "prompt" ? s.decl.prompt : s.decl.script;
+          const view = { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope), pending: flatPending(scope) };
+          validateEnvClause(diag, decl.env, { ast: baseCtx.ast, line: s.loc.line, ...view, localBinding: (n) => visibleBindings(scope).get(n) });
+        }
+        if (s.decl.kind === "prompt") {
           for (const p of s.decl.prompt.params) checkBinding(scope, p, "parameter", s.loc, false);
           validatePromptDefBody(diag, filePath, s.decl.prompt, inheritedKnownVars, typeWorld);
         } else if (s.decl.kind === "script") {

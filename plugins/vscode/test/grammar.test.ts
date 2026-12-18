@@ -467,3 +467,37 @@ test("types and constants: scalar builtins, named types in params, ALL_CAPS cons
   assert.ok(!hasScope(t, "LIMIT", "entity.name.type.jaiph"), "an ALL_CAPS value is never a type");
   assert.ok(hasScope(t, "x", "variable.other.jaiph") && !hasScope(t, "x", "variable.other.constant.jaiph"), "a def-local const stays a variable");
 });
+
+test("env { } on a script and a named prompt scopes like a use list; host reads are grant references", async () => {
+  const t = await tokenizeSource(
+    [
+      'const db = { name: "app", host: "localhost" }',
+      "script migrate env {",
+      '  DATABASE_URL: "postgres://${host.DB_USER}@${db.host}/${db.name}"',
+      "  PGHOST: db.host",
+      "} = 'psql \"$DATABASE_URL\"'",
+      "export prompt work(task) env {",
+      "  ANTHROPIC_API_KEY: host.ANTHROPIC_API_KEY_WORK",
+      "  GITHUB_TOKEN",
+      '} = """',
+      "  ${task}",
+      '"""',
+      "prompt analyze(log) env { GITHUB_TOKEN } = \"${log}\"",
+      "script flat use GITHUB_TOKEN NPM_TOKEN = 'gh pr list'",
+      "",
+    ].join("\n"),
+  );
+  assert.ok(scopeCount(t, "env", "keyword.control.use.jaiph") >= 3, "`env` scopes like `use` on scripts and prompts");
+  assert.ok(hasScope(t, "use", "keyword.control.use.jaiph"), "a flat `use` list still scopes `use`");
+  assert.ok(hasScope(t, "migrate", "entity.name.function.script.jaiph"), "the script head before env { is a script name");
+  assert.ok(hasScope(t, "work", "entity.name.function.prompt.jaiph"), "the prompt head before env { is a prompt name");
+  assert.ok(hasScope(t, "analyze", "entity.name.function.prompt.jaiph"));
+  for (const key of ["DATABASE_URL", "PGHOST", "ANTHROPIC_API_KEY", "DB_USER", "ANTHROPIC_API_KEY_WORK"]) {
+    assert.ok(hasScope(t, key, "variable.other.constant.env.jaiph"), `\`${key}\` scopes as an env key`);
+  }
+  assert.ok(scopeCount(t, "GITHUB_TOKEN", "variable.other.constant.env.jaiph") >= 2, "bare env keys are env keys");
+  assert.ok(hasScope(t, "GITHUB_TOKEN NPM_TOKEN", "variable.other.constant.env.jaiph"), "flat use keys are still env keys");
+  assert.ok(scopeCount(t, "host", "meta.grant-reference.jaiph") >= 2, "host.KEY and ${host.KEY} are grant references");
+  assert.ok(scopeCount(t, "host", "variable.language.host.jaiph") >= 2);
+  assert.ok(hasScope(t, "db.host", "variable.other.jaiph"), "a const path value is a variable, not a grant");
+});

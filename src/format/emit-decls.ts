@@ -1,4 +1,5 @@
-import type { ScriptDef, PromptDef, TypeDeclDef, Def } from "../types";
+import type { ScriptDef, PromptDef, TypeDeclDef, Def, EnvEntry } from "../types";
+import type { EnvClauseDecl } from "../env-reserved";
 import { printType, unwrapOptional, type TypeExpr } from "../prompt-schema";
 import type { Trivia } from "../parser";
 import {
@@ -16,9 +17,26 @@ import {
 // declaration inside a def body. Kept in a leaf that imports only `emit-shared`
 // so both callers reach it without an `emit.ts <-> emit-steps.ts` cycle.
 
-/** `use KEY [KEY …]` suffix on a script / prompt declaration; empty when none. */
-export function emitUseClause(use: string[] | undefined): string {
-  return use?.length ? ` use ${use.join(" ")}` : "";
+/** One `env { }` entry: a bare key, or `NAME: value` in its source spelling. */
+function emitEnvEntry(e: EnvEntry): string {
+  const v = e.value;
+  if (!v) return e.name;
+  if ("raw" in v) return `${e.name}: ${v.raw}`;
+  return `${e.name}: ${"host" in v.ref ? `host.${v.ref.host}` : v.ref.path.join(".")}`;
+}
+
+/**
+ * The child-env clause suffix on a script / prompt / `import script`
+ * declaration; empty when none. A flat `use` list stays flat. An `env` block
+ * with one bare key stays on the declaration line (`env { KEY }`); otherwise
+ * each entry gets its own line at `ci + pad`, and `}` closes at `ci`.
+ */
+export function emitUseClause(decl: EnvClauseDecl, ci = "", pad = "  "): string {
+  if (decl.use?.length) return ` use ${decl.use.join(" ")}`;
+  const env = decl.env;
+  if (!env?.length) return "";
+  if (env.length === 1 && !env[0]!.value) return ` env { ${env[0]!.name} }`;
+  return ` env {\n${env.map((e) => `${ci}${pad}${emitEnvEntry(e)}`).join("\n")}\n${ci}}`;
 }
 
 // Width at which a record type / record literal is broken onto one field per
@@ -106,7 +124,7 @@ export function emitScriptDecl(
   const lines: string[] = [];
   for (const c of emitComments(script.comments)) lines.push(`${ci}${c}`);
   const prefix = exported ? "export " : "";
-  const useClause = emitUseClause(script.use);
+  const useClause = emitUseClause(script, ci, pad);
   const bodyKind = tn(trivia, script).scriptBodyKind;
   const langTag = script.lang ?? "";
   const returns = returnsClause(script);
@@ -135,7 +153,7 @@ export function emitPromptDecl(
   const lines: string[] = [];
   for (const c of emitComments(prompt.comments)) lines.push(`${ci}${c}`);
   const prefix = exported ? "export " : "";
-  const useClause = emitUseClause(prompt.use);
+  const useClause = emitUseClause(prompt, ci, pad);
   const paramList = renderParams(prompt.params, prompt.paramTypes, prompt.paramDefaults);
   const header = `${ci}${prefix}prompt ${prompt.name}(${paramList})${useClause} = `;
   const returns = returnsClause(prompt);

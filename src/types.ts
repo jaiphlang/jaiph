@@ -36,8 +36,29 @@ export interface ScriptImportDef {
    * `--env KEY[=VALUE]`; script env is otherwise sterile (env-allowlist.ts).
    */
   use?: string[];
+  /** The `env { … }` clause: pass-through keys and child-env bindings (see {@link EnvEntry}). */
+  env?: EnvEntry[];
   /** Optional `returns <type_expr>` (same rules as a named script's `returns`). */
   returns?: TypeExpr;
+  loc: SourceLoc;
+}
+
+/**
+ * A reference inside an `env { }` binding: a grant read (`host.KEY`,
+ * `${host.KEY}`), or a const path (`db.host`, `module.name`, `${db.host}`).
+ */
+export type EnvRef = { host: string } | { path: string[] };
+
+/**
+ * One `env { … }` entry on a script, `import script`, or named prompt. A bare
+ * `KEY` is a pass-through (`--env KEY` grants it, the child sees `KEY`). A
+ * binding `NAME: value` sets `NAME` in the child's environment only: `ref` is an
+ * unquoted path, `parts` a double-quoted string (literal text and `${…}` refs)
+ * with `raw` its source text.
+ */
+export interface EnvEntry {
+  name: string;
+  value?: { ref: EnvRef } | { parts: Array<string | EnvRef>; raw: string };
   loc: SourceLoc;
 }
 
@@ -418,6 +439,8 @@ export interface ScriptDef {
    * `--env KEY[=VALUE]`; script env is otherwise sterile (env-allowlist.ts).
    */
   use?: string[];
+  /** The `env { … }` clause: pass-through keys and child-env bindings (see {@link EnvEntry}). */
+  env?: EnvEntry[];
   /**
    * Optional `returns <type_expr>`: a record or a list `[T]`, possibly through a
    * type name. When set, the script's trimmed stdout must be exactly one JSON
@@ -462,6 +485,8 @@ export interface PromptDef {
    * `--env KEY[=VALUE]`, layered on top of `scrubPromptEnv` (env-allowlist.ts).
    */
   use?: string[];
+  /** The `env { … }` clause: pass-through keys and child-env bindings (see {@link EnvEntry}). */
+  env?: EnvEntry[];
   loc: SourceLoc;
 }
 

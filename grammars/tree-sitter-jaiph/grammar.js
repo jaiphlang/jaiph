@@ -41,7 +41,7 @@ module.exports = grammar({
         // standalone `type` token is always surfaced so highlighters can paint
         // type declarations)
         "import", "export", "as", "config", "channel", "script",
-        "def", "test", "use", "type",
+        "def", "test", "use", "env", "type",
         // command keywords (no `run` — calls are bare)
         "const", "prompt", "log", "logerr", "logwarn",
         "fail", "return", "send", "recover", "catch", "stdin",
@@ -84,8 +84,22 @@ module.exports = grammar({
 
     // A `${…}` inside a string may hold its own quoted text (`${xs.join(", ")}`,
     // `${out.lines().join("+")}`), so one interpolation level is lexed as a unit.
+    // A `${host.KEY}` (an `env { }` binding's grant read) is its own
+    // `grant_interpolation` node so a highlighter can paint it; every other
+    // piece of the string is anonymous, so a string stays one `(string)` node.
     string: ($) =>
-      token(seq('"', repeat(choice(/[^"\\$]/, /\\./, "$", seq("${", repeat(choice(/[^}"\n]/, /"([^"\\\n]|\\.)*"/)), "}"))), '"')),
+      seq(
+        '"',
+        repeat(choice($.grant_interpolation, $._string_piece)),
+        token.immediate('"'),
+      ),
+
+    grant_interpolation: ($) => token.immediate(prec(2, /\$\{host\.[A-Za-z_][A-Za-z0-9_]*\}/)),
+
+    _string_piece: ($) =>
+      token.immediate(
+        prec(1, choice(/([^"\\$]|\\.)+/, "$", seq("${", repeat(choice(/[^}"\n]/, /"([^"\\\n]|\\.)*"/)), "}"))),
+      ),
 
     triple_string: ($) =>
       token(seq('"""', repeat(choice(/[^"]/, /"[^"]/, /""[^"]/)), '"""')),

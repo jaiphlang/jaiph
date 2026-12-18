@@ -32,9 +32,11 @@ import { runCodexBackend } from "./prompt-codex";
 export const _codexBackend = { run: runCodexBackend };
 
 /**
- * Merge named-prompt `use` grants over a scrubbed env. Injected last so they
- * survive the scrub (and, for claude, the env prep). Anonymous prompts pass
- * no `useEnv` and stay sterile.
+ * Merge what a named prompt's `use` / `env { }` clause sets (`buildClauseEnv`)
+ * over a scrubbed env. Injected last so it survives the scrub (and, for claude,
+ * the env prep), and so `env { ANTHROPIC_API_KEY: host.KEY_WORK }` replaces the
+ * automatic credential for that prompt only. Anonymous prompts pass no
+ * `useEnv` and stay sterile.
  */
 function applyUseEnv(
   childEnv: NodeJS.ProcessEnv,

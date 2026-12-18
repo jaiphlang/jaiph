@@ -6,6 +6,7 @@
     { "include": "#shebang" },
     { "include": "#comments" },
     { "include": "#import-statement" },
+    { "include": "#env-clause" },
     { "include": "#script-fenced-blocks" },
     { "include": "#inline-script-fenced-blocks" },
     { "include": "#prompt-triple-quoted" },
@@ -68,6 +69,89 @@
             "3": { "name": "keyword.control.import.jaiph" },
             "4": { "name": "entity.name.namespace.jaiph" }
           }
+        }
+      ]
+    },
+    "env-clause": {
+      "patterns": [
+        {
+          "comment": "[export] script NAME env { … } — the declaration head before an env block (the block may span lines)",
+          "name": "meta.declaration.script.jaiph",
+          "match": "^\\s*(?:(export)\\s+)?(script)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s+env\\s*\\{)",
+          "captures": {
+            "1": { "name": "storage.modifier.jaiph" },
+            "2": { "name": "storage.type.script.jaiph" },
+            "3": { "name": "entity.name.function.script.jaiph" }
+          }
+        },
+        {
+          "comment": "[export] prompt NAME(params) env { … } — the declaration head before an env block",
+          "name": "meta.declaration.prompt.jaiph",
+          "match": "\\b(?:(export)\\s+)?(prompt)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)(?=\\s+env\\s*\\{)",
+          "captures": {
+            "1": { "name": "storage.modifier.jaiph" },
+            "2": { "name": "storage.type.prompt.jaiph" },
+            "3": { "name": "entity.name.function.prompt.jaiph" },
+            "4": { "patterns": [{ "include": "#param-list" }] }
+          }
+        },
+        {
+          "comment": "env { KEY, NAME: host.KEY, NAME: \"…${host.KEY}…\", NAME: const.path } after a script / import script / prompt head; scoped like a use list",
+          "name": "meta.env-clause.jaiph",
+          "begin": "(?<=[A-Za-z0-9_)])\\s+(env)\\s*(\\{)",
+          "beginCaptures": {
+            "1": { "name": "keyword.control.use.jaiph" },
+            "2": { "name": "punctuation.section.block.begin.jaiph" }
+          },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.section.block.end.jaiph" } },
+          "patterns": [
+            { "include": "#comments" },
+            {
+              "comment": "\"…\" binding string: ${host.KEY} is a grant read, ${name.field} a const path",
+              "name": "string.quoted.double.jaiph",
+              "begin": "\"",
+              "end": "\"",
+              "patterns": [
+                { "match": "\\\\.", "name": "constant.character.escape.jaiph" },
+                {
+                  "name": "meta.grant-reference.jaiph",
+                  "match": "(\\$\\{)(host)(\\.)([A-Za-z_][A-Za-z0-9_]*)(\\})",
+                  "captures": {
+                    "1": { "name": "punctuation.definition.template-expression.begin.jaiph" },
+                    "2": { "name": "variable.language.host.jaiph" },
+                    "3": { "name": "punctuation.accessor.jaiph" },
+                    "4": { "name": "variable.other.constant.env.jaiph" },
+                    "5": { "name": "punctuation.definition.template-expression.end.jaiph" }
+                  }
+                },
+                { "include": "#string-interpolation" }
+              ]
+            },
+            {
+              "name": "meta.grant-reference.jaiph",
+              "match": "\\b(host)(\\.)([A-Za-z_][A-Za-z0-9_]*)",
+              "captures": {
+                "1": { "name": "variable.language.host.jaiph" },
+                "2": { "name": "punctuation.accessor.jaiph" },
+                "3": { "name": "variable.other.constant.env.jaiph" }
+              }
+            },
+            {
+              "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(:)",
+              "captures": {
+                "1": { "name": "variable.other.constant.env.jaiph" },
+                "2": { "name": "punctuation.separator.key-value.jaiph" }
+              }
+            },
+            {
+              "comment": "const path value after NAME: (db.host, module.name)",
+              "match": "(?<=:)\\s*(?!host\\.)([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)",
+              "captures": { "1": { "name": "variable.other.jaiph" } }
+            },
+            { "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b", "name": "variable.other.constant.env.jaiph" },
+            { "match": ",", "name": "punctuation.separator.jaiph" }
+          ]
         }
       ]
     },

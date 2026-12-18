@@ -1,13 +1,16 @@
 import type { ModuleGraph } from "../../transpiler";
 import type { StepDef } from "../../types";
+import { envGrantKeys } from "../../env-reserved";
 
 /**
- * Host-side pre-flight for `use` clauses, computed before any process is
- * spawned (same fail-fast stage as the credential pre-flight and
- * `resolveEnvPairs`). Script environments are sterile: a script's `use` key
- * reaches its subprocess only when the operator granted it with
- * `--env KEY[=VALUE]`. `jaiph run`, `jaiph serve`, and `jaiph mcp` refuse to
- * start when a `use` key anywhere in the import graph is not granted —
+ * Host-side pre-flight for `use` / `env { }` clauses, computed before any
+ * process is spawned (same fail-fast stage as the credential pre-flight and
+ * `resolveEnvPairs`). Script environments are sterile: a requested key (a
+ * `use` key, a bare `env { KEY }`, or a `host.KEY` / `${host.KEY}` read in a
+ * binding; `envGrantKeys`) reaches its subprocess only when the operator
+ * granted it with `--env KEY[=VALUE]`. `jaiph run`, `jaiph serve`, and
+ * `jaiph mcp` refuse to start when such a key anywhere in the import graph is
+ * not granted —
  * running would only fail later and deeper. Extra `--env` keys no script
  * `use`s are allowed. `jaiph test` skips this pre-flight (a mocked script
  * never needs the value; an ungranted key is simply absent in the spawn).
@@ -34,11 +37,11 @@ function collectNestedUseSites(steps: StepDef[], filePath: string, sites: UseSit
   for (const s of steps) {
     if (s.type === "local_decl") {
       if (s.decl.kind === "script") {
-        for (const key of s.decl.script.use ?? []) {
+        for (const key of envGrantKeys(s.decl.script)) {
           sites.push({ key, kind: "script", name: s.decl.script.name, filePath });
         }
       } else if (s.decl.kind === "prompt") {
-        for (const key of s.decl.prompt.use ?? []) {
+        for (const key of envGrantKeys(s.decl.prompt)) {
           sites.push({ key, kind: "prompt", name: s.decl.prompt.name, filePath });
         }
       } else {
@@ -67,17 +70,17 @@ function collectUseSites(graph: ModuleGraph): UseSite[] {
   const sites: UseSite[] = [];
   for (const node of graph.modules.values()) {
     for (const script of node.ast.scripts) {
-      for (const key of script.use ?? []) {
+      for (const key of envGrantKeys(script)) {
         sites.push({ key, kind: "script", name: script.name, filePath: node.filePath });
       }
     }
     for (const si of node.ast.scriptImports ?? []) {
-      for (const key of si.use ?? []) {
+      for (const key of envGrantKeys(si)) {
         sites.push({ key, kind: "script", name: si.alias, filePath: node.filePath });
       }
     }
     for (const prompt of node.ast.prompts ?? []) {
-      for (const key of prompt.use ?? []) {
+      for (const key of envGrantKeys(prompt)) {
         sites.push({ key, kind: "prompt", name: prompt.name, filePath: node.filePath });
       }
     }

@@ -140,3 +140,32 @@ test("planUseEnvs: a granted named-prompt use key passes", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("planUseEnvs: env { } requests a bare key, host.KEY, and ${host.KEY}; dropping any one is E_ENV_MISSING naming it", () => {
+  const root = mkdtempSync(join(tmpdir(), "jaiph-use-envs-env-"));
+  try {
+    const entry = writeFlow(root, "flow.jh", [
+      'const db = { host: "localhost" }',
+      "script s env {",
+      "  GITHUB_TOKEN",
+      "  DATABASE_URL: host.DB_URL",
+      '  URL: "https://${host.USER}@${db.host}"',
+      "  PGHOST: db.host",
+      "} = 'echo x'",
+      "export def main() {",
+      '  prompt p(t) env { ANTHROPIC_API_KEY: "${host.KEY_WORK}" } = "${t}"',
+      "  s()",
+      "}",
+    ]);
+    const graph = loadModuleGraph(entry, root);
+    const all = ["GITHUB_TOKEN", "DB_URL", "USER", "KEY_WORK"];
+    assert.deepEqual(planUseEnvs(graph, new Set(all)).errors, [], "the const path db.host needs no grant");
+    for (const dropped of all) {
+      const errors = planUseEnvs(graph, new Set(all.filter((k) => k !== dropped))).errors;
+      assert.equal(errors.length, 1, dropped);
+      assert.match(errors[0]!, new RegExp(`^E_ENV_MISSING (script s|prompt p) .*uses ${dropped} but it was not granted; pass --env ${dropped}`));
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

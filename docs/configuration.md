@@ -109,7 +109,7 @@ Informational metadata only; does not affect execution. Allowed in module-level 
 | `module.version` | string | — |
 | `module.description` | string | — |
 
-## Script env keys (`use` + `--env`)
+## Script env keys (`use` / `env { }` + `--env`)
 {: #trusted-envs}
 
 The `trusted_envs` config key is **removed** (`E_PARSE unknown config key`). Scripts are sterile by default: a script subprocess receives only process mechanics, the `JAIPH_*` script contract keys, and the host keys its own declaration requests with a `use` clause — and a `use` key crosses only when the operator granted it with `--env KEY[=VALUE]`:
@@ -122,7 +122,7 @@ script release use GITHUB_TOKEN NPM_TOKEN = 'gh release create …'
 jaiph run --env GITHUB_TOKEN --env NPM_TOKEN publish.jh
 ```
 
-The `use` request lives on a script declaration (named `script`, `export script`, or `import script … as alias use KEY`) or on a [named prompt](language.md#named-prompts) definition (`prompt analyze(log) use GITHUB_TOKEN = …`) — never on defs, call or `prompt` sites, or anonymous `prompt` steps. Anonymous prompt subprocesses keep the fail-closed `scrubPromptEnv` allowlist and never receive `--env` secrets in their child `env`; a named prompt's granted `use` keys are injected into its agent subprocess on top of that scrub. That is spawn-env, not a sandbox — see [Why Jaiph](why-jaiph.md). Recipe: [Pass a host key to a script](script-env.md). Also [Language — Subprocess environment](language.md#subprocess-environment) and [Environment variables](env-vars.md#script-env).
+The `use` request lives on a script declaration (named `script`, `export script`, or `import script … as alias use KEY`) or on a [named prompt](language.md#named-prompts) definition (`prompt analyze(log) use GITHUB_TOKEN = …`) — never on defs, call or `prompt` sites, or anonymous `prompt` steps. The request may also be written as an [`env { }` block](language.md#the-env-clause), which is a clause on the declaration and not a config key. Anonymous prompt subprocesses keep the fail-closed `scrubPromptEnv` allowlist and never receive `--env` secrets in their child `env`; a named prompt's granted `use` keys are injected into its agent subprocess on top of that scrub. That is spawn-env, not a sandbox — see [Why Jaiph](why-jaiph.md). Recipe: [Pass a host key to a script](script-env.md). Also [Language — Subprocess environment](language.md#subprocess-environment) and [Environment variables](env-vars.md#script-env).
 
 ## Precedence
 {: #precedence}

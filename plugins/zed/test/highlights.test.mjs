@@ -230,3 +230,17 @@ test("ALL_CAPS names are constants, never types", () => {
   }
   assert.ok(has(caps, "type", "Report"), "a PascalCase name stays @type");
 });
+
+test("env { } on a script and a named prompt: keyword, keys, and grant reads; flat use still highlights", () => {
+  const caps = runQuery("highlights.scm", "env-clause.jh");
+  assert.ok(has(caps, "keyword", "env"), "`env` must highlight as @keyword, like `use`");
+  assert.ok(has(caps, "keyword", "use"), "a flat `use` list still highlights `use` as @keyword");
+  for (const key of ["DATABASE_URL", "ANTHROPIC_API_KEY", "GITHUB_TOKEN", "NPM_TOKEN"]) {
+    assert.ok(has(caps, "constant", key), `env / use key \`${key}\` must highlight as @constant`);
+  }
+  for (const ref of ["host.DB_URL", "host.ANTHROPIC_API_KEY_WORK", "${host.DB_USER}", "${host.DB_PASSWORD}"]) {
+    assert.ok(has(caps, "variable.special", ref), `grant read \`${ref}\` must highlight as @variable.special`);
+  }
+  assert.ok(!has(caps, "variable.special", "${db.host}"), "a const path in a binding string is not a grant read");
+  assert.ok(!has(caps, "type", "host.ANTHROPIC_API_KEY_WORK"), "a grant read is never a type");
+});
