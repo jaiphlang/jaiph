@@ -2,7 +2,7 @@
 
 # Contract: the stdlib usage reader (.jaiph/libs/jaiphlang/usage.jh). Its
 # tests pass with the stand-in commands granted, and a program that imports
-# only usage_types.jh runs with no `use` grant at all, while one that
+# only usage_types.jh runs with no `env` grant at all, while one that
 # imports usage.jh is asked for the reader's keys.
 
 set -euo pipefail
@@ -24,6 +24,9 @@ mkdir -p "${LIB_DIR}"
 for f in usage.jh usage_types.jh usage.py usage.test.jh; do
   cp "${ROOT_DIR}/.jaiph/libs/jaiphlang/${f}" "${LIB_DIR}/${f}"
 done
+# The repository copies still say `use KEY …`, which is E_PARSE. Rewrite the
+# temporary copies (never the repository files) to the env block it migrates to.
+jaiph format "${LIB_DIR}/usage.jh" "${LIB_DIR}/usage.test.jh"
 
 e2e::section "usage.test.jh passes with stand-in commands"
 
@@ -96,7 +99,7 @@ missing_out="$(e2e::run "reader.jh" 2>&1)"
 missing_rc=$?
 set -e
 if [[ "${missing_rc}" -eq 0 ]]; then
-  e2e::fail "reader.jh should not start without its use grants"
+  e2e::fail "reader.jh should not start without its env grants"
 fi
 # assert_contains: the error names the absolute lib path; the run never
 # starts, so there is no tree to compare in full.

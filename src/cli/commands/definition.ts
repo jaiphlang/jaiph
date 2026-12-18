@@ -1,6 +1,7 @@
 // Editor commands over the one go-to-declaration resolver (`findDefinition`):
 // `jaiph definition` answers one lookup (VS Code), `jaiph lsp` is a stdio
-// language server that answers `textDocument/definition` and nothing else (Zed).
+// language server that answers `textDocument/definition` and
+// `textDocument/formatting` (the `jaiph format` result) and nothing else (Zed).
 
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -8,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { findDefinition, type DefinitionTarget } from "../../transpiler";
 import { detectWorkspaceRoot } from "../shared/paths";
 import { hasHelpFlag } from "../shared/usage";
+import { formatSource } from "./format";
 
 const DEFINITION_USAGE =
   "Usage: jaiph definition [--stdin] [--workspace <dir>] <file.jh> <line> <col>\n\n" +
@@ -21,8 +23,9 @@ const DEFINITION_USAGE =
 
 const LSP_USAGE =
   "Usage: jaiph lsp\n\n" +
-  "Language server on stdio (LSP framing). It answers textDocument/definition only, with the\n" +
-  "same resolver as jaiph definition, and reads open buffers from didOpen / didChange.\n";
+  "Language server on stdio (LSP framing). It answers textDocument/definition, with the same\n" +
+  "resolver as jaiph definition, and textDocument/formatting, with the same output as jaiph\n" +
+  "format. It reads open buffers from didOpen / didChange.\n";
 
 function lookup(file: string, text: string, line: number, col: number, workspace?: string): DefinitionTarget | null {
   return findDefinition(file, text, line, col, workspace ?? detectWorkspaceRoot(dirname(file)));
@@ -59,6 +62,7 @@ interface LspMessage {
     textDocument?: { uri: string; text?: string };
     contentChanges?: Array<{ text: string }>;
     position?: { line: number; character: number };
+    options?: { tabSize?: number };
   };
 }
 
@@ -70,15 +74,25 @@ function send(message: object): void {
 /** The result of one request; `undefined` means "method not found". */
 function answer(msg: LspMessage, docs: Map<string, string>): unknown {
   if (msg.method === "initialize") {
-    // Full-text sync only feeds the open buffers to the definition lookup.
-    return { capabilities: { definitionProvider: true, textDocumentSync: 1 }, serverInfo: { name: "jaiph" } };
+    // Full-text sync feeds the open buffers to the definition lookup and the formatter.
+    const capabilities = { definitionProvider: true, documentFormattingProvider: true, textDocumentSync: 1 };
+    return { capabilities, serverInfo: { name: "jaiph" } };
   }
   if (msg.method === "shutdown") return null;
-  if (msg.method !== "textDocument/definition") return undefined;
-  const { textDocument, position } = msg.params ?? {};
-  if (!textDocument || !position) return null;
+  if (msg.method !== "textDocument/definition" && msg.method !== "textDocument/formatting") return undefined;
+  const { textDocument, position, options } = msg.params ?? {};
+  if (!textDocument) return null;
   const file = fileURLToPath(textDocument.uri);
   const text = docs.get(textDocument.uri) ?? readFileSync(file, "utf8");
+  if (msg.method === "textDocument/formatting") {
+    // One edit replacing the whole buffer; a parse error is the request's error.
+    const formatted = formatSource(text, file, options?.tabSize ?? 2);
+    if (formatted === text) return [];
+    const lines = text.split("\n");
+    const end = { line: lines.length - 1, character: lines[lines.length - 1]!.length };
+    return [{ range: { start: { line: 0, character: 0 }, end }, newText: formatted }];
+  }
+  if (!position) return null;
   const t = lookup(file, text, position.line + 1, position.character + 1);
   if (!t) return null;
   const pos = { line: t.line - 1, character: t.col - 1 };

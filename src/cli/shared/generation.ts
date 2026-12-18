@@ -44,7 +44,7 @@ export function loadGeneration(
     };
   }
 
-  // Same `use` pre-flight as `jaiph run`: every `use` key in the import graph
+  // Same grant pre-flight as `jaiph run`: every requested key in the import graph
   // must be granted with `--env` before the server starts serving calls.
   const usePlan = planUseEnvs(graph, new Set(Object.keys(extraEnv)));
   if (usePlan.errors.length > 0) {

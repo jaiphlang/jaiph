@@ -14,7 +14,7 @@ test("current .jh constructs highlight with the expected scopes", async () => {
     ["export", "storage.modifier.jaiph"],
     ["script", "storage.type.script.jaiph"],
     ["channel", "storage.type.channel.jaiph"],
-    ["use", "keyword.control.use.jaiph"],
+    ["env", "keyword.control.env.jaiph"],
     ["GITHUB_TOKEN", "variable.other.constant.env.jaiph"],
     ["NPM_TOKEN", "variable.other.constant.env.jaiph"],
     ["analyze", "entity.name.function.prompt.jaiph"],
@@ -442,9 +442,7 @@ test("types and constants: scalar builtins, named types in params, ALL_CAPS cons
       'import "./lib.jh" as lib',
       "const LIMIT = 3",
       "type Reading = { pct: number, at: string?, src: lib.Source }",
-      "script read use API_TOKEN FACTORY_CMD = python3\'\'\'",
-      "print(1)",
-      "\'\'\'",
+      "script read env { API_TOKEN, FACTORY_CMD } = 'cat'",
       "returns Reading",
       "def f(r: Reading, xs: [number], n: number = LIMIT): lib.Usage {",
       "  const x: Reading = read()",
@@ -461,14 +459,16 @@ test("types and constants: scalar builtins, named types in params, ALL_CAPS cons
   assert.ok(scopeCount(t, "number", "support.type.primitive.jaiph") >= 3, "scalar builtins in records and params");
   assert.ok(hasScope(t, "string", "support.type.primitive.jaiph"));
   assert.ok(hasScope(t, "r", "variable.parameter.jaiph") && hasScope(t, "xs", "variable.parameter.jaiph"), "param names stay parameters");
-  assert.ok(hasScope(t, "API_TOKEN FACTORY_CMD", "variable.other.constant.env.jaiph"), "use keys are env constants");
+  for (const key of ["API_TOKEN", "FACTORY_CMD"]) {
+    assert.ok(hasScope(t, key, "variable.other.constant.env.jaiph"), `env key \`${key}\` is an env constant`);
+  }
   // LIMIT: top-level const name, param default, interpolation, and record-literal value.
   assert.ok(scopeCount(t, "LIMIT", "variable.other.constant.jaiph") >= 4, "every LIMIT is a constant");
   assert.ok(!hasScope(t, "LIMIT", "entity.name.type.jaiph"), "an ALL_CAPS value is never a type");
   assert.ok(hasScope(t, "x", "variable.other.jaiph") && !hasScope(t, "x", "variable.other.constant.jaiph"), "a def-local const stays a variable");
 });
 
-test("env { } on a script and a named prompt scopes like a use list; host reads are grant references", async () => {
+test("env { } on a script and a named prompt scopes its keyword and keys; host reads are grant references; `use` is not a clause", async () => {
   const t = await tokenizeSource(
     [
       'const db = { name: "app", host: "localhost" }',
@@ -487,8 +487,8 @@ test("env { } on a script and a named prompt scopes like a use list; host reads 
       "",
     ].join("\n"),
   );
-  assert.ok(scopeCount(t, "env", "keyword.control.use.jaiph") >= 3, "`env` scopes like `use` on scripts and prompts");
-  assert.ok(hasScope(t, "use", "keyword.control.use.jaiph"), "a flat `use` list still scopes `use`");
+  assert.ok(scopeCount(t, "env", "keyword.control.env.jaiph") >= 3, "`env` scopes as the clause keyword on scripts and prompts");
+  assert.ok(!t.some((x) => x.text.trim() === "use" && x.scopes.some((s) => s.startsWith("keyword."))), "a leftover `use` is not a clause keyword");
   assert.ok(hasScope(t, "migrate", "entity.name.function.script.jaiph"), "the script head before env { is a script name");
   assert.ok(hasScope(t, "work", "entity.name.function.prompt.jaiph"), "the prompt head before env { is a prompt name");
   assert.ok(hasScope(t, "analyze", "entity.name.function.prompt.jaiph"));
@@ -496,7 +496,6 @@ test("env { } on a script and a named prompt scopes like a use list; host reads 
     assert.ok(hasScope(t, key, "variable.other.constant.env.jaiph"), `\`${key}\` scopes as an env key`);
   }
   assert.ok(scopeCount(t, "GITHUB_TOKEN", "variable.other.constant.env.jaiph") >= 2, "bare env keys are env keys");
-  assert.ok(hasScope(t, "GITHUB_TOKEN NPM_TOKEN", "variable.other.constant.env.jaiph"), "flat use keys are still env keys");
   assert.ok(scopeCount(t, "host", "meta.grant-reference.jaiph") >= 2, "host.KEY and ${host.KEY} are grant references");
   assert.ok(scopeCount(t, "host", "variable.language.host.jaiph") >= 2);
   assert.ok(hasScope(t, "db.host", "variable.other.jaiph"), "a const path value is a variable, not a grant");

@@ -36,7 +36,7 @@ The reserved internal marker `__workflow-runner` is excluded from `--help`/usage
 | `compile` | Multi-error validation pass — no `scripts/` emission, no runtime spawn. |
 | `graph` | Print a def's execution flow as a Mermaid `flowchart TD` — validates only, nothing runs. |
 | `definition` | Print the declaration a name at a position resolves to (go to declaration, for editors). |
-| `lsp` | Language server on stdio that answers `textDocument/definition` only (for editors). |
+| `lsp` | Language server on stdio that answers `textDocument/definition` and `textDocument/formatting` (for editors). |
 | `format` | Rewrite `.jh` / `.test.jh` files into canonical style. |
 | `init` | Initialize `.jaiph/` directory layout in a workspace. |
 | `install` | Install project-scoped libraries from the registry or git URLs. |
@@ -68,7 +68,7 @@ Every run executes on the host. Isolation is an outer concern: wrap jaiph in a c
 | `--target` | `<dir>` | Keep emitted script files and run metadata under `<dir>` instead of a temp directory. |
 | `--raw` | — | Skip the banner, live progress tree, hooks, and PASS/FAIL footer. The runner child inherits stdio; `__JAIPH_EVENT__` JSON lines go to stderr unchanged. |
 | `--workspace` | `<dir>` | Override the workspace root used for library resolution. A missing value, missing path, or non-directory aborts with a specific message. There is no `JAIPH_WORKSPACE` env equivalent input — that name is reserved for the runner. |
-| `--env` | `KEY=VALUE` or `KEY` | The only grant for `use` and `env { }` clauses on scripts and named prompts: a host key reaches a requesting subprocess only when `--env KEY=VALUE` or `--env KEY` names it. Ungranted, reserved, or invalid names fail with `E_ENV_MISSING`, `E_ENV_RESERVED`, or `E_ENV_INVALID` — see [Environment variables](env-vars.md#script-env). |
+| `--env` | `KEY=VALUE` or `KEY` | The only grant for `env { }` clauses on scripts and named prompts: a host key reaches a requesting subprocess only when `--env KEY=VALUE` or `--env KEY` names it. Ungranted, reserved, or invalid names fail with `E_ENV_MISSING`, `E_ENV_RESERVED`, or `E_ENV_INVALID` — see [Environment variables](env-vars.md#script-env). |
 | `--` | — | End of Jaiph flags; remaining tokens are forwarded to `export def main`. |
 
 ### Pre-flight
@@ -137,7 +137,7 @@ Auto-detection also checks ownership. The start directory is always eligible, wh
 
 Zero matches with no arguments (or with a directory containing no `*.test.jh` files) writes `jaiph test: no *.test.jh files found (nothing to do)` to stderr and exits `0`. An explicit file path that does not exist or is not `*.test.jh` exits `1`. Plain def files(`*.jh` without `.test`) are not supported as test entries. Extra positional tokens after the path are accepted but ignored.
 
-`--env KEY[=VALUE]` (repeatable) grants keys to matching script and named-prompt `use` and `env { }` clauses, the same grant as `jaiph run --env`. Unlike `jaiph run`, there is no `use` pre-flight: a requested key that was not granted does not fail the test — the key is simply absent in the subprocess env (mock the script or grant the key when the value matters). A bare `--env KEY` unset on the host still aborts with `E_ENV_MISSING`.
+`--env KEY[=VALUE]` (repeatable) grants keys to matching script and named-prompt `env { }` clauses, the same grant as `jaiph run --env`. Unlike `jaiph run`, there is no grant pre-flight: a requested key that was not granted does not fail the test — the key is simply absent in the subprocess env (mock the script or grant the key when the value matters). A bare `--env KEY` unset on the host still aborts with `E_ENV_MISSING`.
 
 Assertions: `expect_contain`, `expect_equal`, `expect_not_contain` — see [Write & run tests](testing.md).
 
@@ -199,7 +199,7 @@ jaiph lsp
 
 `jaiph definition` prints one JSON line and exits `0`. The line is the declaration, e.g. `{"file":"/abs/path.jh","line":3,"col":5}`, or `null` when there is nothing to jump to. Lines and columns are 1-based, and columns count UTF-16 code units, the same way LSP does. With `--stdin`, the command reads the file's text from stdin, so an editor can pass an unsaved buffer. `--workspace <dir>` sets the root for `.jaiph/libs` imports. Without it, the root is detected from the file, as in [`jaiph compile`](#jaiph-compile).
 
-`jaiph lsp` is a language server that speaks the Language Server Protocol (LSP) over stdio. It advertises `definitionProvider` and full-text sync, and it uses the text of open buffers for each lookup. It answers `initialize`, `shutdown`, and `textDocument/definition`, and it returns error `-32601` for any other request.
+`jaiph lsp` is a language server that speaks the Language Server Protocol (LSP) over stdio. It advertises `definitionProvider`, `documentFormattingProvider`, and full-text sync, and it uses the text of open buffers for each request. It answers `initialize`, `shutdown`, `textDocument/definition`, and `textDocument/formatting`, and it returns error `-32601` for any other request. A `textDocument/formatting` reply is one edit that replaces the whole buffer with the text [`jaiph format`](#jaiph-format) writes for it (`[]` when nothing changes); a buffer that does not parse gets error `-32603` with the parse error.
 
 A name resolves to the declaration the compiler resolves at that spot:
 
@@ -215,7 +215,7 @@ A click on a declaration's own name stays where it is. These places do not jump:
 - a comment, a script body, or a keyword
 - string text outside `${…}`
 - an import whose file does not exist
-- an env key (`use KEY`, a key in `env { KEY }`, `host.KEY`, `${host.KEY}`), because an env key is not a declaration. In `PGHOST: db.host`, `db` still jumps to `const db`.
+- an env key (a key in `env { KEY }`, `host.KEY`, `${host.KEY}`), because an env key is not a declaration. In `PGHOST: db.host`, `db` still jumps to `const db`.
 
 ## `jaiph format`
 
@@ -237,6 +237,8 @@ Top-level ordering: the formatter hoists `import`, `config`, and `channel` decla
 Top-level `const` quoting: the source delimiter is preserved per binding. Bare tokens stay bare, `"""…"""` values emit verbatim, and a double-quoted value stays double-quoted. The one exception is a double-quoted value whose content contains a `"` or a `\`: the formatter emits it as a `"""…"""` block so the text needs no escaping. The formatter never rewrites a quoted value as bare, or a bare token as quoted, based on the value's content (for example, whether it contains a space). A top-level record / array literal `const` is laid out the same way as a def-level literal `const`, including its annotation.
 
 Blank-line preservation: a single blank line between steps inside a def body is preserved. Multiple consecutive blank lines collapse to one. Trailing blank lines before `}` are removed.
+
+Removed `use` clause: `jaiph format` rewrites a leftover flat `use KEY …` list into the [`env { }` block](grammar.md#the-env-clause) that replaced it (`env { KEY }` on the declaration line for one key, one key per line otherwise) and exits `0`; `--check` reports such a file as needing formatting. Every other command rejects `use` with `E_PARSE`, and `format` still fails on any other parse error.
 
 ## `jaiph init`
 

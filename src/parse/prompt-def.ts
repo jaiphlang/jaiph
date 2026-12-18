@@ -10,8 +10,8 @@ import { declClauseAndEquals } from "./env-clause";
 /**
  * Parse a module-level named prompt definition:
  *
- *   [export] prompt name(params) [use KEY … | env { … }] = "single line"
- *   [export] prompt name(params) [use KEY … | env { … }] = """
+ *   [export] prompt name(params) [env { … }] = "single line"
+ *   [export] prompt name(params) [env { … }] = """
  *     multi
  *     line
  *   """
@@ -20,7 +20,7 @@ import { declClauseAndEquals } from "./env-clause";
  * The RHS uses the same body forms as a `prompt` step (double-quoted single
  * line or `"""…"""`), reusing `parsePromptStep`. The identifier-as-body form is
  * a step-only sugar and is rejected here — a definition RHS must be a string or
- * triple-quoted block. The optional `use` / `env { }` clause shares the grammar
+ * triple-quoted block. The optional `env { }` clause shares the grammar
  * and reserved-key rules with the clause on scripts (`env-clause.ts`).
  */
 export function parsePromptDefBlock(
@@ -34,7 +34,7 @@ export function parsePromptDefBlock(
   const raw = cursor.text(at);
   const toks = cursor.lineTokensOf(at);
 
-  // [export] prompt name (params) [use KEY …] = rhs. The parameter list runs
+  // [export] prompt name (params) [env { … }] = rhs. The parameter list runs
   // to the first `)` on the line.
   const head = declHead(toks, "prompt");
   const openIdx = head?.name.kind === "ident" && isPunct(toks[head.at + 2], "(") ? head.at + 2 : -1;
@@ -51,7 +51,7 @@ export function parsePromptDefBlock(
     }
     fail(
       filePath,
-      'invalid named prompt definition: prompt name(params) [use KEY ...] = "..." or """..."""',
+      'invalid named prompt definition: prompt name(params) [env { ... }] = "..." or """..."""',
       lineNo,
     );
   }
@@ -105,7 +105,6 @@ export function parsePromptDefBlock(
     comments: pendingComments,
     raw: body.raw,
     ...(body.returns !== undefined ? { returns: body.returns } : {}),
-    ...(eq.use ? { use: eq.use } : {}),
     ...(eq.env ? { env: eq.env } : {}),
     loc: { line: lineNo, col: 1 },
   };

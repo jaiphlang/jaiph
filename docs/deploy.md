@@ -20,7 +20,7 @@ A complete, apply-ready Kubernetes example lives at [`docs/deploy/k8s.yaml`](htt
 
 ## Isolation is yours
 
-`jaiph run`, `jaiph serve`, and `jaiph mcp` execute as ordinary host processes. They do not drop capabilities, clone a workspace snapshot, or filter the environment into a sandbox allowlist. Sterile script env, the prompt scrub, `use`, and `--env` only shape the `env` of each child process. They do not isolate a tool-using agent from the rest of that user — see [Why Jaiph](why-jaiph.md).
+`jaiph run`, `jaiph serve`, and `jaiph mcp` execute as ordinary host processes. They do not drop capabilities, clone a workspace snapshot, or filter the environment into a sandbox allowlist. Sterile script env, the prompt scrub, `env { }`, and `--env` only shape the `env` of each child process. They do not isolate a tool-using agent from the rest of that user — see [Why Jaiph](why-jaiph.md).
 
 - **Workspace content is your responsibility.** Everything you mount or copy into the process working directory is visible to scripts and agent backends, including gitignored secrets. Do not mount files you would not hand to the agent.
 - **Hardening is yours to configure.** Container and pod settings (read-only root filesystem, dropped capabilities, network policy, non-root UID, resource limits) belong at the deployment layer.

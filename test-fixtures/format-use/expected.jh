@@ -1,0 +1,16 @@
+# `jaiph format` rewrites a flat `use KEY …` list to the env block; `jaiph compile` rejects it.
+import script "./gh.sh" as gh env { GITHUB_TOKEN }
+
+script release env {
+  GITHUB_TOKEN
+  NPM_TOKEN
+} = 'gh release create "$1"'
+returns { tag: string, assets: [string], draft: boolean, notes: string, url: string, id: number }
+
+prompt analyze(log) env { GITHUB_TOKEN } = "Look at ${log}" returns { summary: string, items: [string] }
+
+export def main() {
+  script shout env { UE_TOKEN } = 'echo "$1"'
+  const r = release("v1")
+  shout(r.tag)
+}

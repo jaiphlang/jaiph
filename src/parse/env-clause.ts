@@ -5,7 +5,7 @@ import { lex, type Token } from "./lexer";
 import { isPunct, type BodyCursor } from "./body-cursor";
 
 // The child-environment clause on a script, `import script`, or named prompt:
-// the flat `use KEY …` list, or its block spelling `env { KEY, NAME: value }`.
+// `env { KEY, NAME: value }`.
 // The block may continue over later lines while its `{` is open (as a
 // `returns` record does); the declaration's `=` / body / `returns` then
 // follows the closing `}` on that line.
@@ -142,41 +142,13 @@ export function parseEnvBlockAt(cursor: BodyCursor, brace: number): { entries: E
   return { entries, end: close.offset + 1 };
 }
 
-/**
- * Parse the `use KEY [KEY …]` list. Identifiers only — no quotes, no `${…}`,
- * no braces (`use { KEY }` is the block spelling of `env`). Same reserved-key
- * contract as `--env`: the clause requests host keys, `--env` grants them.
- */
-export function parseUseClauseKeys(filePath: string, clause: string, lineNo: number): string[] {
-  if (clause.trim().startsWith("{")) {
-    fail(filePath, "use takes a flat list: use KEY [KEY ...]; the block form is env { KEY }", lineNo);
-  }
-  const keys = clause.trim().split(/\s+/).filter((k) => k.length > 0);
-  if (keys.length === 0) {
-    fail(filePath, "use clause requires at least one environment variable name: use KEY [KEY ...]", lineNo);
-  }
-  for (const key of keys) {
-    if (!ENV_KEY_RE.test(key)) {
-      fail(
-        filePath,
-        `E_ENV_INVALID use key "${key}" is not a valid environment variable name (must match [A-Za-z_][A-Za-z0-9_]*)`,
-        lineNo,
-      );
-    }
-    if (isReservedEnvKey(key)) {
-      fail(
-        filePath,
-        `E_ENV_RESERVED use cannot request reserved key "${key}" (same rule as --env); runtime-managed keys are off-limits`,
-        lineNo,
-      );
-    }
-  }
-  return keys;
+/** `use` where a host-key clause would go: `E_PARSE` at `use` (the flat list is gone). */
+export function failUseClause(filePath: string, line: number, col: number): never {
+  fail(filePath, ENV_BLOCK_MESSAGE, line, col);
 }
 
 /** A declaration's child-env clause, and where its `=` sits. */
 export interface DeclClause {
-  use?: string[];
   env?: EnvEntry[];
   /** Start of the line holding the `=` (the declaration line, or the line an `env` block closes on). */
   at: number;
@@ -185,7 +157,7 @@ export interface DeclClause {
 }
 
 /**
- * The optional `use KEY …` or `env { … }` clause and the `=` after a
+ * The optional `env { … }` clause and the `=` after a
  * declaration's name or parameter list, read from line `at` at index `from`.
  * Null when no `=` follows the name / clause.
  */
@@ -201,10 +173,10 @@ export function declClauseAndEquals(cursor: BodyCursor, at: number, from: number
     const m = /^\s*=/.exec(cursor.text(closeAt).slice(end - closeAt));
     return m ? { env: entries, at: closeAt, afterEq: end - closeAt + m[0].length } : null;
   }
-  const m = /^(?:\s+use\s+([^=]+?))?\s*=/.exec(raw.slice(from));
-  if (!m) return null;
-  const use = m[1] !== undefined ? parseUseClauseKeys(filePath, m[1], cursor.lineNo(at)) : undefined;
-  return { ...(use ? { use } : {}), at, afterEq: from + m[0].length };
+  const useKw = /^\s+use(?![A-Za-z0-9_])/.exec(raw.slice(from));
+  if (useKw) failUseClause(filePath, cursor.lineNo(at), from + useKw[0].length - 2);
+  const m = /^\s*=/.exec(raw.slice(from));
+  return m ? { at, afterEq: from + m[0].length } : null;
 }
 
 /** Index of the `env` keyword of an `import script … as alias env {` clause in a line's tokens, or -1. */

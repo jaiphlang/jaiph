@@ -1,5 +1,5 @@
 // `env { }` clause spawn contract (see buildClauseEnv in env-allowlist.ts):
-//  - a bare `env { KEY }` passes the grant value of KEY through, like `use KEY`;
+//  - a bare `env { KEY }` passes the grant value of KEY through;
 //  - a binding `NAME: host.KEY` / `"…${host.KEY}…"` sets only NAME, from the
 //    grant; the source key itself does not reach the child;
 //  - a binding to a const path (`db.host`, `"${db.host}"`) needs no grant;
@@ -129,11 +129,11 @@ test("from_const: const paths and ${const} need no grant", async () => {
   assert.equal(env!.PGPORT, "5432");
 });
 
-test("bare env { KEY } and flat use KEY … both pass the grant through", async () => {
+test("bare env { KEY } entries pass the grant through, one or several keys", async () => {
   const envs = await scriptEnvs(
     [
       "script a env { GITHUB_TOKEN } = 'echo a'",
-      "script b use GITHUB_TOKEN NPM_TOKEN = 'echo b'",
+      "script b env { GITHUB_TOKEN, NPM_TOKEN } = 'echo b'",
       "export def main() {",
       "  a()",
       "  b()",
@@ -267,10 +267,10 @@ test("named prompts: env { GITHUB_TOKEN }, per-prompt ANTHROPIC_API_KEY bindings
   assert.equal(plain!.GITHUB_TOKEN, undefined);
 });
 
-test("nested named prompt takes the same env block; flat use on a prompt still grants", async () => {
+test("nested named prompt takes the same env block; bare keys on a prompt grant", async () => {
   const envs = await promptEnvs(
     [
-      'prompt flat(x) use GITHUB_TOKEN NPM_TOKEN = "${x}"',
+      'prompt flat(x) env { GITHUB_TOKEN, NPM_TOKEN } = "${x}"',
       "export def main() {",
       "  prompt inner(t) env {",
       "    ANTHROPIC_API_KEY: host.ANTHROPIC_API_KEY_WORK",

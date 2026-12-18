@@ -294,11 +294,11 @@ export class NodeWorkflowRuntime {
   private cachedPromptRetryError: Error | undefined;
   private readonly promptRetryDelaysOverride: readonly number[] | undefined;
   /**
-   * The `--env` grant VALUE map — the only source of granted `use` values.
+   * The `--env` grant VALUE map — the only source of granted values.
    * Passed in off-process (never on `this.env`): the CLI writes the values to a
    * grant file and the runner reads them here (see `env-grant-file.ts`). Ungranted
    * host keys are absent from both this map and the runner env. A script's / named
-   * prompt's granted `use` key resolves against this map, gated by `envGrantKeys`.
+   * prompt's granted key resolves against this map, gated by `envGrantKeys`.
    */
   private readonly grantValues: Record<string, string>;
   /** Keys the operator granted via `--env` (`JAIPH_ENV_GRANT`, see env-allowlist.ts). */
@@ -644,7 +644,7 @@ export class NodeWorkflowRuntime {
       /**
        * The `--env` grant VALUE map, supplied off-process (never on `env`). The
        * runner reads it from the grant file; `jaiph test` passes it directly.
-       * Granted `use` keys (gated by `JAIPH_ENV_GRANT`) resolve from here.
+       * Granted `env` keys (gated by `JAIPH_ENV_GRANT`) resolve from here.
        */
       grantValues?: Record<string, string>;
       /**
@@ -664,7 +664,7 @@ export class NodeWorkflowRuntime {
     // runs must not share one exhausted queue (see resetMockResponses).
     resetMockResponses();
     this.env = opts.env ?? process.env;
-    // Granted `use` values come from this off-process map, never from `this.env`
+    // Granted granted values come from this off-process map, never from `this.env`
     // (which no longer carries `--env` values or ungranted host keys).
     this.grantValues = opts.grantValues ?? {};
     this.envGrantKeys = parseEnvGrant(this.env);
@@ -1059,7 +1059,7 @@ export class NodeWorkflowRuntime {
    * Execute a nested (def-local) `def`. It is interpreted in-process and closes
    * over the enclosing def lexically: the child scope starts from the snapshot
    * taken at its declaration line (`closures`; call-site bindings never reach
-   * it), then binds its own parameters on top. It does not inherit a parent `use` (defs
+   * it), then binds its own parameters on top. It does not inherit a parent `env` (defs
    * have none) and does not push a new channel/route context — a nested def is
    * part of the enclosing def, not a separate module workflow.
    */
@@ -2495,11 +2495,11 @@ export class NodeWorkflowRuntime {
       }
       if (local?.kind === "script") {
         const sc = local.script;
-        // Sterile subprocess env + this script's `use` / `env { }` clause (same
+        // Sterile subprocess env + this script's `env { }` clause (same
         // as a module script; a const path reads the enclosing def's scope).
         // Enclosing bindings are NOT exported; args arrive as argv.
         const scriptEnv = this.buildScriptSpawnEnv(scope.env, sc, () => scope);
-        const fileName = nestedScriptName(sc.name, sc.body, sc.lang, sc.use);
+        const fileName = nestedScriptName(sc.name, sc.body, sc.lang);
         return this.executeManagedStep(
           "script",
           ref,
@@ -2542,7 +2542,7 @@ export class NodeWorkflowRuntime {
           ));
       }
       // Sterile script env: base process mechanics + runtime contract keys +
-      // this script's `use` keys intersected with the `--env` grant. Both the
+      // this script's `env` keys intersected with the `--env` grant. Both the
       // env and the emitted file are taken from the module this call resolves
       // to, so a same-named script in another module never shadows this one.
       const scriptEnv = this.buildScriptSpawnEnv(scope.env, resolvedScript.script, () => this.moduleRootScope(resolvedScript.filePath, scope.env));
@@ -2582,7 +2582,7 @@ export class NodeWorkflowRuntime {
    * anonymous prompt this is the in-scope raw + returns. For a named-prompt
    * invocation (`prompt foo(args)`) it resolves the module-level `PromptDef`,
    * binds parameters to the resolved argument values in a fresh definition-site
-   * scope, and computes the `use` env (granted host keys) injected on top of the
+   * scope, and computes the `env` env (granted host keys) injected on top of the
    * scrubbed agent env.
    */
   /**
@@ -2631,7 +2631,7 @@ export class NodeWorkflowRuntime {
       return { ok: true, promptScope: scope, raw: expr.raw, returns: expr.returns };
     }
     // Nested (def-local) named prompt: its body interpolates the enclosing scope
-    // (params/consts) plus its own params; `use` is its own.
+    // (params/consts) plus its own params; `env` is its own.
     if (!expr.name.includes(".")) {
       const local = scope.locals?.get(expr.name);
       if (local?.kind === "prompt") {
@@ -3081,7 +3081,7 @@ export class NodeWorkflowRuntime {
     if (!Array.isArray(resolvedArgs)) return resolvedArgs;
     const args = resolvedArgs;
     const scriptName = inlineScriptName(body, shebang);
-    // Inline scripts have no `use` / `env` clause, so they get the sterile base only.
+    // Inline scripts have no `env` clause, so they get the sterile base only.
     const scriptEnv = this.buildScriptSpawnEnv(scope.env, undefined, () => scope);
     return this.executeManagedStep(
       "script",
@@ -3165,20 +3165,20 @@ export class NodeWorkflowRuntime {
   /** Sterile script subprocess env (see `buildScriptEnv` in env-allowlist.ts). */
   private buildScriptSpawnEnv(
     scopeEnv: NodeJS.ProcessEnv,
-    decl: Pick<PromptDef, "use" | "env"> | undefined,
+    decl: Pick<PromptDef, "env"> | undefined,
     pathScope: () => Scope,
   ): NodeJS.ProcessEnv {
     return buildScriptEnv(scopeEnv, this.buildClauseSpawnEnv(decl, pathScope));
   }
 
   /**
-   * What a script's or named prompt's `use` / `env { }` clause sets in its
+   * What a script's or named prompt's `env { }` clause sets in its
    * child (see `buildClauseEnv`): grant values from the off-process grant map,
    * and const paths read from `pathScope` (the declaration's module, or the
    * enclosing def scope for a nested declaration). A prompt's map is applied
    * on top of `scrubPromptEnv`, so it replaces an automatic credential.
    */
-  private buildClauseSpawnEnv(decl: Pick<PromptDef, "use" | "env"> | undefined, pathScope: () => Scope): NodeJS.ProcessEnv | undefined {
+  private buildClauseSpawnEnv(decl: Pick<PromptDef, "env"> | undefined, pathScope: () => Scope): NodeJS.ProcessEnv | undefined {
     return buildClauseEnv(decl, this.envGrantKeys, this.grantValues, (path) => this.configRefReader(pathScope())(path));
   }
 

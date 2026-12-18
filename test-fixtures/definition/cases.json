@@ -132,9 +132,9 @@
     "target": null
   },
   {
-    "name": "use GITHUB_TOKEN",
+    "name": "env { GITHUB_TOKEN } on the declaration line",
     "line": 11,
-    "col": 19,
+    "col": 21,
     "target": null
   },
   {

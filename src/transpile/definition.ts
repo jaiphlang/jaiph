@@ -59,7 +59,7 @@ export function findDefinition(
   if (t.kind !== "ident") return null;
   const own = index.decls.find((d) => d.tok === t);
   if (own) return at(file, own.tok);
-  if (inUseClause(sig, i) || isKeyPosition(index, i)) return null;
+  if (isKeyPosition(index, i)) return null;
   if (sig[i - 1]?.text === "." && sig[i - 1]?.kind === "punct") {
     const head = sig[i - 2];
     if (head?.kind !== "ident" || sig[i - 3]?.text === ".") return null;
@@ -144,14 +144,6 @@ function stringTarget(ctx: Ctx, t: Token, offset: number): DefinitionTarget | nu
   while (h > open + 2 && IDENT_CHAR.test(text[h - 1]!)) h -= 1;
   if (h === a - 1 || text[h - 1] === ".") return null;
   return memberTarget(ctx, text.slice(h, a - 1), t.offset + h, name);
-}
-
-/** `use KEY …`: the keys after `use` on a script or named-prompt header. */
-function inUseClause(sig: Token[], i: number): boolean {
-  for (let j = i - 1; j >= 0 && sig[j]!.kind === "ident" && sig[j]!.text !== "returns"; j -= 1) {
-    if (sig[j]!.text === "use") return true;
-  }
-  return false;
 }
 
 /**

@@ -97,13 +97,13 @@ function hasKind(html, kind, text) {
   return html.includes(`<span class="ralph-${kind}">${text}</span>`);
 }
 
-test("types, constants, `use` keys, and interpreter tags get their own colours", () => {
+test("types, constants, `env` keys, and interpreter tags get their own colours", () => {
   const html = highlightJaiphWithParser([
     'import "./lib.jh" as lib',
     "const LIMIT = 3",
     "const prefix = \"x\"",
     "type Reading = { pct: number, src: lib.Source }",
-    "script read_claude use CLAUDE_CODE_OAUTH_TOKEN FACTORY_USAGE_CMD = python3'''",
+    "script read_claude env { CLAUDE_CODE_OAUTH_TOKEN, FACTORY_USAGE_CMD } = python3'''",
     "print(1)",
     "'''",
     "returns Reading",
@@ -115,7 +115,8 @@ test("types, constants, `use` keys, and interpreter tags get their own colours",
     "}",
   ].join("\n"));
   assert.ok(isKeyword(html, "type"), "`type` is a keyword");
-  assert.ok(isKeyword(html, "use"), "`use` is a keyword");
+  assert.ok(isKeyword(html, "env"), "`env` is a keyword");
+  assert.ok(!isKeyword(html, "use"), "`use` is not a keyword");
   for (const key of ["CLAUDE_CODE_OAUTH_TOKEN", "FACTORY_USAGE_CMD", "LIMIT", "prefix"]) {
     assert.ok(hasKind(html, "constant", key), `\`${key}\` must be a constant`);
   }

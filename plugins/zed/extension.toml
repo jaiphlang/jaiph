@@ -20,7 +20,7 @@ rev = "30bff51ed803bbc528de89680c2248e21d94afaf"
 path = "grammars/tree-sitter-jaiph"
 
 # Go to declaration: `src/lib.rs` starts `jaiph lsp` (the `jaiph` CLI on PATH),
-# which answers `textDocument/definition` and nothing else.
+# which answers `textDocument/definition` and `textDocument/formatting`.
 [language_servers.jaiph]
 name = "Jaiph"
 languages = ["Jaiph"]

@@ -1,4 +1,4 @@
-# env { } on a script and on a named prompt, next to a flat `use` list.
+# env { } on a script and on a named prompt, next to a leftover `use` list.
 const db = { name: "app", host: "localhost" }
 
 script migrate env {
@@ -7,6 +7,7 @@ script migrate env {
 
 script connect env { DATABASE_URL: host.DB_URL } = 'psql "$DATABASE_URL"'
 
+# A leftover flat `use` list (E_PARSE since env { } replaced it); never a clause keyword.
 script flat use GITHUB_TOKEN NPM_TOKEN = 'gh pr list'
 
 prompt work(task) env {

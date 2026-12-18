@@ -1316,7 +1316,7 @@ pre code .code-line::before {
     color: var(--hl-type);
 }
 
-/* Constants: module consts, ALL_CAPS names, and env keys after `use` */
+/* Constants: module consts, ALL_CAPS names, and `env { }` keys */
 .ralph-constant {
     color: var(--hl-constant);
 }

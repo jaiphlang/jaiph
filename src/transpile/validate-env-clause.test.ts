@@ -108,8 +108,8 @@ test("${host.USER} outside an env binding is not a grant read", () => {
   assert.throws(() => build(["export def main() {", '  log "${host.USER}"', "}"]), /E_VALIDATE/);
 });
 
-test("a file that still says `use KEY` compiles", () => {
-  build([
+test("a file that still says `use KEY` is E_PARSE", () => {
+  assert.throws(() => build([
     'import script "./gh.sh" as gh use GITHUB_TOKEN',
     "script s use GITHUB_TOKEN NPM_TOKEN = 'echo x'",
     'prompt p(x) use GITHUB_TOKEN = "${x}"',
@@ -117,5 +117,5 @@ test("a file that still says `use KEY` compiles", () => {
     "  s()",
     "  gh()",
     "}",
-  ], { "gh.sh": "#!/usr/bin/env bash\necho x\n" });
+  ], { "gh.sh": "#!/usr/bin/env bash\necho x\n" }), /E_PARSE host keys go in an env block: env \{ KEY \}/);
 });

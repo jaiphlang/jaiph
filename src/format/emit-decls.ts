@@ -27,12 +27,11 @@ function emitEnvEntry(e: EnvEntry): string {
 
 /**
  * The child-env clause suffix on a script / prompt / `import script`
- * declaration; empty when none. A flat `use` list stays flat. An `env` block
+ * declaration; empty when none. An `env` block
  * with one bare key stays on the declaration line (`env { KEY }`); otherwise
  * each entry gets its own line at `ci + pad`, and `}` closes at `ci`.
  */
 export function emitUseClause(decl: EnvClauseDecl, ci = "", pad = "  "): string {
-  if (decl.use?.length) return ` use ${decl.use.join(" ")}`;
   const env = decl.env;
   if (!env?.length) return "";
   if (env.length === 1 && !env[0]!.value) return ` env { ${env[0]!.name} }`;

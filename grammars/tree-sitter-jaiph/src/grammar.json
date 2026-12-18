@@ -79,10 +79,6 @@
         },
         {
           "type": "STRING",
-          "value": "use"
-        },
-        {
-          "type": "STRING",
           "value": "env"
         },
         {

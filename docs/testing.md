@@ -126,9 +126,9 @@ The second argument is either a double-quoted literal or a test-block `const` na
 
 Run `jaiph test` to discover and run every `*.test.jh` under the workspace. The runner discovers `*.test.jh` files recursively. A bare `jaiph test` walks every subdirectory under the workspace root, which includes installed libraries under `.jaiph/libs/`, so any test files that ship inside a library run too. Pass a directory (`jaiph test ./e2e`) or a single `*.test.jh` file to narrow the run, and see [CLI — `jaiph test`](cli.md#jaiph-test) for every invocation form and the exit-0-on-no-match behavior.
 
-### Grant `use` keys with `--env`
+### Grant `env` keys with `--env`
 
-Unlike `jaiph run`, `jaiph test` runs no `use` pre-flight, so a script's declared `use` keys are absent from the spawned subprocess unless you grant them with `--env`. See [Environment variables — Script subprocess environment](env-vars.md#script-env) for the `--env KEY` / `--env KEY=VALUE` grammar and the `E_ENV_*` codes.
+Unlike `jaiph run`, `jaiph test` runs no grant pre-flight, so the keys a script's `env { }` clause requests are absent from the spawned subprocess unless you grant them with `--env`. See [Environment variables — Script subprocess environment](env-vars.md#script-env) for the `--env KEY` / `--env KEY=VALUE` grammar and the `E_ENV_*` codes.
 
 ## Verification
 
@@ -156,4 +156,4 @@ A failure prints the failing assertion and exits non-zero:
 - [Architecture, test runner integration](architecture.md#test-runner-integration-testjh-in-the-kernel). How `runTestFile` reuses the same module graph and runtime as `jaiph run`.
 - [Configure backend & model](configure-backend.md). Defs under test still read `config { … }`, so pin agent settings in env when CI must be deterministic.
 - [Authenticate agent backends](agent-auth.md). Only needed when a test reaches a live `prompt`. Fully mocked suites skip agent credentials and the `jaiph run` pre-flight.
-- [Pass a host key to a script](script-env.md). How `use` clauses and `--env` grant environment variables to script and named-prompt spawns.
+- [Pass a host key to a script](script-env.md). How `env { }` clauses and `--env` grant environment variables to script and named-prompt spawns.

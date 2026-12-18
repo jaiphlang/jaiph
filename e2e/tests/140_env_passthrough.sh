@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Contract: `jaiph run --env` defines the workflow process's env var and is
-# the grant for script `use` clauses (script env is sterile; a `use` key
+# the grant for script `env { }` clauses (script env is sterile; an `env { }` key
 # crosses only when --env names it). Bare `--env KEY` forwards the host
 # value, and a host-unset bare key aborts with E_ENV_MISSING before any
 # process is spawned.
@@ -15,9 +15,9 @@ trap e2e::cleanup EXIT
 e2e::prepare_test_env "env_passthrough"
 TEST_DIR="${JAIPH_E2E_TEST_DIR}"
 
-# A workflow whose script requests GREETING with `use`; --env grants it.
+# A workflow whose script requests GREETING with `env { }`; --env grants it.
 e2e::file "env_show.jh" <<'EOF'
-script show_impl use GREETING = 'echo "$GREETING"'
+script show_impl env { GREETING } = 'echo "$GREETING"'
 export def main() {
   const g = show_impl()
   return "${g}"

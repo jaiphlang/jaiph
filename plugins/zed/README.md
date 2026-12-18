@@ -1,8 +1,8 @@
 # Jaiph for Zed
 
 Tree-sitter syntax highlighting for Jaiph (`.jh` and `*.test.jh`) in
-[Zed](https://zed.dev), go to declaration through a language server, plus a
-task that previews a file's execution-flow graph.
+[Zed](https://zed.dev), go to declaration and formatting through a language
+server, plus a task that previews a file's execution-flow graph.
 
 - Website: [jaiph.org](https://jaiph.org)
 - Lives in the monorepo at `plugins/zed/` ([jaiphlang/jaiph](https://github.com/jaiphlang/jaiph))
@@ -11,7 +11,7 @@ task that previews a file's execution-flow graph.
 
 Highlights the current Jaiph surface: `import` / `import script`, `config`,
 `channel` (`->` routes, `send … ->` sends), `script` (one-line `'…'` and fenced,
-optional `use KEY …`), `def`, named `prompt name(params) [use KEY …] = …`,
+optional `env { KEY }`), `def`, named `prompt name(params) [env { KEY }] = …`,
 bare calls (`name(args)`, `async name(args)`), stdin connect
 (`stdin … -> name(args)`), `catch` / `recover`, anonymous `prompt … returns`, `match`
 (`=>`, `_` wildcard), `if` / `else if`, `for … in`, `const`, `log` / `logerr` /
@@ -33,16 +33,27 @@ the grammar at [`../../grammars/tree-sitter-jaiph`](../../grammars/tree-sitter-j
 **editor: go to definition** (`F12`, or `Cmd`/`Ctrl`+click) jumps from a name
 to its declaration. Zed asks a language server for that, so the extension
 (`src/lib.rs`, `language_server_command`) starts `jaiph lsp` from the `jaiph`
-on your `PATH`. The server answers `textDocument/definition` and nothing else.
+on your `PATH`. The server answers `textDocument/definition` and
+`textDocument/formatting` (see [Formatting](#formatting)) and nothing else.
 It has no completion, hover, rename, or diagnostics.
 
 A call to a script, named prompt, or def jumps to its declaration, and so does
 a const, a type, a parameter, or a nested declaration. `${db.host}` lands on
 `const db`. An import path or module alias opens the imported file, and an
 `import script` path or alias opens the script. `alias.name` opens an exported
-def, script, prompt, or type in the imported module. Env keys (`use KEY`,
-`env { KEY }`, `host.KEY`), comments, and script bodies do not jump. The full
+def, script, prompt, or type in the imported module. Env keys
+(`env { KEY }`, `host.KEY`), comments, and script bodies do not jump. The full
 rules are in [CLI — `jaiph definition`](https://jaiph.org/cli#jaiph-definition).
+
+## Formatting
+
+**editor: format** (and format on save) runs `jaiph format` through the same
+`jaiph lsp` server: it answers `textDocument/formatting` with one edit that
+replaces the buffer with the text `jaiph format` writes for it, including the
+rewrite of a leftover `use KEY …` list into its `env { }` block. Zed's default
+`"formatter": "auto"` picks the language server, so there is nothing to
+configure. A file that does not parse is left as it is, and Zed shows the
+parse error.
 
 ## Graph preview
 

@@ -105,13 +105,13 @@ export function resolveRuntimeEnv(
  * `JAIPH_ENV_GRANT` (always, so a stale inherited grant never leaks — set even
  * when empty), and every granted value is written to a private tmpdir grant
  * file (outside the workspace and the run dir) that the detached leader reads
- * into its in-memory grant map — the only source of `use` values.
+ * into its in-memory grant map — the only source of granted values.
  *
  * A granted key lands on the runner process env **only** when it is
  * runner-allowlisted (`isRunnerEnvAllowed`: process basics, `JAIPH_*` control
  * keys, backend credentials) — those are runner configuration a host-set value
- * would also carry, not a `use` secret. Everything else (a `GITHUB_TOKEN` and
- * friends) stays off the runner env entirely; a `use` subprocess reaches it only
+ * would also carry, not a granted secret. Everything else (a `GITHUB_TOKEN` and
+ * friends) stays off the runner env entirely; an `env` subprocess reaches it only
  * through the off-process grant map. So `jaiph run --env GITHUB_TOKEN` never puts
  * `GITHUB_TOKEN` on the workflow-leader process environment.
  *

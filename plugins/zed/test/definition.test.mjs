@@ -1,11 +1,11 @@
-// Go to declaration in Zed: the extension (src/lib.rs) starts `jaiph lsp`.
+// Go to declaration and formatting in Zed: the extension (src/lib.rs) starts `jaiph lsp`.
 // This test speaks LSP to that server over stdio, as Zed does, without
 // launching Zed. It asserts the shared cases in test-fixtures/definition (also
 // asserted by the compiler's resolver test and the VS Code provider test).
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -62,7 +62,7 @@ before(async () => {
   server = spawn(process.execPath, [cli, "lsp"], { cwd: root, stdio: ["pipe", "pipe", "inherit"] });
   server.stdout.on("data", onData);
   const init = await request("initialize", { processId: process.pid, rootUri: pathToFileURL(root).href, capabilities: {} });
-  assert.deepEqual(init.result.capabilities, { definitionProvider: true, textDocumentSync: 1 });
+  assert.deepEqual(init.result.capabilities, { definitionProvider: true, documentFormattingProvider: true, textDocumentSync: 1 });
   send({ method: "initialized", params: {} });
   send({
     method: "textDocument/didOpen",
@@ -108,9 +108,28 @@ test("didChange: definition follows the unsaved buffer", async () => {
   assert.deepEqual(res.result.range.start, { line: c.target.line, character: c.target.col - 1 });
 });
 
-test("the server answers nothing but definition", async () => {
+test("the server answers nothing but definition and formatting", async () => {
   const res = await request("textDocument/hover", { textDocument: { uri: mainUri }, position: { line: 0, character: 0 } });
   assert.equal(res.error.code, -32601);
+});
+
+// Zed's formatter: with `formatter: "auto"` (Zed's default) Zed formats a buffer
+// through the language server, so `jaiph lsp` answers textDocument/formatting
+// with the text `jaiph format` writes for the same file.
+test("textDocument/formatting applies the same result as jaiph format", async () => {
+  const formatFixture = path.join(repoRoot, "test-fixtures", "format-use");
+  const input = fs.readFileSync(path.join(formatFixture, "input.jh"), "utf8");
+  const file = path.join(root, "fmt.jh");
+  fs.writeFileSync(file, input);
+  const uri = pathToFileURL(file).href;
+  send({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "jaiph", version: 1, text: input } } });
+  const res = await request("textDocument/formatting", { textDocument: { uri }, options: { tabSize: 2, insertSpaces: true } });
+  assert.equal(res.error, undefined);
+  assert.equal(res.result.length, 1);
+  assert.deepEqual(res.result[0].range.start, { line: 0, character: 0 });
+  execFileSync(process.execPath, [cli, "format", file]);
+  assert.equal(res.result[0].newText, fs.readFileSync(file, "utf8"));
+  assert.equal(res.result[0].newText, fs.readFileSync(path.join(formatFixture, "expected.jh"), "utf8"));
 });
 
 test("extension.toml registers the language server and lib.rs starts `jaiph lsp`", () => {

@@ -2673,28 +2673,28 @@ export def main() {
   log "ok"
 }
 
-=== script use key must be a valid env var name
-# @expect error E_PARSE "E_ENV_INVALID use key" @1:1
+=== removed use clause on a script is E_PARSE at use
+# @expect error E_PARSE "host keys go in an env block: env { KEY }" @1:12
 --- input.jh
-script aaa use 1BAD = 'echo x'
+script aaa use GITHUB_TOKEN = 'echo x'
 export def main() {
   aaa()
 }
 
-=== script use key must not be reserved
-# @expect error E_PARSE "E_ENV_RESERVED use cannot request reserved key" @1:1
+=== removed use clause on a named prompt is E_PARSE at use
+# @expect error E_PARSE "host keys go in an env block: env { KEY }" @1:21
 --- input.jh
-script aaa use JAIPH_WORKSPACE = 'echo x'
+prompt analyze(log) use GITHUB_TOKEN = "Look at ${log}"
 export def main() {
-  aaa()
+  prompt analyze("x")
 }
 
-=== use is reserved as a script name
-# @expect error E_PARSE "is reserved and cannot be a script name" @1:1
+=== script env key must not be reserved
+# @expect error E_PARSE "E_ENV_RESERVED env cannot name reserved key" @1:18
 --- input.jh
-script use = 'echo x'
+script aaa env { JAIPH_WORKSPACE } = 'echo x'
 export def main() {
-  log "ok"
+  aaa()
 }
 
 === module.* keys rejected in def-level config

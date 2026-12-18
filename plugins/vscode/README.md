@@ -10,8 +10,8 @@ an execution-flow graph preview for Jaiph (`.jh` and `*.test.jh` files).
 
 - Highlights the current Jaiph surface for `.jh` / `*.test.jh`: `import` /
   `import script`, `config`, `channel` (`->` routes, `send … ->` sends),
-  `script` (one-line `'…'` and fenced `'''…'''`, optional `use KEY …`), `def`, named
-  `prompt name(params) [use KEY …] = …`, bare calls (`name(args)`,
+  `script` (one-line `'…'` and fenced `'''…'''`, optional `env { KEY }`), `def`, named
+  `prompt name(params) [env { KEY }] = …`, bare calls (`name(args)`,
   `async name(args)`), stdin connect (`stdin … -> name(args)`), `catch` /
   `recover`, anonymous `prompt … returns`, `match`, `if` / `else if`,
   `for … in`, `const`, `log` / `logerr` / `logwarn`, `fail`, `return`, and
@@ -19,14 +19,15 @@ an execution-flow graph preview for Jaiph (`.jh` and `*.test.jh` files).
   `expect_not_contain` / `expect_equal`). Nested `script` / `def` /
   `prompt` / `const` inside a def highlight the same way.
 - Compiler diagnostics on open/save via `jaiph compile --json`.
-- Document formatting via `jaiph format`.
+- Document formatting via `jaiph format` (it also rewrites a leftover
+  `use KEY …` list into its `env { }` block).
 - Go to declaration (**F12**, `Cmd`/`Ctrl`+click, **Peek Definition**) via
   `jaiph definition`. A call to a script, named prompt, or def jumps to its
   declaration, and so does a const, a type, a parameter, or a nested
   declaration. `${db.host}` lands on `const db`. An import path or module alias
   opens the imported file, and an `import script` path or alias opens the
   script. `alias.name` opens an exported def, script, prompt, or type in the
-  imported module. Env keys (`use KEY`, `env { KEY }`, `host.KEY`), comments,
+  imported module. Env keys (`env { KEY }`, `host.KEY`), comments,
   and script bodies do not jump. The lookup reads the unsaved buffer. The full
   rules are in [CLI — `jaiph definition`](https://jaiph.org/cli#jaiph-definition).
 - Graph preview, like the Markdown preview: the **Open Graph Preview to the

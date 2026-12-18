@@ -3,7 +3,7 @@ import type { TypeExpr } from "../prompt-schema";
 import type { Token } from "./lexer";
 import { fail, SINGLE_QUOTE_MESSAGE, stripQuotes } from "./core";
 import { adjacent, tokenizeLine, type BodyCursor } from "./body-cursor";
-import { envClauseIndex, parseEnvBlockAt, parseUseClauseKeys } from "./env-clause";
+import { envClauseIndex, failUseClause, parseEnvBlockAt } from "./env-clause";
 import { parseReturnsAt, parseReturnsTokens } from "./returns-clause";
 import { typeTokensFrom } from "./type-expr";
 
@@ -68,28 +68,6 @@ export function parseImportLine(
   return parsePathAlias(filePath, raw, lineNo, toks, 1, toks.length, 'import must match: import "<path>" as <alias>');
 }
 
-/**
- * The `use` token of a trailing `as <alias> use KEY …` clause: the last
- * `as <ident> use <more>` run, each part set off by whitespace.
- */
-function useClauseIndex(toks: Token[]): number {
-  for (let u = toks.length - 2; u >= 3; u -= 1) {
-    const [as, alias, use, next] = [toks[u - 2]!, toks[u - 1]!, toks[u]!, toks[u + 1]!];
-    if (
-      isWord(use, "use") &&
-      alias.kind === "ident" &&
-      isWord(as, "as") &&
-      !adjacent(toks[u - 3]!, as) &&
-      !adjacent(as, alias) &&
-      !adjacent(alias, use) &&
-      !adjacent(use, next)
-    ) {
-      return u;
-    }
-  }
-  return -1;
-}
-
 /** Index of the `returns` keyword in an `import script` line's tokens, or -1. */
 function returnsIndex(toks: Token[]): number {
   return toks.findIndex((t, i) => i >= 2 && t.kind === "ident" && t.text === "returns");
@@ -123,7 +101,6 @@ function parseScriptImportEnv(cursor: BodyCursor, start: number, envIdx: number)
   const lineNo = cursor.lineNo(start);
   const envTok = toks[envIdx]!;
   const head = parseScriptImportLine(cursor.filePath, cursor.text(start).slice(0, envTok.col - 1), lineNo, toks.slice(0, envIdx));
-  if (head.use) fail(cursor.filePath, "use and env cannot both appear on one declaration; put every key in the env block", lineNo, envTok.col);
   const { entries, end } = parseEnvBlockAt(cursor, toks[envIdx + 1]!.offset);
   const closeAt = cursor.lineStartAt(end);
   const tail = cursor.text(closeAt).slice(end - closeAt);
@@ -136,17 +113,16 @@ function parseScriptImportEnv(cursor: BodyCursor, start: number, envIdx: number)
   return { decl: { ...decl, returns }, next };
 }
 
-/** `import script "<path>" as <alias> [use KEY …] [returns T]` on line `raw`. */
+/** `import script "<path>" as <alias> [returns T]` on line `raw` (an `env` block is cut off first). */
 export function parseScriptImportLine(
   filePath: string,
   raw: string,
   lineNo: number,
   toks: Token[] = tokenizeLine(filePath, raw, lineNo),
 ): ScriptImportDef {
-  // A trailing `returns T` (an unquoted type) comes after the optional
-  // `use` clause. Strip it off the head first so the alias / `use` scan — which
-  // slices `raw` by column — never sees it. `returns` is reserved, so it cannot
-  // be an alias or a `use` key.
+  // A trailing `returns T` (an unquoted type) comes after the alias. Strip it
+  // off the head first so the alias scan, which slices `raw` by column, never
+  // sees it. `returns` is reserved, so it cannot be an alias.
   const retIdx = returnsIndex(toks);
   let returns: TypeExpr | undefined;
   let headToks = toks;
@@ -161,27 +137,18 @@ export function parseScriptImportLine(
     headRaw = raw.slice(0, retTok.col - 1);
   }
 
-  // `use KEY [KEY ...]` after the alias requests host keys for this script's
-  // spawns, same clause as on a named script declaration.
-  const u = useClauseIndex(headToks);
+  // `use` after the alias is the removed flat key list: `E_PARSE` at `use`.
+  const useTok = headToks[5];
+  if (useTok && isWord(useTok, "use")) failUseClause(filePath, lineNo, useTok.col);
   const def = parsePathAlias(
     filePath,
     headRaw,
     lineNo,
     headToks,
     2,
-    u === -1 ? headToks.length : u,
-    'import script must match: import script "<path>" as <alias> [use KEY ... | env { ... }] [returns T]',
+    headToks.length,
+    'import script must match: import script "<path>" as <alias> [env { ... }] [returns T]',
   );
-  if (def.alias === "use" || def.alias === "env") {
-    fail(filePath, `"${def.alias}" is reserved and cannot be a script alias`, lineNo);
-  }
-  const ret = returns !== undefined ? { returns } : {};
-  if (u === -1) return { ...def, ...ret };
-  const useTok = headToks[u]!;
-  return {
-    ...def,
-    use: parseUseClauseKeys(filePath, headRaw.slice(useTok.col - 1 + useTok.text.length), lineNo),
-    ...ret,
-  };
+  if (def.alias === "env") fail(filePath, `"env" is reserved and cannot be a script alias`, lineNo);
+  return returns !== undefined ? { ...def, returns } : def;
 }

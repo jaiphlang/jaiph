@@ -193,7 +193,7 @@ test("jaiph format: script `returns T` round-trips on each declaration form", ()
   // test is the `returns` layout, not declaration reordering.
   const src = [
     'import script "./load.py" as load returns lib.Config',
-    'import script "./fetch.py" as fetch use TOKEN returns Config',
+    'import script "./fetch.py" as fetch env { TOKEN } returns Config',
     'import "./lib.jh" as lib',
     "",
     "type Config = { name: string, port: number }",
@@ -214,9 +214,9 @@ test("jaiph format: script `returns T` round-trips on each declaration form", ()
     "",
   ].join("\n");
   const f = format(src, "x.jh");
-  // Each form is emitted verbatim: use before the body, returns after it.
+  // Each form is emitted verbatim: env before the body, returns after it.
   assert.match(f.text, /import script "\.\/load\.py" as load returns lib\.Config/);
-  assert.match(f.text, /import script "\.\/fetch\.py" as fetch use TOKEN returns Config/);
+  assert.match(f.text, /import script "\.\/fetch\.py" as fetch env \{ TOKEN \} returns Config/);
   assert.match(f.text, /script one = 'cat config\.json' returns Config/);
   assert.match(f.text, /'''\nreturns Config/, "fenced returns goes on the line after the closing fence");
   assert.match(f.text, /script schema = 'cat x' returns \{ ok: boolean \}/);

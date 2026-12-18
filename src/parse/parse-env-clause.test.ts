@@ -1,7 +1,6 @@
 // `env { … }` clause on scripts, `import script`, and named prompts (module
 // level and nested): entries, bindings, multi-line blocks, the E_PARSE /
-// E_ENV_RESERVED rejections, the formatter's spelling, and that a flat `use`
-// list stays exactly what it was.
+// E_ENV_RESERVED rejections, and the formatter's spelling.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -18,7 +17,6 @@ test("migrate: a multi-line block with a ${host.KEY} binding string; = and body 
   const mod = parsejaiph(MIGRATE.join("\n"), "t.jh");
   const s = mod.scripts[0]!;
   assert.equal(s.body, 'psql "$DATABASE_URL" -f migrate.sql');
-  assert.equal(s.use, undefined);
   assert.deepEqual(s.env?.map((e) => e.name), ["DATABASE_URL"]);
   const v = s.env![0]!.value!;
   assert.ok("parts" in v);
@@ -97,25 +95,12 @@ test("import script: env block, with returns on the closing line", () => {
   assert.equal(si.returns?.kind, "record");
 });
 
-test("flat use KEY … still parses on a script, a prompt, and an import script", () => {
-  const src = [
-    'import script "./gh.sh" as gh use GITHUB_TOKEN',
-    "script s use GITHUB_TOKEN NPM_TOKEN = 'echo x'",
-    'prompt p(x) use GITHUB_TOKEN NPM_TOKEN = "${x}"',
-  ].join("\n");
-  const mod = parsejaiph(src, "t.jh");
-  assert.deepEqual(mod.scripts[0]!.use, ["GITHUB_TOKEN", "NPM_TOKEN"]);
-  assert.equal(mod.scripts[0]!.env, undefined);
-  assert.deepEqual(mod.prompts![0]!.use, ["GITHUB_TOKEN", "NPM_TOKEN"]);
-  assert.deepEqual(mod.scriptImports![0]!.use, ["GITHUB_TOKEN"]);
-});
-
-test("E_PARSE: empty block, no braces, use { }, duplicates, bad host / env refs", () => {
+test("E_PARSE: empty block, no braces, KEY KEY, duplicates, bad host / env refs", () => {
   const cases: Array<[string, RegExp]> = [
     ["script a env {} = 'x'", /E_PARSE host keys go in an env block: env \{ KEY \}/],
     ["script a env KEY = 'x'", /E_PARSE host keys go in an env block: env \{ KEY \}/],
     ['prompt p() env GITHUB_TOKEN = "x"', /E_PARSE host keys go in an env block/],
-    ["script a use { KEY } = 'x'", /E_PARSE use takes a flat list/],
+    ["script a env { KEY KEY2 } = 'x'", /E_PARSE unexpected "KEY2" in env block; separate entries with , or a newline/],
     ["script a env { A, A } = 'x'", /E_PARSE duplicate env name "A"/],
     ["script a env { A: host.B, A: host.C } = 'x'", /E_PARSE duplicate env name "A"/],
     ["script a env { A: \"${host}\" } = 'x'", /E_PARSE host reads one grant key: host.KEY/],
@@ -163,15 +148,13 @@ test("a #!/usr/bin/env jaiph shebang is not the clause", () => {
   assert.equal(mod.defs[0]!.name, "main");
 });
 
-test("formatter: env { KEY } stays on the line, other blocks go one entry per line, flat use stays flat", () => {
+test("formatter: env { KEY } stays on the line, other blocks go one entry per line", () => {
   const src = [
     'import script "./x.sh" as xs env { A, B: host.C } returns { ok: boolean }',
     "",
     "script one env {",
     "  GITHUB_TOKEN",
     "} = 'gh'",
-    "",
-    "script flat use GITHUB_TOKEN NPM_TOKEN = 'gh'",
     "",
     'prompt work(task) env { ANTHROPIC_API_KEY: "${host.ANTHROPIC_API_KEY_WORK}", N: db.name } = "${task}"',
     "",
@@ -188,8 +171,6 @@ test("formatter: env { KEY } stays on the line, other blocks go one entry per li
     "} returns { ok: boolean }",
     "",
     "script one env { GITHUB_TOKEN } = 'gh'",
-    "",
-    "script flat use GITHUB_TOKEN NPM_TOKEN = 'gh'",
     "",
     "prompt work(task) env {",
     '  ANTHROPIC_API_KEY: "${host.ANTHROPIC_API_KEY_WORK}"',

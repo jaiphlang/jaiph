@@ -131,7 +131,7 @@ test("alias.const does not jump: a const is not exported", () => {
   assert.equal(jump(31, "secret"), null);
 });
 
-test("env keys do not jump: use KEY, env { KEY }, host.KEY, ${host.KEY}", () => {
+test("env keys do not jump: env { KEY }, host.KEY, ${host.KEY}", () => {
   assert.equal(jump(11, "GITHUB_TOKEN"), null);
   assert.equal(jump(12, "GITHUB_TOKEN"), null);
   assert.equal(jump(12, "PGHOST"), null);
@@ -150,9 +150,8 @@ test("comments, script bodies, keywords, and prompt text do not jump", () => {
 });
 
 test("an env key named like a const still does not jump", () => {
-  const src = 'const GITHUB_TOKEN = "x"\nscript a use GITHUB_TOKEN = \'echo\'\nscript b env { GITHUB_TOKEN } = \'echo\'\n';
-  assert.equal(findDefinition(ws.main, src, 2, 15), null);
-  assert.equal(findDefinition(ws.main, src, 3, 18), null);
+  const src = 'const GITHUB_TOKEN = "x"\nscript b env { GITHUB_TOKEN } = \'echo\'\n';
+  assert.equal(findDefinition(ws.main, src, 2, 18), null);
 });
 
 test("a source that does not lex yields no location", () => {
