@@ -837,6 +837,10 @@ pre code .code-line::before {
     height: auto;
 }
 
+[data-theme="dark"] .graph-render {
+    background: #12171a;
+}
+
 /* Legend icons: the same fills and strokes as the classDefs in
    src/graph/mermaid.ts, in the ISO 5807 shape of each step. */
 .flow-icon {
@@ -868,6 +872,23 @@ pre code .code-line::before {
 }
 .flow-icon-join { background: #8a938d; border-color: #8a938d; border-radius: 50%; width: 12px; height: 12px; margin: 0 9px; }
 .flow-icon-fork { background: #1d2420; border-color: #1d2420; height: 6px; border-radius: 1px; }
+
+/* Dark mode: the same swaps as DARK_COLOURS in assets/js/graph-render.js. */
+[data-theme="dark"] .flow-icon-term { background: #1f2628; border-color: #8a938d; }
+[data-theme="dark"] .flow-icon-fail { background: #3d1714; border-color: #f0786b; }
+[data-theme="dark"] .flow-icon-input { background: #3b2f0f; border-color: #d9a72e; }
+[data-theme="dark"] .flow-icon-def {
+    background: #18284a;
+    border-color: #6d94e8;
+    box-shadow: inset 4px 0 0 -2.5px #6d94e8, inset -4px 0 0 -2.5px #6d94e8;
+}
+[data-theme="dark"] .flow-icon-script { background: #14301f; border-color: #56b37a; }
+[data-theme="dark"] .flow-icon-prompt { background: #2a1d4a; border-color: #9d7bf0; }
+[data-theme="dark"] .flow-icon-send,
+[data-theme="dark"] .flow-icon-inbox { background: #0f312d; border-color: #3fb5a8; }
+[data-theme="dark"] .flow-icon-decision { background: #262b29; border-color: #8f9893; }
+[data-theme="dark"] .flow-icon-loop { background: #8f9893; }
+[data-theme="dark"] .flow-icon-fork { background: #e2e6e4; border-color: #e2e6e4; }
 
 .flow-line {
     display: inline-block;
@@ -901,6 +922,13 @@ pre code .code-line::before {
 }
 .flow-line-control { border-top-width: 4px; }
 .flow-line-control::after { top: -7px; }
+
+[data-theme="dark"] .flow-line { border-top-color: #8f9893; }
+[data-theme="dark"] .flow-line::after { border-left-color: #8f9893; }
+[data-theme="dark"] .flow-line-fail { border-top-color: #f0786b; }
+[data-theme="dark"] .flow-line-fail::after { border-left-color: #f0786b; }
+[data-theme="dark"] .flow-line-comm { border-top-color: #3fb5a8; }
+[data-theme="dark"] .flow-line-comm::after { border-color: #3fb5a8; }
 
 .os-switch {
     display: flex;
