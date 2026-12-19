@@ -127,6 +127,10 @@ test.describe.serial('docs landing page', () => {
           ...process.env,
           JAIPH_REPO_URL: JAIPH_REPO_ROOT,
           JAIPH_SITE: LOCAL_DOCS_SITE,
+          // One short retry: the default backoff (15s, 1m, 10m, …) outlasts the
+          // 600s timeout, so a backend outage would end as a killed process
+          // (status null) instead of a failure that shows the backend's reason.
+          JAIPH_PROMPT_RETRY_DELAYS: '15000',
         },
         maxBuffer: 50 * 1024 * 1024,
         timeout: 600_000,

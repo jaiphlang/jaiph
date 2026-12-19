@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -674,6 +675,64 @@ test("prompt retry: abort during backoff sleep halts further executePrompt calls
     assert.equal(calls.length, 1, "after abort fires during the first backoff, no second attempt should run");
     assert.equal(sleepCalls.length, 1, "only the first sleep is requested before abort kicks in");
     assert.ok(runtime.isAborted(), "runtime.isAborted() should be true after abort()");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("prompt retry: a claude error reported only in the stdout result event reaches the LOGERR message", async () => {
+  const root = mkdtempSync(join(tmpdir(), "jaiph-prompt-retry-stdout-err-"));
+  try {
+    const jh = join(root, "always_fail.jh");
+    writeFileSync(jh, ["export def main() {", '  prompt "x"', "}", ""].join("\n"));
+    // A fake `claude` on PATH: like the real CLI on an auth/quota error, it
+    // writes the reason in a stream-json `result` event on stdout, nothing on
+    // stderr, and exits 1.
+    const binDir = join(root, "bin");
+    mkdirSync(binDir);
+    writeFileSync(
+      join(binDir, "claude"),
+      [
+        "#!/usr/bin/env bash",
+        "cat >/dev/null 2>&1 || true",
+        `printf '%s\\n' '{"type":"result","subtype":"success","is_error":true,"result":"Invalid API key · Fix external API key"}'`,
+        "exit 1",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+
+    const graph = buildRuntimeGraph(jh);
+    const runtime = new NodeWorkflowRuntime(graph, {
+      env: {
+        ...process.env,
+        PATH: `${binDir}:${process.env.PATH ?? ""}`,
+        JAIPH_RUNS_DIR: join(root, ".jaiph", "runs"),
+        JAIPH_AGENT_BACKEND: "claude",
+        JAIPH_WORKSPACE: root,
+        CLAUDE_CONFIG_DIR: join(root, "claude-config"),
+      },
+      cwd: root,
+      suppressLiveEvents: true,
+      promptRetryDelays: [10],
+      sleep: async () => {},
+    });
+    const prevPath = process.env.PATH;
+    process.env.PATH = `${binDir}:${prevPath ?? ""}`;
+    let status: number;
+    try {
+      status = await withSummaryEnv(runtime.getSummaryFile(), () => runtime.runMain([]));
+    } finally {
+      process.env.PATH = prevPath;
+    }
+    assert.equal(status, 1);
+
+    const events = readSummaryEvents(runtime.getSummaryFile());
+    const logerrs = events.filter((e) => e.type === "LOGERR").map((e) => String(e.message));
+    assert.equal(logerrs.length, 2, logerrs.join(" | "));
+    for (const m of logerrs) {
+      assert.match(m, /failed \(claude\): Invalid API key · Fix external API key;/);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
