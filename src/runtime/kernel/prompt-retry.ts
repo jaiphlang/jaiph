@@ -115,3 +115,16 @@ export function summarizeError(err: string): string {
   const MAX = 200;
   return firstLine.length > MAX ? `${firstLine.slice(0, MAX)}…` : firstLine;
 }
+
+/**
+ * Error text for one prompt attempt. Backends like `claude -p` report auth,
+ * quota, and rate-limit errors in the stream's terminal `result` event on
+ * stdout and leave stderr empty, so a failed attempt falls back to that final
+ * text; the retry log then says why instead of "prompt failed".
+ */
+export function promptFailureText(status: number, stderr: string, final: string): string {
+  const err = stderr.trim();
+  if (err.length > 0) return err;
+  if (status !== 0 && final.trim().length > 0) return final.trim();
+  return "prompt failed";
+}

@@ -59,13 +59,8 @@ import { parseMaxSteps, maxStepsTrippedMessage } from "./max-steps";
 import { executeMockBodyDef, dispatchTypedScriptMock, dispatchTypedDefMock, checkDefReturn, mockParamDef, type MockBodyDef, type StepResult } from "./runtime-mock";
 import { resetMockResponses } from "./mock";
 import { buildClauseEnv, buildScriptEnv, parseEnvGrant } from "./env-allowlist";
-import {
-  defaultPromptSleep,
-  formatRetryDelay,
-  isPromptRetryAbortError,
-  resolvePromptRetryDelays,
-  summarizeError,
-} from "./prompt-retry";
+import { defaultPromptSleep, formatRetryDelay, isPromptRetryAbortError } from "./prompt-retry";
+import { promptFailureText, resolvePromptRetryDelays, summarizeError } from "./prompt-retry";
 
 export type { MockBodyDef } from "./runtime-mock";
 
@@ -2862,7 +2857,7 @@ export class NodeWorkflowRuntime {
         lastOutput = chunks.join("");
         lastFinal = result.final;
         lastMockLine = result.mockLine;
-        lastResult = { status: result.status, output: "", error: promptErr.trim() || "prompt failed" };
+        lastResult = { status: result.status, output: "", error: promptFailureText(result.status, promptErr, result.final) };
         if (result.status === 0) break;
         // Transport failure path: log + (sleep + retry) or terminate.
         const errSummary = summarizeError(lastResult.error ?? "");

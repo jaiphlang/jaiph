@@ -197,7 +197,10 @@ export default [
       // scripts and named prompts, via env-allowlist.ts `buildClauseEnv`) replaces
       // the prompt-only `buildPromptUseEnv`; `moduleRootScope` is shared with
       // `entryRootScope`.
-      "max-lines": ["error", { max: 2432, skipBlankLines: true, skipComments: true }],
+      // 2432 -> 2427: prompt failure text (stderr, else the backend's final
+      // text) moves to prompt-retry.ts `promptFailureText`; the prompt-retry
+      // import splits onto two lines.
+      "max-lines": ["error", { max: 2427, skipBlankLines: true, skipComments: true }],
     },
   },
   {
