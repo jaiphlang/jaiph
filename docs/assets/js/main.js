@@ -1100,6 +1100,77 @@
         });
     }
 
+    /**
+     * Landing logo: large and centred at the top, then smaller, further left
+     * and more transparent as the page scrolls, gone after a short scroll.
+     * The eye + Jaiph link on the left stays put, transparent through the
+     * first half of the scroll, then fading in.
+     */
+    function attachLandingLogo() {
+        if (!document.body.classList.contains("landing")) {
+            return;
+        }
+        var logo = document.querySelector(".top-nav-logo-landing");
+        var home = document.querySelector(".landing-home");
+        if (!logo || !home) {
+            return;
+        }
+        var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var distance = 160;
+        var drift = 0;
+        var ticking = false;
+
+        function measureDrift() {
+            document.body.style.setProperty("--logo-scroll", "0");
+            var logoBox = logo.getBoundingClientRect();
+            var homeBox = home.getBoundingClientRect();
+            var logoCentre = logoBox.left + logoBox.width / 2;
+            var targetCentre = homeBox.right + 8 + logoBox.width * 0.18;
+            drift = Math.max(0, logoCentre - targetCentre);
+            logo.style.setProperty("--logo-drift", drift + "px");
+        }
+
+        function apply() {
+            ticking = false;
+            var progress = Math.min(1, Math.max(0, (window.scrollY || 0) / distance));
+            document.body.style.setProperty("--logo-scroll", String(progress));
+            var gone = progress >= 1;
+            logo.classList.toggle("is-gone", gone);
+            if (gone) {
+                logo.setAttribute("aria-hidden", "true");
+                logo.setAttribute("tabindex", "-1");
+            } else {
+                logo.removeAttribute("aria-hidden");
+                logo.removeAttribute("tabindex");
+            }
+            if (reduce) {
+                logo.style.setProperty("--logo-drift", "0px");
+            }
+        }
+
+        function onScroll() {
+            if (!ticking) {
+                ticking = true;
+                window.requestAnimationFrame(apply);
+            }
+        }
+
+        measureDrift();
+        apply();
+        var img = logo.querySelector("img");
+        if (img && !img.complete) {
+            img.addEventListener("load", function () {
+                measureDrift();
+                apply();
+            });
+        }
+        window.addEventListener("scroll", onScroll, { passive: true });
+        window.addEventListener("resize", function () {
+            measureDrift();
+            apply();
+        });
+    }
+
     function attachThemeToggle() {
         var theme = getCurrentTheme();
         updateThemeIcons(theme);
@@ -1126,6 +1197,7 @@
                 attachOsSwitch();
                 attachDocsNavToggle();
                 attachThemeToggle();
+                attachLandingLogo();
             });
         } else {
             restructureDocSections();
@@ -1137,6 +1209,7 @@
             attachOsSwitch();
             attachDocsNavToggle();
             attachThemeToggle();
+            attachLandingLogo();
         }
     }
 
