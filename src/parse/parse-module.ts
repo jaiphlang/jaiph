@@ -1,6 +1,6 @@
-import { jaiphModule, TopLevelEmitOrder } from "../types";
+import type { jaiphModule, TopLevelEmitOrder } from "../types";
 import { Trivia, createTrivia } from "./trivia";
-import { fail, isReservedBuiltinName } from "./core";
+import { fail, reservedNameMessage } from "./core";
 import { parseChannelLine } from "./channels";
 import { parseImportLine, parseScriptImportAt } from "./imports";
 import {
@@ -13,6 +13,10 @@ import {
 } from "./blocks";
 import { parsePromptDefBlock } from "./prompt-def";
 import { BodyCursor, topLevelKeyword } from "./body-cursor";
+
+// Re-exported for the public entry `src/parser.ts`, whose fan-out is at its cap.
+export { tokenize } from "./lexer";
+export type { Token } from "./lexer";
 
 // The module parser: the single top-to-bottom scan that turns the source into a
 // `jaiphModule` AST plus formatting trivia. A `BodyCursor` over the source
@@ -227,9 +231,8 @@ export function parsejaiphWithTrivia(source: string, filePath: string): ParseRes
     ...groups.flatMap((g) => g.items.map((it) => ({ name: it.name, loc: it.loc, kind: g.kind }))),
   ];
   for (const { name, loc, kind } of bindings) {
-    if (isReservedBuiltinName(name)) {
-      fail(filePath, `"${name}" is a reserved builtin record and cannot be used as a ${kind} name`, loc.line, loc.col);
-    }
+    const reserved = reservedNameMessage(name, kind);
+    if (reserved) fail(filePath, reserved, loc.line, loc.col);
   }
 
   for (const { items, kind } of groups) {

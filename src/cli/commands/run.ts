@@ -31,8 +31,8 @@ const RUN_USAGE =
   "  --target <dir>     keep emitted scripts and run metadata under <dir>\n" +
   "  --raw              skip banner, progress tree, hooks, and failure footer; inherited stdio\n" +
   "  --workspace <dir>  workspace root for import resolution (default: auto-detect from the .jh file)\n" +
-  "  --env KEY=VALUE    grant KEY to matching `use` clauses (repeatable); --env KEY forwards the host value.\n" +
-  "                     Values are not placed on the runner process env, only into subprocesses that `use` the key.\n" +
+  "  --env KEY=VALUE    grant KEY to matching `env` clauses (repeatable); --env KEY forwards the host value.\n" +
+  "                     Values are not placed on the runner process env, only into subprocesses whose `env` clause requests the key.\n" +
   "  --                 end of jaiph flags; remaining args go to def main\n" +
   "  -h, --help         show this help\n\n" +
   "Examples:\n" +
@@ -236,7 +236,7 @@ async function runWorkflowRaw(
     // `__JAIPH_EVENT__` lines flow to the caller. Raw mode now gets a run id
     // (`JAIPH_RUN_ID`) and always a fresh chain key, so its journal is keyed and
     // verifiable like every other run. Raw mode loads the graph in the runner
-    // (no `graphFile`) and skips the graph-wide `use` pre-flight.
+    // (no `graphFile`) and skips the graph-wide grant pre-flight.
     const { scriptsDir } = buildScripts(inputAbs, outDir, workspaceRoot);
     const hostRun = launchHostRun({
       inputAbs,

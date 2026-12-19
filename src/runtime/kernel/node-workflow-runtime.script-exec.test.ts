@@ -193,7 +193,7 @@ test("executeScript: a use + --env-granted key reaches the script; an un-used ke
     writeFileSync(
       jh,
       [
-        "script show_token use GITHUB_TOKEN = 'echo \"token=${GITHUB_TOKEN:-}\"'",
+        "script show_token env { GITHUB_TOKEN } = 'echo \"token=${GITHUB_TOKEN:-}\"'",
         "script show_bare = 'echo \"bare=${GITHUB_TOKEN:-}\"'",
         "",
         "export def main() {",

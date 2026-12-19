@@ -190,7 +190,17 @@ export default [
       // `Scope` at a nested `def` / `prompt` line (`Scope.closures`, copied with
       // `locals` in `blockChildScope`), and `executeLocalDef` / the nested-prompt
       // binder read that snapshot instead of the caller's scope.
-      "max-lines": ["error", { max: 2442, skipBlankLines: true, skipComments: true }],
+      // 2442 -> 2436: no shadowing — no parameter reuses an enclosing or module
+      // name, so the per-parameter drops (`typedWithout` / `cloneWithout`, the
+      // `moduleConstRecords` exclusion list) collapse into one `cloneTyped` copy.
+      // 2436 -> 2432: `env { }` clauses — one `buildClauseSpawnEnv` (shared by
+      // scripts and named prompts, via env-allowlist.ts `buildClauseEnv`) replaces
+      // the prompt-only `buildPromptUseEnv`; `moduleRootScope` is shared with
+      // `entryRootScope`.
+      // 2432 -> 2427: prompt failure text (stderr, else the backend's final
+      // text) moves to prompt-retry.ts `promptFailureText`; the prompt-retry
+      // import splits onto two lines.
+      "max-lines": ["error", { max: 2427, skipBlankLines: true, skipComments: true }],
     },
   },
   {
@@ -237,7 +247,9 @@ export default [
       // assignability + the module-const name check), checked at the def header.
       // 8 -> 9: def-level config references add validate-config.ts, checked against
       // the def's root scope (typed params, optional values) built here.
-      "import/max-dependencies": ["error", { max: 9, ignoreTypeImports: true }],
+      // 9 -> 10: `env { }` const paths on a nested script / prompt add the
+      // validate-env-clause.ts sibling, checked against the visible scope built here.
+      "import/max-dependencies": ["error", { max: 10, ignoreTypeImports: true }],
       // 454 -> 459: optional parameters (`name: T?`) seed the def's optional-value
       // map so a bare body use needs `??` (rule 3).
       // 459 -> 483: array indexing / length — the `numberVars` tracking (flat helper,
@@ -263,7 +275,12 @@ export default [
       // number / boolean its static type through one `bindTypedValue` helper.
       // 474 -> 473: one TypeExpr for every type — `T?` is an optional node, so
       // the separate `returnTypeOptional` / `paramOptional` flag reads go away.
-      "max-lines": ["error", { max: 473, skipBlankLines: true, skipComments: true }],
+      // 473 -> 435: no shadowing — one `checkBinding` against every visible name
+      // (scope chain, enclosing def, module) replaces the per-form rebind / iterator /
+      // module-script checks and the shadow-aware param filters.
+      // 435 -> 442: `env { }` on a nested script / prompt — the one call that hands
+      // the visible consts, their types, and the pending set to validate-env-clause.ts.
+      "max-lines": ["error", { max: 442, skipBlankLines: true, skipComments: true }],
     },
   },
   {

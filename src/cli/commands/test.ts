@@ -19,9 +19,9 @@ const TEST_USAGE =
   "root. With a directory, runs every *.test.jh underneath (recursive). With a single\n" +
   "*.test.jh file, runs only that file.\n\n" +
   "  --workspace <dir> workspace root for import resolution (default: auto-detect).\n" +
-  "  --env KEY=VALUE grant KEY to matching script and named-prompt `use` clauses\n" +
+  "  --env KEY=VALUE grant KEY to matching script and named-prompt `env` clauses\n" +
   "                  (repeatable); --env KEY forwards the host value. Unlike jaiph run,\n" +
-  "                  a `use` key that is not granted does not fail the test — the key\n" +
+  "                  a requested key that is not granted does not fail the test — the key\n" +
   "                  is simply absent in the subprocess env.\n" +
   "  -h, --help      show this help\n\n" +
   "Example:\n" +
@@ -70,8 +70,8 @@ export async function runTest(rest: string[], opts: RunTestOptions = {}): Promis
   if (workspace && workspaceFlag === null) {
     return 1;
   }
-  // `--env` grants `use` keys to script spawns (bare KEY still resolves the
-  // host value and fails E_ENV_MISSING when unset). There is no `use`
+  // `--env` grants `env` keys to script spawns (bare KEY still resolves the
+  // host value and fails E_ENV_MISSING when unset). There is no `env`
   // pre-flight in the test lane: an ungranted key is absent in the spawn.
   let extraEnv: Record<string, string>;
   try {

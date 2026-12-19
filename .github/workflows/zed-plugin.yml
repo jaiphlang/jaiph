@@ -1,17 +1,21 @@
 name: Zed plugin
 
 # Path-filtered so core PRs do not rebuild the extension by default. Runs when
-# the Zed extension tree or the Tree-sitter grammar it pins changes.
+# the Zed extension tree, the Tree-sitter grammar it pins, or the `jaiph lsp`
+# go-to-declaration server its definition test drives changes.
 on:
   push:
     paths:
       - "plugins/zed/**"
       - "grammars/tree-sitter-jaiph/**"
+      - "src/cli/commands/definition.ts"
+      - "src/transpile/definition*.ts"
+      - "test-fixtures/definition/**"
       - ".github/workflows/zed-plugin.yml"
 
 jobs:
   zed-plugin:
-    name: Grammar generate & highlight query-check
+    name: Grammar generate, highlight query-check & language server
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -22,12 +26,18 @@ jobs:
         with:
           node-version: "20"
 
+      # The definition test speaks LSP to the real monorepo `jaiph lsp`, so build it.
+      - name: Build the jaiph CLI
+        run: |
+          npm ci
+          npm run build
+
       - name: Install plugin dependencies
         run: npm install
         working-directory: plugins/zed
 
       # Regenerates the grammar from grammar.js and query-checks the shipped
       # highlights.scm / injections.scm against the fixtures.
-      - name: Grammar & highlight query-check
+      - name: Grammar, highlight query-check & definition server tests
         run: npm test
         working-directory: plugins/zed

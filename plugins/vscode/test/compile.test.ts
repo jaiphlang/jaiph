@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { runCompile, isMissingBinaryError, missingBinaryMessage } from "../src/compile";
+import { runCompile, runFormat, isMissingBinaryError, missingBinaryMessage } from "../src/compile";
 
 // These tests run the REAL monorepo `jaiph` CLI so they break if the
 // `jaiph compile --json` contract (JSON array of {file,line,col,code,message}
@@ -86,4 +86,23 @@ test("isMissingBinaryError classifies spawn failures, not exit codes", () => {
   assert.equal(isMissingBinaryError({ name: "", message: "", code: 1 }), false);
   assert.equal(isMissingBinaryError(null), false);
   assert.match(missingBinaryMessage("jaiph", true), /not found on PATH/);
+});
+
+test("format provider: runFormat rewrites use KEY … to the env block jaiph format emits", async () => {
+  const fixture = path.join(REPO_ROOT, "test-fixtures", "format-use");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jaiph-vscode-format-"));
+  const file = path.join(dir, "flow.jh");
+  fs.copyFileSync(path.join(fixture, "input.jh"), file);
+  const result = await runFormat({ compilerPath: shim, filePath: file, usingDefaultPath: true, tabSize: 2 });
+  assert.deepEqual(result, { kind: "ok", text: fs.readFileSync(path.join(fixture, "expected.jh"), "utf8") });
+});
+
+test("format provider: a parse error is an error result, the file is left alone", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jaiph-vscode-format-"));
+  const file = path.join(dir, "bad.jh");
+  fs.writeFileSync(file, "script a use { KEY } = 'x'\n");
+  const result = await runFormat({ compilerPath: shim, filePath: file, usingDefaultPath: true, tabSize: 2 });
+  assert.equal(result.kind, "error");
+  if (result.kind === "error") assert.match(result.message, /E_PARSE host keys go in an env block/);
+  assert.equal(fs.readFileSync(file, "utf8"), "script a use { KEY } = 'x'\n");
 });

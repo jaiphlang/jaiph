@@ -184,7 +184,6 @@ test("buildRunnerBaseEnv: backend credential keys pass; JAIPH_SERVE_* server key
 });
 
 test("buildScriptEnv: forwards JAIPH_QUEUE_STATE when the runner has it; omits it when unset", () => {
-  const grant = new Set<string>();
   const withState = buildScriptEnv(
     {
       PATH: "/usr/bin",
@@ -193,8 +192,6 @@ test("buildScriptEnv: forwards JAIPH_QUEUE_STATE when the runner has it; omits i
       JAIPH_DEBUG: "true",
     },
     undefined,
-    grant,
-    {},
   );
   assert.equal(withState.JAIPH_QUEUE_STATE, "/work/.jaiph/queue-state.md");
   assert.equal(withState.JAIPH_WORKSPACE, "/work");
@@ -203,8 +200,6 @@ test("buildScriptEnv: forwards JAIPH_QUEUE_STATE when the runner has it; omits i
   const withoutState = buildScriptEnv(
     { PATH: "/usr/bin", JAIPH_WORKSPACE: "/work" },
     undefined,
-    grant,
-    {},
   );
   assert.equal(withoutState.JAIPH_QUEUE_STATE, undefined);
 });

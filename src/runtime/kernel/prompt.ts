@@ -111,7 +111,7 @@ export async function executePrompt(
   execEnv: NodeJS.ProcessEnv = process.env,
   stderr: NodeJS.WritableStream = process.stderr,
   /**
-   * Named-prompt `use` keys granted via `--env`, injected into the agent
+   * Named-prompt `env` keys granted via `--env`, injected into the agent
    * subprocess on top of `scrubPromptEnv`. Anonymous prompts pass nothing.
    */
   useEnv?: NodeJS.ProcessEnv,

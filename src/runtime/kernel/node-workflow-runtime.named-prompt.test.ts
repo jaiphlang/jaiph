@@ -1,7 +1,7 @@
 // Named-prompt runtime behaviour:
 //  - `${param}` interpolation in the named body (a mocked agent echoes the
 //    expanded prompt text back; the capture must contain the argument value);
-//  - `use KEY` + `--env KEY` injects the granted host secret into the agent
+//  - `env { KEY }` + `--env KEY` injects the granted host secret into the agent
 //    child env, while an anonymous prompt in the same def stays sterile.
 
 import test from "node:test";
@@ -145,14 +145,14 @@ test("module-level named prompt interpolates module const, not a same-named call
   }
 });
 
-test("named prompt `use GITHUB_TOKEN` + --env grant reaches the agent child env; anonymous prompt does not", async () => {
+test("named prompt `env { GITHUB_TOKEN }` + --env grant reaches the agent child env; anonymous prompt does not", async () => {
   const root = mkdtempSync(join(tmpdir(), "jaiph-named-prompt-env-"));
   try {
     const jh = join(root, "flow.jh");
     writeFileSync(
       jh,
       [
-        'prompt privileged(x) use GITHUB_TOKEN = "Privileged ${x}"',
+        'prompt privileged(x) env { GITHUB_TOKEN } = "Privileged ${x}"',
         "export def main() {",
         '  const x = "y"',
         "  prompt privileged(x)",
@@ -197,7 +197,7 @@ test("codex backend: named prompt `use` + --env grant reaches the request env; a
     writeFileSync(
       jh,
       [
-        'prompt privileged(x) use GITHUB_TOKEN = "Privileged ${x}"',
+        'prompt privileged(x) env { GITHUB_TOKEN } = "Privileged ${x}"',
         "export def main() {",
         '  const x = "y"',
         "  prompt privileged(x)",

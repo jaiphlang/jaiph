@@ -1,0 +1,45 @@
+==================
+env block on a script: bare key, host.KEY, and a ${host.KEY} binding string
+==================
+
+script migrate env {
+  GITHUB_TOKEN
+  DB: host.DB_URL
+  URL: "postgres://${host.USER}@${db.host}"
+} = 'psql "$URL"'
+
+---
+
+(source_file
+  (identifier)
+  (identifier)
+  (identifier)
+  (qualified_identifier)
+  (identifier)
+  (string
+    (grant_interpolation))
+  (operator)
+  (quote_script))
+
+==================
+env block on a named prompt; one-line env block with two keys
+==================
+
+prompt work(task) env { ANTHROPIC_API_KEY: host.KEY_WORK, GITHUB_TOKEN } = "${task}"
+script flat env { GITHUB_TOKEN, NPM_TOKEN } = 'gh'
+
+---
+
+(source_file
+  (identifier)
+  (identifier)
+  (identifier)
+  (qualified_identifier)
+  (identifier)
+  (operator)
+  (string)
+  (identifier)
+  (identifier)
+  (identifier)
+  (operator)
+  (quote_script))

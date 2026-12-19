@@ -20,7 +20,7 @@ test("E_VALIDATE: const rebinding a workflow parameter is rejected", () => {
     );
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /cannot rebind immutable name "name_arg".*parameter/,
+      /name "name_arg" is already bound as parameter at .*m\.jh:\d+; pick another name/,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -45,7 +45,7 @@ test("E_VALIDATE: const rebinding a rule parameter is rejected", () => {
     );
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /cannot rebind immutable name "x".*parameter/,
+      /name "x" is already bound as parameter at .*m\.jh:1; pick another name/,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -68,7 +68,7 @@ test("E_VALIDATE: duplicate const declarations in the same scope are rejected", 
     );
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /cannot rebind immutable name "x".*const/,
+      /name "x" is already bound as const at .*m\.jh:2; pick another name/,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -143,7 +143,7 @@ test("E_VALIDATE: const rebinding parameter via run is rejected", () => {
     );
     assert.throws(
       () => buildScripts(join(root, "m.jh"), join(root, "out")),
-      /cannot rebind immutable name "name_arg".*parameter/,
+      /name "name_arg" is already bound as parameter at .*m\.jh:\d+; pick another name/,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

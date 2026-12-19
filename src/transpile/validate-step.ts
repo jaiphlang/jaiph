@@ -27,11 +27,12 @@ import {
 } from "./validate-string";
 import type { ValidatorCtx } from "./validate-step-ctx";
 
-export type { Scope, ValidatorCtx } from "./validate-step-ctx";
-export { DEF_SCOPE } from "./validate-step-ctx";
+export type { Binding, Scope, ValidatorCtx } from "./validate-step-ctx";
+export { DEF_SCOPE, nameCollisionMessage } from "./validate-step-ctx";
 export {
   localDeclName,
   localSymFromDecl,
+  moduleBindings,
   refCtxWithLocals,
   type LocalSym,
 } from "./validate-local-decl";

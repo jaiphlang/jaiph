@@ -181,7 +181,7 @@ function collectNestedScripts(
     if (s.type === "local_decl") {
       if (s.decl.kind === "script") {
         const sc = s.decl.script;
-        const name = nestedScriptName(sc.name, sc.body, sc.lang, sc.use);
+        const name = nestedScriptName(sc.name, sc.body, sc.lang);
         if (!seen.has(name)) {
           seen.add(name);
           out.push(buildOneScriptArtifact(sc, importedModuleSymbols, name));

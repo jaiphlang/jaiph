@@ -223,8 +223,8 @@ async function runTestBlock(
         JAIPH_WORKSPACE: workspaceRoot,
         JAIPH_RUNS_DIR: join(tmpDir, ".jaiph", "runs"),
         JAIPH_SCRIPTS: scriptsDir,
-        // `jaiph test --env` grants `use` keys the same way `jaiph run` does,
-        // but there is no pre-flight: an ungranted `use` key is simply absent
+        // `jaiph test --env` grants `env` keys the same way `jaiph run` does,
+        // but there is no pre-flight: an ungranted key is simply absent
         // in the script spawn. Only the grant NAMES go on the env; the VALUES
         // are handed to the runtime off-env via `grantValues` below, so an
         // `--env` value never lands on the runtime env object. Set the grant

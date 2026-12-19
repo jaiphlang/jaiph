@@ -293,15 +293,15 @@ test("a typed def copying a string parameter where its type says boolean fails n
   assert.match(r.err, /def "copy" returns C: ok expected boolean, got string/);
 });
 
-test("a nested def reads an enclosing record const; a same-named parameter shadows it", async () => {
+test("a nested def reads an enclosing record const", async () => {
   const r = await run([
     "def show(n: number) {",
     "  const r = { a: n }",
     "  def inner() {",
     '    return "${r}"',
     "  }",
-    "  def param(r) {",
-    '    return "${r}"',
+    "  def param(q) {",
+    '    return "${q}"',
     "  }",
     "  const i = inner()",
     '  const p = param("x")',
@@ -314,26 +314,6 @@ test("a nested def reads an enclosing record const; a same-named parameter shado
   ]);
   assert.equal(r.status, 0, r.err);
   assert.equal(r.returned, '{"i":"{\\"a\\":4}","p":"x"}');
-});
-
-test("a const shadowing an async handle or an absent optional reads its own value", async () => {
-  const r = await run([
-    "def f() {",
-    '  return "fromhandle"',
-    "}",
-    "export def main(x: string?) {",
-    "  const h = async f()",
-    '  const k = "a"',
-    '  if k == "a" {',
-    '    const h = "shadow"',
-    "    const x = async f()",
-    '    return "${h}|${x ?? "dflt"}"',
-    "  }",
-    '  return "none"',
-    "}",
-  ]);
-  assert.equal(r.status, 0, r.err);
-  assert.equal(r.returned, "shadow|fromhandle");
 });
 
 test("an unchecked annotated const binds its literal typed only when the annotation names that scalar type", async () => {

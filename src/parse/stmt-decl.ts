@@ -29,7 +29,7 @@ export function tryParseExportInDef(c: BlockCtx): BlockResult | null {
   );
 }
 
-/** Nested `script name [use …] = …` declaration, local to the enclosing def. */
+/** Nested `script name [use … | env { … }] = …` declaration, local to the enclosing def. */
 export function tryParseLocalScript(c: BlockCtx): BlockResult | null {
   if (!isKeywordForm(c, "script")) return null;
   const { scriptDef, next } = parseScriptBlock(c.cursor, c.at, [], c.trivia);

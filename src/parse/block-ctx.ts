@@ -9,7 +9,7 @@ import type { Trivia } from "./trivia";
 import type { Token } from "./lexer";
 import type { BodyCursor } from "./body-cursor";
 import type { InlineScriptParsed } from "./inline-script";
-import { fail, isReservedBuiltinName } from "./core";
+import { fail, reservedNameMessage } from "./core";
 import { consumeTripleQuotedArg, dedentTripleQuotedBody, tripleQuoteBodyToRaw } from "./triple-quote";
 import { validateInterpolation } from "./interpolation-check";
 
@@ -176,9 +176,8 @@ export function tripleQuotedArg(c: BlockCtx, arg: string, context: string): { ex
 /** Wrap a nested declaration node in a `local_decl` step. */
 export function localDeclStep(filePath: string, decl: LocalDecl, loc: { line: number; col: number }): StepDef {
   const name = decl.kind === "script" ? decl.script.name : decl.kind === "def" ? decl.def.name : decl.prompt.name;
-  if (isReservedBuiltinName(name)) {
-    fail(filePath, `"${name}" is a reserved builtin record and cannot be used as a ${decl.kind} name`, loc.line, loc.col);
-  }
+  const reserved = reservedNameMessage(name, decl.kind);
+  if (reserved) fail(filePath, reserved, loc.line, loc.col);
   return { type: "local_decl", decl, loc };
 }
 

@@ -2,7 +2,7 @@ import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 
 /**
  * Indirection seam for the agent-backend spawn, so tests can observe the child
- * env (credential scrub + named-prompt `use` injection) without launching a
+ * env (credential scrub + named-prompt grant injection) without launching a
  * real backend. Production uses `node:child_process.spawn` unchanged.
  */
 export const _backendSpawn = { spawn: nodeSpawn };
@@ -26,15 +26,17 @@ import { runCodexBackend } from "./prompt-codex";
 
 /**
  * Indirection seam for the Codex HTTP backend, so tests can observe the
- * request env (credential scrub + named-prompt `use` injection) without a
+ * request env (credential scrub + named-prompt grant injection) without a
  * real HTTP call. Production uses `runCodexBackend` unchanged.
  */
 export const _codexBackend = { run: runCodexBackend };
 
 /**
- * Merge named-prompt `use` grants over a scrubbed env. Injected last so they
- * survive the scrub (and, for claude, the env prep). Anonymous prompts pass
- * no `useEnv` and stay sterile.
+ * Merge what a named prompt's `env { }` clause sets (`buildClauseEnv`)
+ * over a scrubbed env. Injected last so it survives the scrub (and, for claude,
+ * the env prep), and so `env { ANTHROPIC_API_KEY: host.KEY_WORK }` replaces the
+ * automatic credential for that prompt only. Anonymous prompts pass no
+ * `useEnv` and stay sterile.
  */
 function applyUseEnv(
   childEnv: NodeJS.ProcessEnv,
@@ -181,7 +183,7 @@ export function runBackend(
   writer: StreamWriter,
   execEnv: NodeJS.ProcessEnv = process.env,
   stderr: NodeJS.WritableStream = process.stderr,
-  /** Named-prompt `use` keys (granted host secrets) injected on top of the scrubbed env. */
+  /** Named-prompt `env` keys (granted host secrets) injected on top of the scrubbed env. */
   useEnv?: NodeJS.ProcessEnv,
   /**
    * A kept output-handle body (`prompt x` / `prompt ${x}`). Stdin backends
@@ -198,9 +200,9 @@ export function runBackend(
    */
   signal?: AbortSignal,
 ): Promise<{ final: string; status: number }> {
-  // Codex uses HTTP API, not a CLI subprocess, but the named-prompt `use`
+  // Codex uses HTTP API, not a CLI subprocess, but the named-prompt `env`
   // contract is identical: the request env is the scrubbed env plus the
-  // granted `use` keys, injected last.
+  // granted keys, injected last.
   if (config.backend === "codex") {
     const requestEnv = applyUseEnv(scrubPromptEnv(execEnv, config.backend), useEnv);
     if (!promptSource) return _codexBackend.run(config, promptText, writer, stderr, requestEnv, signal);

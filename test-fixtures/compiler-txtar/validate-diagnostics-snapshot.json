@@ -802,13 +802,13 @@
       "message": "cannot mix \"mock prompt { … }\" with queued \"mock prompt …\" in one test block; choose one style"
     }
   ],
-  "validate-errors.txt > const inside workflow shadows module script name": [
+  "validate-errors.txt > const inside workflow reuses module script name": [
     {
       "file": "input.jh",
       "line": 3,
       "col": 3,
       "code": "E_VALIDATE",
-      "message": "cannot rebind immutable name \"greet\"; already bound as script in this module"
+      "message": "name \"greet\" is already bound as script at <TMP>/input.jh:1; pick another name"
     }
   ],
   "validate-errors.txt > for-loop iterator name collides with const": [
@@ -817,7 +817,7 @@
       "line": 3,
       "col": 3,
       "code": "E_VALIDATE",
-      "message": "for loop iterator \"x\" conflicts with an existing binding"
+      "message": "name \"x\" is already bound as const at <TMP>/input.jh:2; pick another name"
     }
   ],
   "validate-errors.txt > run unknown name inside rule": [

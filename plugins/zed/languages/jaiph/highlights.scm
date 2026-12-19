@@ -3,7 +3,7 @@
 
 ; Keywords: declarations, commands, control flow, and test-block constructs.
 [
-  "import" "export" "as" "config" "channel" "script" "def" "test" "use" "type"
+  "import" "export" "as" "config" "channel" "script" "def" "test" "env" "type"
   "const" "prompt" "log" "logerr" "logwarn" "fail" "return"
   "send" "recover" "catch" "stdin"
   "if" "else" "for" "in" "match" "async" "returns" "not" "fold"
@@ -53,8 +53,8 @@
   (#match? @type "^[A-Z]")
   (#not-match? @type "^[A-Z][A-Z0-9_]+$"))
 
-; An ALL_CAPS name of two or more characters is a constant: an env key after
-; `use`, or a module `const` such as `LIMIT`. Never a type (excluded above).
+; An ALL_CAPS name of two or more characters is a constant: an env key in an
+; `env { }` block, or a module `const` such as `LIMIT`. Never a type (excluded above).
 ((identifier) @constant
   (#match? @constant "^[A-Z][A-Z0-9_]+$"))
 
@@ -62,7 +62,16 @@
   (#match? @type.builtin "^(string|number|boolean)$"))
 
 ((qualified_identifier) @type
-  (#match? @type "\\.[A-Z][A-Za-z0-9_]*$"))
+  (#match? @type "\\.[A-Z][A-Za-z0-9_]*$")
+  (#not-match? @type "^host\\."))
+
+; Grant reads in an `env { }` binding: `NAME: host.KEY` and `"…${host.KEY}…"`.
+; Placed after the @property qualified-name rule so the grant scope wins for
+; `host.KEY` (the @type rule above skips `host.` names). The block's keys are
+; ALL_CAPS @constant.
+((qualified_identifier) @variable.special
+  (#match? @variable.special "^host\\.[A-Za-z_][A-Za-z0-9_]*$"))
+(grant_interpolation) @variable.special
 
 ; A call is a name immediately followed by `(` — the callee is a function.
 ; `run` is not a keyword, so bare calls (`setup_env()`), def calls

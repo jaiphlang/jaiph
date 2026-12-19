@@ -291,15 +291,8 @@ export async function buildModuleConsts(
   return { ok: true, consts };
 }
 
-/** A fresh copy of a module's record consts minus `shadowed` names, or undefined when it has none. */
-export function moduleConstRecords(
-  consts: ModuleConsts | undefined,
-  filePath: string,
-  shadowed: readonly string[] = [],
-): Map<string, RecordValue> | undefined {
+/** A fresh copy of a module's record consts, or undefined when it has none. */
+export function moduleConstRecords(consts: ModuleConsts | undefined, filePath: string): Map<string, RecordValue> | undefined {
   const own = consts?.get(filePath);
-  if (own === undefined) return undefined;
-  const out = new Map(own);
-  for (const name of shadowed) out.delete(name);
-  return out;
+  return own === undefined ? undefined : new Map(own);
 }

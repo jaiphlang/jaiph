@@ -7,7 +7,7 @@ import { buildScripts } from "../transpiler";
 
 // Nested-declaration validation: sequential visibility (use-before-declaration),
 // per-def isolation (a sibling def cannot reach another's locals), collision
-// with a parameter, and shadowing acceptance.
+// with a parameter or a module name (no shadowing).
 
 function withFlow(lines: string[], run: (entry: string, out: string) => void): void {
   const root = mkdtempSync(join(tmpdir(), "jaiph-nested-val-"));
@@ -91,13 +91,13 @@ test("E_VALIDATE: a nested declaration colliding with a parameter is rejected", 
     (entry, out) => {
       assert.throws(
         () => buildScripts(entry, out),
-        /E_VALIDATE.*cannot rebind immutable name "name".*already bound as parameter/,
+        /E_VALIDATE name "name" is already bound as parameter at .*m\.jh:4; pick another name/,
       );
     },
   );
 });
 
-test("valid: a nested script shadows a module-level script of the same name", () => {
+test("E_VALIDATE: a nested script named like a module-level script is a collision", () => {
   withFlow(
     [
       "script foo = 'echo module'",
@@ -107,7 +107,7 @@ test("valid: a nested script shadows a module-level script of the same name", ()
       "}",
     ],
     (entry, out) => {
-      buildScripts(entry, out); // shadowing is allowed, no throw
+      assert.throws(() => buildScripts(entry, out), /m\.jh:3:3 E_VALIDATE name "foo" is already bound as script at .*m\.jh:1; pick another name/);
     },
   );
 });
@@ -518,7 +518,7 @@ test("E_VALIDATE: a `recover`-body def is not visible after the recover", () => 
   );
 });
 
-test("valid: an `if` body shadows an enclosing script; the outer name resolves after", () => {
+test("E_VALIDATE: an `if`-body script named like a module script is a collision", () => {
   withFlow(
     [
       "script s = 'echo OUTER'",
@@ -531,7 +531,7 @@ test("valid: an `if` body shadows an enclosing script; the outer name resolves a
       "}",
     ],
     (entry, out) => {
-      buildScripts(entry, out); // inner shadow does not make the outer `s` unknown after
+      assert.throws(() => buildScripts(entry, out), /m\.jh:4:5 E_VALIDATE name "s" is already bound as script at .*m\.jh:1; pick another name/);
     },
   );
 });

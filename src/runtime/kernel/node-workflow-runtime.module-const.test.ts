@@ -154,21 +154,3 @@ test("a literal may reference earlier module consts; a callee in another module 
     assert.equal(r.returned, 'items=[{"tag":"lib","n":1},{"tag":"lib-2","n":2}]');
   });
 });
-
-test("a parameter named like a module const shadows it", async () => {
-  await withTempDir(async (root) => {
-    const src = [
-      "const cfg = { owner: \"module\" }",
-      "def show(cfg: string): string {",
-      '  return "${cfg}"',
-      "}",
-      "export def main() {",
-      '  return show("param")',
-      "}",
-      "",
-    ].join("\n");
-    const r = await runProgram(root, src);
-    assert.equal(r.status, 0);
-    assert.equal(r.returned, "param");
-  });
-});

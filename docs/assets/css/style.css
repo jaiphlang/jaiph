@@ -165,43 +165,84 @@ body {
     z-index: 260;
     display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.2rem;
     text-decoration: none;
-    margin-left: -3rem;
+    margin-left: 0;
 }
 
 .top-nav-logo img {
-    height: 5.5rem;
-    margin-bottom: -2.2rem;
-    margin-top: 0.5rem;
+    height: 2rem;
+    width: 2rem;
+    margin: 0.35rem 0;
+}
+
+/* Landing: eye + Jaiph stay on the left. The logo starts large and centred,
+   then shrinks, drifts left and fades as the page scrolls. */
+body.landing .top-nav-inner {
+    position: relative;
+    justify-content: space-between;
+}
+
+body.landing {
+    --logo-scroll: 0;
+}
+
+.landing-home {
+    position: relative;
+    z-index: 261;
+    opacity: max(0, calc((var(--logo-scroll) - 0.5) * 2));
 }
 
 .top-nav-logo-landing {
-    margin-left: -6rem;
+    --logo-drift: 0px;
+    position: absolute;
+    left: 50%;
+    top: 0.15rem;
+    margin-left: 0;
+    transform: translateX(calc(-50% - var(--logo-scroll) * var(--logo-drift))) scale(calc(1 - var(--logo-scroll) * 0.62));
+    transform-origin: 50% 0;
+    opacity: calc(1 - var(--logo-scroll));
+    pointer-events: auto;
+}
+
+.top-nav-logo-landing.is-gone {
+    pointer-events: none;
+    visibility: hidden;
 }
 
 .top-nav-logo-landing img {
-    height: 9.5rem;
-    margin-bottom: -6.2rem;
+    height: 11.5rem;
+    width: auto;
+    margin: 0;
 }
 
-[data-theme="dark"] .top-nav-logo img {
-    filter: brightness(0.85) contrast(1.15) grayscale(0.3);
+body.landing header {
+    padding-top: 8.4rem;
 }
 
-/* Landing logo hangs below sticky nav; keep in-page targets out from under it */
+@media (prefers-reduced-motion: reduce) {
+    .top-nav-logo-landing {
+        transform: translateX(-50%);
+    }
+}
+
+/* The light logo has white fur; dim it so it does not glare on the dark nav. */
+[data-theme="dark"] .top-nav-logo-landing img {
+    filter: brightness(0.72) contrast(1.1);
+}
+
+/* The landing logo hangs below the sticky nav; keep in-page targets out from under it */
 #samples,
 #start-here {
-    scroll-margin-top: 10rem;
+    scroll-margin-top: 12rem;
 }
 
 .top-nav-brand {
     font-weight: 700;
-    font-size: 1.35rem;
+    font-size: 1.15rem;
     color: rgba(255, 255, 255, 0.96);
     letter-spacing: 0.05em;
     line-height: 1;
-    margin-left: 0.5rem;
 }
 
 .jaiph-accent {
@@ -276,8 +317,7 @@ body {
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    /* The logo hangs about 2.2rem below the bar, so the list starts below it. */
-    padding: 2.75rem 1.5rem 1rem;
+    padding: 0.75rem 1.5rem 1rem;
     max-height: min(70vh, 28rem);
     overflow-y: auto;
     box-shadow: 0 12px 24px rgba(0, 0, 0, 0.2);
@@ -346,6 +386,12 @@ header {
     padding: 2.5rem 1.5rem 0;
     text-align: center;
     color: var(--text);
+}
+
+/* The 7em wordmark would inherit the body line height and leave a tall gap
+   above the tagline. */
+header h1 {
+    line-height: 1;
 }
 
 header h1 img {
@@ -791,6 +837,10 @@ pre code .code-line::before {
     height: auto;
 }
 
+[data-theme="dark"] .graph-render {
+    background: #12171a;
+}
+
 /* Legend icons: the same fills and strokes as the classDefs in
    src/graph/mermaid.ts, in the ISO 5807 shape of each step. */
 .flow-icon {
@@ -822,6 +872,23 @@ pre code .code-line::before {
 }
 .flow-icon-join { background: #8a938d; border-color: #8a938d; border-radius: 50%; width: 12px; height: 12px; margin: 0 9px; }
 .flow-icon-fork { background: #1d2420; border-color: #1d2420; height: 6px; border-radius: 1px; }
+
+/* Dark mode: the same swaps as DARK_COLOURS in assets/js/graph-render.js. */
+[data-theme="dark"] .flow-icon-term { background: #1f2628; border-color: #8a938d; }
+[data-theme="dark"] .flow-icon-fail { background: #3d1714; border-color: #f0786b; }
+[data-theme="dark"] .flow-icon-input { background: #3b2f0f; border-color: #d9a72e; }
+[data-theme="dark"] .flow-icon-def {
+    background: #18284a;
+    border-color: #6d94e8;
+    box-shadow: inset 4px 0 0 -2.5px #6d94e8, inset -4px 0 0 -2.5px #6d94e8;
+}
+[data-theme="dark"] .flow-icon-script { background: #14301f; border-color: #56b37a; }
+[data-theme="dark"] .flow-icon-prompt { background: #2a1d4a; border-color: #9d7bf0; }
+[data-theme="dark"] .flow-icon-send,
+[data-theme="dark"] .flow-icon-inbox { background: #0f312d; border-color: #3fb5a8; }
+[data-theme="dark"] .flow-icon-decision { background: #262b29; border-color: #8f9893; }
+[data-theme="dark"] .flow-icon-loop { background: #8f9893; }
+[data-theme="dark"] .flow-icon-fork { background: #e2e6e4; border-color: #e2e6e4; }
 
 .flow-line {
     display: inline-block;
@@ -855,6 +922,13 @@ pre code .code-line::before {
 }
 .flow-line-control { border-top-width: 4px; }
 .flow-line-control::after { top: -7px; }
+
+[data-theme="dark"] .flow-line { border-top-color: #8f9893; }
+[data-theme="dark"] .flow-line::after { border-left-color: #8f9893; }
+[data-theme="dark"] .flow-line-fail { border-top-color: #f0786b; }
+[data-theme="dark"] .flow-line-fail::after { border-left-color: #f0786b; }
+[data-theme="dark"] .flow-line-comm { border-top-color: #3fb5a8; }
+[data-theme="dark"] .flow-line-comm::after { border-color: #3fb5a8; }
 
 .os-switch {
     display: flex;
@@ -1316,7 +1390,7 @@ pre code .code-line::before {
     color: var(--hl-type);
 }
 
-/* Constants: module consts, ALL_CAPS names, and env keys after `use` */
+/* Constants: module consts, ALL_CAPS names, and `env { }` keys */
 .ralph-constant {
     color: var(--hl-constant);
 }
@@ -1670,17 +1744,22 @@ pre code .code-line::before {
     }
 
     .top-nav-logo img {
-        width: 10rem;
-        height: auto;
-        margin: 0;
+        width: 1.75rem;
+        height: 1.75rem;
+        margin: 0.25rem 0;
     }
-    
-    .top-nav-logo-landing {
-        margin-left: -3rem;
+
+    .top-nav-logo-landing img {
+        width: 9rem;
+        height: auto;
+    }
+
+    body.landing header {
+        padding-top: 3.2rem;
     }
 
     .top-nav-brand {
-        font-size: 1.1rem;
+        font-size: 0.95rem;
     }
 
     .top-nav-links {
@@ -1718,6 +1797,10 @@ pre code .code-line::before {
 
     header {
         padding: 1.5rem 1rem 1rem;
+    }
+
+    body.landing header {
+        padding-top: 3.2rem;
     }
 
     header h1 {

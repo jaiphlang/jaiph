@@ -1,5 +1,6 @@
-import type { Def, LocalDecl, PromptDef, ScriptDef } from "../types";
+import type { Def, jaiphModule, LocalDecl, PromptDef, ScriptDef } from "../types";
 import type { RefResolutionContext } from "./validate-ref-resolution";
+import type { Binding } from "./validate-step-ctx";
 
 // Helpers for validating nested (def-local) declarations: naming, the resolved
 // symbol shape, and overlaying the locals visible at a step onto the module ref
@@ -30,9 +31,29 @@ export function localSymFromDecl(decl: LocalDecl): LocalSym {
 }
 
 /**
+ * The module's own top-level names, visible everywhere in the file: no binding
+ * inside a def (parameter, `const`, capture, nested decl, …) may reuse one.
+ */
+export function moduleBindings(ast: jaiphModule): Map<string, Binding> {
+  const out = new Map<string, Binding>();
+  const add = (name: string, kind: string, line: number): void => {
+    if (!out.has(name)) out.set(name, { kind, line });
+  };
+  for (const c of ast.envDecls ?? []) add(c.name, "const", c.loc.line);
+  for (const d of ast.defs) add(d.name, "def", d.loc.line);
+  for (const s of ast.scripts) add(s.name, "script", s.loc.line);
+  for (const s of ast.scriptImports ?? []) add(s.alias, "import script", s.loc.line);
+  for (const p of ast.prompts ?? []) add(p.name, "prompt", p.loc.line);
+  for (const c of ast.channels) add(c.name, "channel", c.loc.line);
+  for (const i of ast.imports) add(i.alias, "import", i.loc.line);
+  for (const t of ast.types ?? []) add(t.name, "type", t.loc.line);
+  return out;
+}
+
+/**
  * Overlay the nested declarations visible at a step onto the module ref context
- * so `run` / `prompt` targets resolve to a local first (shadowing a module
- * symbol of the same or different kind).
+ * so `run` / `prompt` targets resolve to a local (a local never reuses a module
+ * name, so the overlay only adds).
  */
 export function refCtxWithLocals(
   base: RefResolutionContext,
@@ -45,9 +66,6 @@ export function refCtxWithLocals(
   const localDefsByName = new Map<string, Def>();
   const localPromptsByName = new Map<string, PromptDef>();
   for (const [name, sym] of locals) {
-    localDefs.delete(name);
-    localScripts.delete(name);
-    localPrompts.delete(name);
     if (sym.kind === "def") {
       localDefs.add(name);
       localDefsByName.set(name, sym.def);

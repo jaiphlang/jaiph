@@ -8,7 +8,7 @@ import {
   CONST_DECL_SHAPE_MESSAGE,
   fail,
   isJaiphInterpolationRef,
-  isReservedBuiltinName,
+  reservedNameMessage,
   SINGLE_QUOTE_MESSAGE,
 } from "./core";
 import { parseCallRef, coalesceFromText } from "./call-args";
@@ -286,9 +286,8 @@ export function tryParseConst(c: BlockCtx): BlockResult | null {
   if (rhs === "") return null;
   const name = nameTok.text;
   const constCol = constTok!.col;
-  if (isReservedBuiltinName(name)) {
-    fail(c.filePath, `"${name}" is a reserved builtin record and cannot be used as a const name`, c.innerNo, constCol);
-  }
+  const reserved = reservedNameMessage(name, "const");
+  if (reserved) fail(c.filePath, reserved, c.innerNo, constCol);
   // const name = SOURCE fold (acc: T = init, x) { ... } — a postfix fold value.
   const fold = tryParseFold(c, 3);
   if (fold) {

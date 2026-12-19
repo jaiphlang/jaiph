@@ -109,20 +109,23 @@ Informational metadata only; does not affect execution. Allowed in module-level 
 | `module.version` | string | — |
 | `module.description` | string | — |
 
-## Script env keys (`use` + `--env`)
+## Script env keys (`env { }` + `--env`)
 {: #trusted-envs}
 
-The `trusted_envs` config key is **removed** (`E_PARSE unknown config key`). Scripts are sterile by default: a script subprocess receives only process mechanics, the `JAIPH_*` script contract keys, and the host keys its own declaration requests with a `use` clause — and a `use` key crosses only when the operator granted it with `--env KEY[=VALUE]`:
+The `trusted_envs` config key is **removed** (`E_PARSE unknown config key`). Scripts are sterile by default: a script subprocess receives only process mechanics, the `JAIPH_*` script contract keys, and the host keys its own declaration requests with an `env { }` clause — and a requested key crosses only when the operator granted it with `--env KEY[=VALUE]`:
 
 ```jaiph
-script release use GITHUB_TOKEN NPM_TOKEN = 'gh release create …'
+script release env {
+  GITHUB_TOKEN
+  NPM_TOKEN
+} = 'gh release create …'
 ```
 
 ```sh
 jaiph run --env GITHUB_TOKEN --env NPM_TOKEN publish.jh
 ```
 
-The `use` request lives on a script declaration (named `script`, `export script`, or `import script … as alias use KEY`) or on a [named prompt](language.md#named-prompts) definition (`prompt analyze(log) use GITHUB_TOKEN = …`) — never on defs, call or `prompt` sites, or anonymous `prompt` steps. Anonymous prompt subprocesses keep the fail-closed `scrubPromptEnv` allowlist and never receive `--env` secrets in their child `env`; a named prompt's granted `use` keys are injected into its agent subprocess on top of that scrub. That is spawn-env, not a sandbox — see [Why Jaiph](why-jaiph.md). Recipe: [Pass a host key to a script](script-env.md). Also [Language — Subprocess environment](language.md#subprocess-environment) and [Environment variables](env-vars.md#script-env).
+The [`env { }` request](language.md#the-env-clause) lives on a script declaration (named `script`, `export script`, or `import script … as alias env { KEY }`) or on a [named prompt](language.md#named-prompts) definition (`prompt analyze(log) env { GITHUB_TOKEN } = …`) — never on defs, call or `prompt` sites, or anonymous `prompt` steps. It is a clause on the declaration, not a config key. Anonymous prompt subprocesses keep the fail-closed `scrubPromptEnv` allowlist and never receive `--env` secrets in their child `env`; a named prompt's granted keys are injected into its agent subprocess on top of that scrub. That is spawn-env, not a sandbox — see [Why Jaiph](why-jaiph.md). Recipe: [Pass a host key to a script](script-env.md). Also [Language — Subprocess environment](language.md#subprocess-environment) and [Environment variables](env-vars.md#script-env).
 
 ## Precedence
 {: #precedence}
@@ -160,7 +163,7 @@ Locked names: `JAIPH_AGENT_BACKEND`, `JAIPH_AGENT_MODEL`, `JAIPH_AGENT_COMMAND`,
 
 `agent.trusted_workspace`, `agent.cursor_flags`, `agent.claude_flags`, and `run.logs_dir` carry the same **entry-module-only** restriction. They shape the agent trust path (passed to Cursor as `--trust`), the agent argv (`cursor_flags` / `claude_flags` are appended to the invocation), and the run directory — so an imported module setting them could redirect trust, alter the agent command line, or move run logs for its own `prompt` steps. Imported modules that declare these keys in their `config {}` are silently ignored for them.
 
-Host secrets carry a related boundary: a script — imported or local — receives a host key only through its own `use` clause **and** an explicit operator `--env` grant, so a library cannot pull host secrets into its steps without the operator naming each key on the command line (see [Script env keys](#trusted-envs)).
+Host secrets carry a related boundary: a script — imported or local — receives a host key only through its own `env { }` clause **and** an explicit operator `--env` grant, so a library cannot pull host secrets into its steps without the operator naming each key on the command line (see [Script env keys](#trusted-envs)).
 
 The remaining config keys (`agent.model`, `run.debug`) are not restricted and follow the normal scoping rules for cross-module calls.
 

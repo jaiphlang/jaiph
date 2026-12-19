@@ -2,9 +2,12 @@
 // prompt backend subprocesses (`runBackend` in ./prompt.ts, via
 // `scrubPromptEnv`) and script subprocesses (`NodeWorkflowRuntime`, via
 // `buildScriptEnv`). Both start from nothing and forward only what is listed;
-// a script additionally receives the host keys its `use` clause requests,
-// intersected with the operator's `--env` grant (`JAIPH_ENV_GRANT`).
+// a script additionally receives what its `env { }` clause sets
+// (`buildClauseEnv`): granted host keys, intersected with the operator's
+// `--env` grant (`JAIPH_ENV_GRANT`), and evaluated bindings.
 import { CHAIN_KEY_ENV } from "./emit";
+import { envPassKeys, type EnvClauseDecl } from "../../env-reserved";
+import type { EnvRef } from "../../types";
 
 /** Agent backends the runtime can execute prompts against. */
 export type AgentBackend = "cursor" | "claude" | "codex";
@@ -23,7 +26,7 @@ export function defaultAgentBackend(agentCommand?: string): AgentBackend {
  * Only the keys for the run's resolved backends cross the boundary — the rest
  * of the `ANTHROPIC_*` / `CLAUDE_*` / `CURSOR_*` / `OPENAI_*` families stay
  * with the workflow process. Anything else reaches a script only through its
- * `use` clause plus the `--env` grant. Must stay in sync with the credential
+ * `env` clause plus the `--env` grant. Must stay in sync with the credential
  * pre-flight (`src/cli/shared/preflight-credentials.ts`) and docs/env-vars.md.
  */
 export const BACKEND_CREDENTIAL_KEYS: Record<AgentBackend, readonly string[]> = {
@@ -146,7 +149,7 @@ export function buildRunnerBaseEnv(hostEnv: NodeJS.ProcessEnv): Record<string, s
  * (`PROMPT_BASE_ENV_NAMES`/`_PREFIXES`) plus whatever the allowlist forwards
  * for this backend (`isEnvAllowed`: `JAIPH_*` control keys and the backend's
  * own credential keys). Everything else — including `--env`-granted secrets
- * like `GITHUB_TOKEN` — is dropped, fail-closed: granted keys are for `use`
+ * like `GITHUB_TOKEN` — is dropped, fail-closed: granted keys are for `env`
  * script steps, never for the model. `backend` is the raw configured value; an
  * unrecognized backend forwards no credentials.
  */
@@ -159,7 +162,7 @@ export function scrubPromptEnv(execEnv: NodeJS.ProcessEnv, backend: string): Nod
     // it must never reach the agent itself — drop it here regardless.
     if (key === CHAIN_KEY_ENV) continue;
     // Same for the `--env` grant hand-off: the values it names are injected
-    // per definition site via `use` (`buildPromptUseEnv`), never the list.
+    // per definition site via `env { }` (`buildClauseEnv`), never the list.
     if (key === ENV_GRANT_ENV) continue;
     if (isEnvAllowed(key, backends) || isPromptBaseEnv(key)) {
       out[key] = value;
@@ -171,7 +174,7 @@ export function scrubPromptEnv(execEnv: NodeJS.ProcessEnv, backend: string): Nod
 /**
  * The `--env` grant hand-off: the CLI (`jaiph run` / `serve` / `mcp` / `test`)
  * writes the comma-separated key names it received via `--env KEY[=VALUE]`
- * into this runner-env variable. A script's `use` key is forwarded only when
+ * into this runner-env variable. A script's `env` key is forwarded only when
  * it appears here — presence of the key on the host env alone is not a grant.
  */
 export const ENV_GRANT_ENV = "JAIPH_ENV_GRANT";
@@ -199,24 +202,54 @@ export const SCRIPT_CONTRACT_ENV_NAMES = [
 ] as const;
 
 /**
+ * The child-environment entries a declaration's `env { }` clause sets,
+ * evaluated when that child spawns. A pass-through key (`env { KEY }`)
+ * copies the grant value of `KEY`. A binding `NAME: value` sets `NAME` only:
+ * `host.KEY` / `${host.KEY}` read the grant value of `KEY` (an ungranted key
+ * leaves a bare `host.KEY` binding unset and reads "" inside a string), and a
+ * const path reads through `readPath` (compile-checked to be a scalar const).
+ * Values come from `grantValues` (the off-process grant map), never from the
+ * runner env or a workflow scope. Undefined when the clause sets nothing.
+ */
+export function buildClauseEnv(
+  decl: EnvClauseDecl | undefined,
+  grantKeys: ReadonlySet<string>,
+  grantValues: NodeJS.ProcessEnv,
+  readPath: (path: string) => string | undefined,
+): NodeJS.ProcessEnv | undefined {
+  if (!decl) return undefined;
+  const grant = (key: string): string | undefined => (grantKeys.has(key) ? grantValues[key] : undefined);
+  const read = (ref: EnvRef): string | undefined => ("host" in ref ? grant(ref.host) : readPath(ref.path.join(".")));
+  const out: NodeJS.ProcessEnv = {};
+  for (const key of envPassKeys(decl)) {
+    const value = grant(key);
+    if (value !== undefined) out[key] = value;
+  }
+  for (const entry of decl.env ?? []) {
+    const v = entry.value;
+    if (!v) continue;
+    const value = "ref" in v ? read(v.ref) : v.parts.map((p) => (typeof p === "string" ? p : (read(p) ?? ""))).join("");
+    if (value !== undefined) out[entry.name] = value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
  * Build the sterile environment for a script subprocess (named script,
  * `import script`, inline script, or a free-form def shell line, which has
- * no definition site and therefore never passes `use` keys):
+ * no definition site and therefore never has a clause):
  *  - the prompt base env (process mechanics: PATH, HOME, locale, TLS/proxy);
  *  - the script runtime contract keys (`SCRIPT_CONTRACT_ENV_NAMES`, incl. the
  *    config-scoped `JAIPH_AGENT_BACKEND` when scope has it), plus
  *    `JAIPH_AGENT_MODEL` kept defined (empty when unset) for `set -u` scripts;
- *  - the host keys requested by the script's `use` clause, intersected with
- *    the operator's `--env` grant; values resolve from `grantValues` (the
- *    off-process grant map, never on the runner env or a workflow scope).
+ *  - `clauseEnv`, what the script's `env { }` clause sets
+ *    (`buildClauseEnv`), applied last.
  * Nothing else is forwarded — no ambient host env, no agent credentials, and
  * never `JAIPH_CHAIN_KEY` / `JAIPH_RUN_SUMMARY_FILE` / `JAIPH_SERVE_*`.
  */
 export function buildScriptEnv(
   scopeEnv: NodeJS.ProcessEnv,
-  useKeys: readonly string[] | undefined,
-  grantKeys: ReadonlySet<string>,
-  grantValues: NodeJS.ProcessEnv,
+  clauseEnv: NodeJS.ProcessEnv | undefined,
 ): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(scopeEnv)) {
@@ -228,10 +261,5 @@ export function buildScriptEnv(
     if (value !== undefined) out[key] = value;
   }
   out.JAIPH_AGENT_MODEL = scopeEnv.JAIPH_AGENT_MODEL ?? "";
-  for (const key of useKeys ?? []) {
-    if (!grantKeys.has(key)) continue;
-    const value = grantValues[key];
-    if (value !== undefined) out[key] = value;
-  }
-  return out;
+  return { ...out, ...clauseEnv };
 }

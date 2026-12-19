@@ -65,12 +65,15 @@ export async function main(argv: string[]): Promise<number> {
     if (cmd === "compile") {
       return runCompile(rest);
     }
-    if (cmd === "graph") {
+    if (cmd === "graph" || cmd === "definition" || cmd === "lsp") {
       // Lazy import keeps the eager dispatch fan-out under the analyzability cap;
-      // `graph` pulls in the graph builder/emitter (src/graph) only on demand.
-      const { runGraph } = await import("./commands/graph");
-      return runGraph(rest);
+      // these read-only source commands (the graph builder, go to declaration)
+      // load only on demand.
+      const tools = await import("./commands/source-tools");
+      if (cmd === "graph") return tools.runGraph(rest);
+      return cmd === "lsp" ? await tools.runLsp(rest) : tools.runDefinition(rest);
     }
+
     // `--mcp` is an ergonomic alias for the `mcp` subcommand (`jaiph --mcp tools.jh`).
     if (cmd === "mcp" || cmd === "--mcp") {
       return await runMcp(rest);

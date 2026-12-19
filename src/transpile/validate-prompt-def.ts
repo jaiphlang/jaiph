@@ -5,6 +5,8 @@ import { expandType, type TypeWorld } from "../type-world";
 // (keeps that file's fan-out at the cap). Optional values.
 export { expandType };
 import { validatePromptReturns } from "./validate-types";
+import { moduleBindings } from "./validate-local-decl";
+import { nameCollisionMessage } from "./validate-step-ctx";
 
 // Re-export the named-type validation helpers so `validate.ts` reaches them
 // through this already-imported module (keeps its import fan-out under the cap).
@@ -47,12 +49,17 @@ export function validatePromptDefBody(
  * Validate module-level named prompt definitions: a well-formed returns schema
  * and body interpolation refs resolvable against the prompt's own parameters and
  * module-level `const`s (its definition-site scope — caller locals are not
- * visible inside a named prompt body). Lives in a sibling file so `validate.ts`
- * stays under the import fan-out cap.
+ * visible inside a named prompt body), and no parameter reusing a module name.
+ * Lives in a sibling file so `validate.ts` stays under the import fan-out cap.
  */
 export function validatePromptDefs(diag: Diagnostics, ast: jaiphModule, world: TypeWorld): void {
   const envNames = new Set((ast.envDecls ?? []).map((e) => e.name));
+  const moduleNames = moduleBindings(ast);
   for (const p of ast.prompts ?? []) {
+    for (const param of p.params) {
+      const prev = moduleNames.get(param);
+      if (prev) diag.add({ file: ast.filePath, line: p.loc.line, col: p.loc.col, code: "E_VALIDATE", message: nameCollisionMessage(param, prev, ast.filePath), fatal: false });
+    }
     validatePromptDefBody(diag, ast.filePath, p, envNames, world);
   }
 }

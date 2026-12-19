@@ -53,7 +53,7 @@ test("keywords, comments, and strings highlight in current.jh", () => {
   const caps = runQuery("highlights.scm", "current.jh");
 
   const keywords = [
-    "import", "export", "config", "channel", "script", "def", "use",
+    "import", "export", "config", "channel", "script", "def", "env",
     "const", "prompt", "log", "logerr", "logwarn", "fail",
     "return", "recover", "catch", "stdin", "if", "else", "for", "in", "match", "async",
     "returns", "fold",
@@ -223,10 +223,24 @@ test("extension.toml pins the grammar and references only in-tree files", () => 
 
 test("ALL_CAPS names are constants, never types", () => {
   const caps = runQuery("highlights.scm", "current.jh");
-  // `use` env keys and module consts.
+  // `env { }` keys and module consts.
   for (const name of ["GITHUB_TOKEN", "NPM_TOKEN", "REPO"]) {
     assert.ok(has(caps, "constant", name), `\`${name}\` must highlight as @constant`);
     assert.ok(!has(caps, "type", name), `\`${name}\` must not highlight as @type`);
   }
   assert.ok(has(caps, "type", "Report"), "a PascalCase name stays @type");
+});
+
+test("env { } on a script and a named prompt: keyword, keys, and grant reads; `use` is not a clause keyword", () => {
+  const caps = runQuery("highlights.scm", "env-clause.jh");
+  assert.ok(has(caps, "keyword", "env"), "`env` must highlight as @keyword");
+  assert.ok(!has(caps, "keyword", "use"), "a leftover `use KEY` list must not highlight `use` as a clause keyword");
+  for (const key of ["DATABASE_URL", "ANTHROPIC_API_KEY", "GITHUB_TOKEN"]) {
+    assert.ok(has(caps, "constant", key), `env key \`${key}\` must highlight as @constant`);
+  }
+  for (const ref of ["host.DB_URL", "host.ANTHROPIC_API_KEY_WORK", "${host.DB_USER}", "${host.DB_PASSWORD}"]) {
+    assert.ok(has(caps, "variable.special", ref), `grant read \`${ref}\` must highlight as @variable.special`);
+  }
+  assert.ok(!has(caps, "variable.special", "${db.host}"), "a const path in a binding string is not a grant read");
+  assert.ok(!has(caps, "type", "host.ANTHROPIC_API_KEY_WORK"), "a grant read is never a type");
 });

@@ -280,27 +280,6 @@ export def uses_id(): R {
   const a = id(1)
   return { n: a, ok: true }
 }
-export def shadow(n: number) {
-  if n == 3 {
-    const n = prompt "give" returns { a: string }
-    return { v: n }
-  }
-  return "none"
-}
-export def prompt_shadow(x: string?) {
-  const r = { a: 1 }
-  prompt ask(r, x) = "got \${r} \${x ?? "none"}"
-  const out = prompt ask("text", "here")
-  return out
-}
-export def shadow_named(n: number) {
-  prompt ask() = "give" returns { a: string }
-  if n == 3 {
-    const n = prompt ask()
-    return { v: n }
-  }
-  return "none"
-}
 script load = 'echo unused'
 returns R
 export def uses_load() {
@@ -381,39 +360,5 @@ test "mock script" {
 }
 `);
   assert.equal(r.out, "testing t.test.jh\n  ▸ mock script\n  ✓ <time>\n✓ 1 test(s) passed\n");
-  assert.equal(r.code, 0);
-});
-
-test("jaiph test: a typed prompt capture shadowing a number parameter copies as the record, not the number", async () => {
-  // The capture rebinds `n` in the branch scope; the inherited typed scalar must
-  // not win the later copy by name (inline prompt, and a named prompt whose
-  // capture is copied back from its own scope).
-  const r = await runTests(`import "m.jh" as m
-
-test "shadow" {
-  mock prompt "{\\"a\\":\\"hi\\"}"
-  const s = m.shadow(3)
-  expect_equal s "{\\"v\\":{\\"a\\":\\"hi\\"}}"
-  const t = m.shadow_named(3)
-  expect_equal t "{\\"v\\":{\\"a\\":\\"hi\\"}}"
-}
-`);
-  assert.equal(r.out, "testing t.test.jh\n  ▸ shadow\n  ✓ <time>\n✓ 1 test(s) passed\n");
-  assert.equal(r.code, 0);
-});
-
-test("jaiph test: a nested prompt's parameter shadows an enclosing record and an absent optional", async () => {
-  const r = await runTests(`import "m.jh" as m
-
-test "prompt params" {
-  mock prompt {
-    /got text here/ => "ok"
-    _ => "stale"
-  }
-  const out = m.prompt_shadow()
-  expect_equal out "ok"
-}
-`);
-  assert.equal(r.out, "testing t.test.jh\n  ▸ prompt params\n  ✓ <time>\n✓ 1 test(s) passed\n");
   assert.equal(r.code, 0);
 });

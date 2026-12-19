@@ -31,13 +31,32 @@ export interface ScriptImportDef {
   /** Bound script name. */
   alias: string;
   /**
-   * Host env keys this script's spawns request (`use GITHUB_TOKEN NPM_TOKEN`).
-   * A key reaches the subprocess only when the operator also granted it with
+   * The `env { … }` clause: pass-through keys and child-env bindings (see {@link EnvEntry}).
+   * A host key reaches the subprocess only when the operator also granted it with
    * `--env KEY[=VALUE]`; script env is otherwise sterile (env-allowlist.ts).
    */
-  use?: string[];
+  env?: EnvEntry[];
   /** Optional `returns <type_expr>` (same rules as a named script's `returns`). */
   returns?: TypeExpr;
+  loc: SourceLoc;
+}
+
+/**
+ * A reference inside an `env { }` binding: a grant read (`host.KEY`,
+ * `${host.KEY}`), or a const path (`db.host`, `module.name`, `${db.host}`).
+ */
+export type EnvRef = { host: string } | { path: string[] };
+
+/**
+ * One `env { … }` entry on a script, `import script`, or named prompt. A bare
+ * `KEY` is a pass-through (`--env KEY` grants it, the child sees `KEY`). A
+ * binding `NAME: value` sets `NAME` in the child's environment only: `ref` is an
+ * unquoted path, `parts` a double-quoted string (literal text and `${…}` refs)
+ * with `raw` its source text.
+ */
+export interface EnvEntry {
+  name: string;
+  value?: { ref: EnvRef } | { parts: Array<string | EnvRef>; raw: string };
   loc: SourceLoc;
 }
 
@@ -144,7 +163,7 @@ export type Arg =
  * - `prompt`: a prompt body. `raw` carries the JSON-quoted prompt text (or `"${identifier}"`
  *   sugar) for the anonymous / identifier forms. `returns` carries the optional `returns` type
  *   (a record). When `name` is set the expression is a **named-prompt invocation**
- *   (`prompt foo(args)`): the body, `returns`, and `use` keys live on the module-level
+ *   (`prompt foo(args)`): the body, `returns`, and `env` keys live on the module-level
  *   `PromptDef` named `foo`; `raw` is empty and `args` carries the call arguments.
  * - `match`: a `match <subject> { ... }` expression evaluated for its value.
  * - `shell`: a raw shell fragment used as a managed substitution on the send RHS.
@@ -413,11 +432,11 @@ export interface ScriptDef {
   /** Fence language tag (e.g. "python3", "node"). Maps to `#!/usr/bin/env <lang>`. */
   lang?: string;
   /**
-   * Host env keys this script's spawns request (`use GITHUB_TOKEN NPM_TOKEN`).
-   * A key reaches the subprocess only when the operator also granted it with
+   * The `env { … }` clause: pass-through keys and child-env bindings (see {@link EnvEntry}).
+   * A host key reaches the subprocess only when the operator also granted it with
    * `--env KEY[=VALUE]`; script env is otherwise sterile (env-allowlist.ts).
    */
-  use?: string[];
+  env?: EnvEntry[];
   /**
    * Optional `returns <type_expr>`: a record or a list `[T]`, possibly through a
    * type name. When set, the script's trimmed stdout must be exactly one JSON
@@ -457,11 +476,11 @@ export interface PromptDef {
   /** Optional `returns <type_expr>`, a record (same rules as a step-level `returns`). */
   returns?: TypeExpr;
   /**
-   * Host env keys this prompt's agent subprocess requests (`use GITHUB_TOKEN`).
-   * A key reaches the agent only when the operator also granted it with
+   * The `env { … }` clause: pass-through keys and child-env bindings (see {@link EnvEntry}).
+   * A host key reaches the agent only when the operator also granted it with
    * `--env KEY[=VALUE]`, layered on top of `scrubPromptEnv` (env-allowlist.ts).
    */
-  use?: string[];
+  env?: EnvEntry[];
   loc: SourceLoc;
 }
 

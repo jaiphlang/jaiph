@@ -2,7 +2,7 @@
 # Grammar fixture: exercises the current .jh language surface.
 
 import "helpers.jh" as helpers
-import script "./gh.sh" as gh use GITHUB_TOKEN
+import script "./gh.sh" as gh env { GITHUB_TOKEN }
 
 config {
   agent.backend = "claude"
@@ -20,7 +20,7 @@ script setup_env = bash'''
 mkdir -p out
 '''
 
-script publish use NPM_TOKEN = 'echo x'
+script publish env { NPM_TOKEN } = 'echo x'
 
 script gen = 'printf "a\nb\n"'
 
@@ -32,7 +32,7 @@ def handler(msg) {
   log "${msg}"
 }
 
-export prompt analyze(log) use GITHUB_TOKEN = "Look at ${log}"
+export prompt analyze(log) env { GITHUB_TOKEN } = "Look at ${log}"
 
 def check_deps(path) {
   setup_env()
@@ -40,7 +40,7 @@ def check_deps(path) {
 }
 
 export def main(task) {
-  script shout use UE_TOKEN = 'echo "$1"'
+  script shout env { UE_TOKEN } = 'echo "$1"'
   prompt describe(x) = "Tell me about ${x}"
   def helper(x) {
     return "${x}"

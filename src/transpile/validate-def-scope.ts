@@ -11,12 +11,16 @@ import { validateDefConfig } from "./validate-config";
 import { annotationName, checkTypedReturn, checkUntypedScalarReturn, constLiteralType, matchRecordType, unwrapOptional } from "./validate-const-type";
 // Re-exported so `validate.ts` reaches it through an already-imported module (fan-out cap).
 export { moduleConstTypes } from "./validate-const-type";
+import { validateEnvClause } from "./validate-env-clause";
+export { validateEnvClause } from "./validate-env-clause";
 import {
   DEF_SCOPE,
   localDeclName,
   localSymFromDecl,
+  nameCollisionMessage,
   refCtxWithLocals,
   validateStep,
+  type Binding,
   type LocalSym,
   type ValidatorCtx,
 } from "./validate-step";
@@ -27,18 +31,18 @@ import {
 // walking `StepDef[]` in the validator. Each `if` / `else` / `for` / `catch` /
 // `recover` body is its own lexical scope: a nested `script` / `def` / `prompt`
 // / `const` / capture / iterator is visible only inside the body that declares
-// it and only after its declaration, and may shadow an enclosing binding for
-// the rest of that body. This replaces the old flat-list walk, which hoisted
-// every in-branch declaration to the whole def and so accepted a `run` /
-// `${…}` after a branch that would be undefined when the branch was not taken.
+// it and only after its declaration. No binding reuses a name visible at its
+// declaration point (no shadowing; `E_VALIDATE`). This replaces the old
+// flat-list walk, which hoisted every in-branch declaration to the whole def and
+// so accepted a `run` / `${…}` after a branch that would be undefined when the
+// branch was not taken.
 
 /**
  * Per-module immutable context handed to {@link validateDef}. `baseCtx` is a
  * {@link ValidatorCtx} minus the fields that vary per step / per lexical scope.
- * `moduleScripts` is the module-level script set — a nested decl may shadow one,
- * a `const` / capture may not. `resolvePromptReturnType` resolves a
- * module-level named prompt's `returns` record type (nested prompts resolve from
- * the scope first).
+ * `moduleNames` is the module's top-level names, which no def-level binding may
+ * reuse. `resolvePromptReturnType` resolves a module-level named prompt's
+ * `returns` record type (nested prompts resolve from the scope first).
  */
 export type BaseDefCtx = Omit<
   ValidatorCtx,
@@ -47,7 +51,7 @@ export type BaseDefCtx = Omit<
 
 export interface DefScopeModuleCtx {
   baseCtx: BaseDefCtx;
-  moduleScripts: Set<string>;
+  moduleNames: Map<string, Binding>;
   /** Module-level record / array literal consts (name → type), visible in every def. */
   moduleConstTypes: Map<string, TypeExpr>;
   resolvePromptReturnType: (ref: string) => TypeExpr | undefined;
@@ -61,7 +65,7 @@ export interface DefScopeModuleCtx {
  * One lexical block scope. A def body is the root scope; each `if` / `else` /
  * `for` / `catch` / `recover` body is a child. Every field holds only what THIS
  * scope introduced so far (sequential); the "visible at a step" set is the union
- * up the parent chain, with an inner scope shadowing an ancestor.
+ * up the parent chain (a name is bound at most once along it).
  */
 interface LexScope {
   parent?: LexScope;
@@ -75,8 +79,8 @@ interface LexScope {
   optionalTypes: Map<string, TypeExpr>;
   /** Definite `number`-typed names declared so far (valid as an array `[index]`). */
   numberVars: Set<string>;
-  /** Rebind-conflict bindings introduced in this scope (params, consts, captures, decls, iterators). */
-  bindings: Map<string, { kind: string; line: number }>;
+  /** Binding sites introduced in this scope (params, consts, captures, decls, iterators, catch / fold bindings). */
+  bindings: Map<string, Binding>;
   /** `const`s declared later in this scope, not yet reached (forward-reference set). */
   pending: Set<string>;
 }
@@ -118,23 +122,17 @@ function flatPending(scope: LexScope): Set<string> {
   return out;
 }
 
-/** Merge a map-valued field up the chain, inner scope (leaf) winning on a name clash. */
-function flatLocals(scope: LexScope): Map<string, LocalSym> {
-  const out = new Map<string, LocalSym>();
+/** Merge a map-valued field up the chain (a name is bound at most once along it). */
+function flatMap<V>(scope: LexScope, key: "locals" | "recordTypes" | "optionalTypes" | "bindings"): Map<string, V> {
+  const out = new Map<string, V>();
   for (let c: LexScope | undefined = scope; c; c = c.parent) {
-    for (const [k, v] of c.locals) if (!out.has(k)) out.set(k, v);
+    for (const [k, v] of c[key] as Map<string, V>) if (!out.has(k)) out.set(k, v);
   }
   return out;
 }
 
-/** Merge a type map up the chain (`recordTypes` / `optionalTypes`), inner scope winning on a name clash. */
-function flatTypes(scope: LexScope, key: "recordTypes" | "optionalTypes"): Map<string, TypeExpr> {
-  const out = new Map<string, TypeExpr>();
-  for (let c: LexScope | undefined = scope; c; c = c.parent) {
-    for (const [k, v] of c[key]) if (!out.has(k)) out.set(k, v);
-  }
-  return out;
-}
+const flatLocals = (scope: LexScope): Map<string, LocalSym> => flatMap(scope, "locals");
+const flatTypes = (scope: LexScope, key: "recordTypes" | "optionalTypes"): Map<string, TypeExpr> => flatMap(scope, key);
 
 const flatRecordTypes = (scope: LexScope): Map<string, TypeExpr> => flatTypes(scope, "recordTypes");
 const flatOptionalTypes = (scope: LexScope): Map<string, TypeExpr> => flatTypes(scope, "optionalTypes");
@@ -164,17 +162,11 @@ function bindTypedValue(sc: LexScope, name: string, t: TypeExpr | undefined): vo
   if (isDefiniteNumber(t)) sc.numberVars.add(name);
 }
 
-function bindingInChain(scope: LexScope, name: string): boolean {
-  for (let c: LexScope | undefined = scope; c; c = c.parent) {
-    if (c.bindings.has(name)) return true;
-  }
-  return false;
-}
-
 /**
  * Validate one def (top-level or nested) as its own lexical root scope. Nested
  * defs recurse with the enclosing visible identifiers (closure over params /
- * `const`s declared before the nested `def`) and the visible nested decls.
+ * `const`s declared before the nested `def`), the visible nested decls, and the
+ * enclosing binding sites (none of which a binding inside may reuse).
  */
 export function validateDef(
   def: Def,
@@ -183,12 +175,12 @@ export function validateDef(
   inheritedLocals: Map<string, LocalSym>,
   /** A `*.test.jh` block: a `const` from an optional path must coalesce (`?? <default>`). */
   definiteConsts = false,
-  /** A nested def's view of the enclosing names' types, snapshot at the `def` line (the runtime binds them typed). */
-  inheritedTypes?: Pick<LexScope, "recordTypes" | "optionalTypes" | "numberVars">,
+  /** A nested def's view of the enclosing names' types and binding sites, snapshot at the `def` line (the runtime binds them typed). */
+  inheritedTypes?: Pick<LexScope, "recordTypes" | "optionalTypes" | "numberVars" | "bindings">,
   /** A `mock def` body carries its real def's types pre-expanded; this keeps the real return type's name in messages. */
   returnTypeLabel?: string,
 ): void {
-  const { baseCtx, moduleScripts, moduleConstTypes, resolvePromptReturnType, resolveScriptReturnType, resolveDefReturnType, resolveDefReturnOptional } = mod;
+  const { baseCtx, moduleNames, moduleConstTypes, resolvePromptReturnType, resolveScriptReturnType, resolveDefReturnType, resolveDefReturnOptional } = mod;
   const diag = baseCtx.diag;
   const filePath = baseCtx.ast.filePath;
   const typeWorld = baseCtx.typeWorld;
@@ -210,38 +202,21 @@ export function validateDef(
     }
   }
 
-  // Non-throwing rebind report: record the diagnostic but keep validating, so a
-  // rebind never suppresses the rest of the def and the collector sees the full
-  // set. `allowModuleShadow` skips the module-script collision (a nested decl
-  // may shadow one; a `const` / capture may not).
-  const checkBinding = (
-    scope: LexScope,
-    name: string,
-    kind: string,
-    loc: { line: number; col: number },
-    allowModuleShadow: boolean,
-  ): void => {
-    const prev = scope.bindings.get(name);
-    if (prev) {
-      diag.add({
-        file: filePath,
-        line: loc.line,
-        col: loc.col,
-        code: "E_VALIDATE",
-        message: `cannot rebind immutable name "${name}"; already bound as ${prev.kind} at ${filePath}:${prev.line}`,
-        fatal: false,
-      });
-    } else if (!allowModuleShadow && moduleScripts.has(name)) {
-      diag.add({
-        file: filePath,
-        line: loc.line,
-        col: loc.col,
-        code: "E_VALIDATE",
-        message: `cannot rebind immutable name "${name}"; already bound as script in this module`,
-        fatal: false,
-      });
-    }
-    scope.bindings.set(name, { kind, line: loc.line });
+  // Every binding site visible at `scope`: the enclosing def's (a nested def's
+  // snapshot at its `def` line), then this def's scope chain. The module's
+  // top-level names are visible too, looked up last in `visibleBinding`.
+  const visibleBindings = (scope: LexScope): Map<string, Binding> =>
+    new Map([...(inheritedTypes?.bindings ?? []), ...flatMap<Binding>(scope, "bindings")]);
+  const visibleBinding = (scope: LexScope, name: string): Binding | undefined =>
+    visibleBindings(scope).get(name) ?? moduleNames.get(name);
+
+  // No shadowing: a binding whose name is already visible is `E_VALIDATE` at the
+  // new binding. Non-throwing, so the collector sees the full set; `bind` false
+  // only checks (a nested prompt's parameters live in its own body).
+  const checkBinding = (scope: LexScope, name: string, kind: string, loc: { line: number; col: number }, bind = true): void => {
+    const prev = visibleBinding(scope, name);
+    if (prev) diag.add({ file: filePath, line: loc.line, col: loc.col, code: "E_VALIDATE", message: nameCollisionMessage(name, prev, filePath), fatal: false });
+    if (bind) scope.bindings.set(name, { kind, line: loc.line });
   };
 
   const stepCtx = (scope: LexScope, recoverBindings: Set<string> | undefined): ValidatorCtx => {
@@ -256,6 +231,7 @@ export function validateDef(
       resolveCallType: (ref) => callRecordType(ref, scope),
       resolvePromptType: (e) => promptRecordType(e, scope),
       forwardConsts: flatPending(scope),
+      bindingOf: (name) => visibleBinding(scope, name),
       refCtx,
       localScripts: refCtx.localScripts,
       localDefs: refCtx.localDefs,
@@ -284,8 +260,7 @@ export function validateDef(
   // typed script or typed def: a nested script / def resolves from the visible
   // scope (so a `returns` script or `: T` def declared inside a branch types
   // `c.field` only there), then the module-level / imported resolvers. A prompt
-  // local shadowing the name, or an untyped script / def, is `undefined` (its
-  // result stays a string).
+  // local, or an untyped script / def, is `undefined` (its result stays a string).
   const callRecordType = (ref: string, scope: LexScope): TypeExpr | undefined => {
     const local = flatLocals(scope).get(ref);
     if (local) {
@@ -351,7 +326,7 @@ export function validateDef(
       if (s.type === "trivia") continue;
 
       if (s.type === "const") {
-        checkBinding(scope, s.name, "const", s.loc, false);
+        checkBinding(scope, s.name, "const", s.loc);
         // A `const` is visible in its own RHS (self-reference behavior unchanged).
         scope.vars.add(s.name);
         scope.pending.delete(s.name);
@@ -422,9 +397,7 @@ export function validateDef(
 
       if (s.type === "local_decl") {
         const name = localDeclName(s.decl);
-        // A nested decl MAY shadow a module-level script/def/prompt, so the
-        // module-script collision check is skipped (unlike a `const`).
-        checkBinding(scope, name, s.decl.kind, s.loc, true);
+        checkBinding(scope, name, s.decl.kind, s.loc);
         // A nested def / prompt body closes over the enclosing names visible at
         // this declaration point (an enclosing `catch` / `recover` binding too, as
         // the runtime's snapshot holds it) — snapshot them before registering the decl.
@@ -436,8 +409,15 @@ export function validateDef(
           // sibling declared later therefore stays an unknown-local error.
           const selfLocals = flatLocals(scope);
           selfLocals.set(name, localSymFromDecl(s.decl));
-          validateDef(s.decl.def, mod, inheritedKnownVars, selfLocals, false, { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope), numberVars: flatNumberVars(scope) });
-        } else if (s.decl.kind === "prompt") {
+          validateDef(s.decl.def, mod, inheritedKnownVars, selfLocals, false, { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope), numberVars: flatNumberVars(scope), bindings: visibleBindings(scope) });
+        } else {
+          // A nested script / prompt `env { }` reads only consts visible here.
+          const decl = s.decl.kind === "prompt" ? s.decl.prompt : s.decl.script;
+          const view = { recordTypes: flatRecordTypes(scope), optionalTypes: flatOptionalTypes(scope), pending: flatPending(scope) };
+          validateEnvClause(diag, decl.env, { ast: baseCtx.ast, line: s.loc.line, ...view, localBinding: (n) => visibleBindings(scope).get(n) });
+        }
+        if (s.decl.kind === "prompt") {
+          for (const p of s.decl.prompt.params) checkBinding(scope, p, "parameter", s.loc, false);
           validatePromptDefBody(diag, filePath, s.decl.prompt, inheritedKnownVars, typeWorld);
         } else if (s.decl.kind === "script") {
           // A nested `script … returns T` validates its returns like a module one.
@@ -452,7 +432,7 @@ export function validateDef(
       if (s.type === "exec") {
         if (s.captureName) {
           const captureLoc = execBodyLoc(s.body) ?? s.loc;
-          checkBinding(scope, s.captureName, "capture", captureLoc, false);
+          checkBinding(scope, s.captureName, "capture", captureLoc);
           scope.vars.add(s.captureName);
           if (s.body.kind === "prompt") {
             const recType = promptRecordType(s.body, scope);
@@ -463,14 +443,13 @@ export function validateDef(
           }
         }
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
-        if (s.catch) {
-          const catchSteps = "single" in s.catch ? [s.catch.single] : s.catch.block;
+        for (const [kind, handler] of [["catch", s.catch], ["recover", s.recover]] as const) {
+          if (!handler) continue;
+          const body = childScope(scope);
+          checkBinding(body, handler.bindings.failure, `${kind} binding`, s.loc);
           // An enclosing `catch` / `recover` binding stays visible in a nested one.
-          descend(catchSteps, childScope(scope), new Set([...(recoverBindings ?? []), s.catch.bindings.failure]), returnCheck);
-        }
-        if (s.recover) {
-          const recoverSteps = "single" in s.recover ? [s.recover.single] : s.recover.block;
-          descend(recoverSteps, childScope(scope), new Set([...(recoverBindings ?? []), s.recover.bindings.failure]), returnCheck);
+          const handlerSteps = "single" in handler ? [handler.single] : handler.block;
+          descend(handlerSteps, body, new Set([...(recoverBindings ?? []), handler.bindings.failure]), returnCheck);
         }
         continue;
       }
@@ -487,19 +466,9 @@ export function validateDef(
         // Source var resolves in the enclosing scope; the iterator lives only in
         // the loop body.
         diag.capture(() => validateStep(s, stepCtx(scope, recoverBindings)));
-        if (bindingInChain(scope, s.iterVar)) {
-          diag.add({
-            file: filePath,
-            line: s.loc.line,
-            col: s.loc.col,
-            code: "E_VALIDATE",
-            message: `for loop iterator "${s.iterVar}" conflicts with an existing binding`,
-            fatal: false,
-          });
-        }
         const body = childScope(scope);
+        checkBinding(body, s.iterVar, "loop iterator", s.loc);
         body.vars.add(s.iterVar);
-        body.bindings.set(s.iterVar, { kind: "loop_iterator", line: s.loc.line });
         // An array source types the iterator with the element type: a record or
         // array element is a record binding (field access / nested `for` checked),
         // and an enum element keeps its enum type for `if` / `match` literal
@@ -573,7 +542,7 @@ export function validateDef(
 
   /** Bind a fold's `acc` / `x` into its body scope (vars + rebind map + record / number type). */
   const bindFoldVar = (sc: LexScope, name: string, type: TypeExpr | undefined, loc: { line: number; col: number }): void => {
-    checkBinding(sc, name, "fold binding", loc, false);
+    checkBinding(sc, name, "fold binding", loc);
     sc.vars.add(name);
     if (type?.kind === "enum") sc.recordTypes.set(name, type);
     else bindTypedValue(sc, name, type);
@@ -587,12 +556,11 @@ export function validateDef(
   // An optional parameter (`def greet(name: string?)`) is a `T?` source instead: its
   // definite type seeds `optionalTypes` (any kind), so a bare use in the body needs
   // `??` and the optional-value helpers treat it exactly like an optional capture.
-  // Module record / array consts are record bindings in every def, unless a
-  // parameter of the same name shadows them.
-  const notParam = (e: [string, unknown] | string): boolean => !def.params.includes(typeof e === "string" ? e : e[0]);
-  const paramRecordTypes = new Map([...moduleConstTypes, ...(inheritedTypes?.recordTypes ?? [])].filter(notParam));
-  const paramOptionalTypes = new Map([...(inheritedTypes?.optionalTypes ?? [])].filter(notParam));
-  const paramNumberVars = new Set([...(inheritedTypes?.numberVars ?? [])].filter(notParam));
+  // Module record / array consts are record bindings in every def (no parameter
+  // reuses a module or enclosing name).
+  const paramRecordTypes = new Map([...moduleConstTypes, ...(inheritedTypes?.recordTypes ?? [])]);
+  const paramOptionalTypes = new Map(inheritedTypes?.optionalTypes ?? []);
+  const paramNumberVars = new Set(inheritedTypes?.numberVars ?? []);
   for (const [p, slot] of Object.entries(def.paramTypes ?? {})) {
     const { type: t, optional } = unwrapOptional(slot);
     const expanded = expandType(t, filePath, typeWorld);
@@ -617,9 +585,10 @@ export function validateDef(
     recordTypes: paramRecordTypes,
     optionalTypes: paramOptionalTypes,
     numberVars: paramNumberVars,
-    bindings: new Map(def.params.map((p) => [p, { kind: "parameter", line: def.loc.line }])),
+    bindings: new Map(),
     pending: new Set(),
   };
+  for (const p of def.params) checkBinding(root, p, "parameter", def.loc);
 
   // Parameter defaults (`name: T = default`): each default is read by the shared
   // reader and must be assignable to the parameter's declared type; a bare-name

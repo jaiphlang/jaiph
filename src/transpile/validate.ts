@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolveScriptImportPath } from "./resolve";
 import { Diagnostics } from "../diagnostics";
 import type { jaiphModule } from "../types";
 import type { TypeExpr } from "../prompt-schema";
@@ -10,9 +10,10 @@ import {
   resolveDefReturnSpec,
   resolvePromptDef,
   resolveScriptDef,
+  moduleBindings,
   validateRef,
 } from "./validate-step";
-import { validateDef, moduleConstTypes, type DefScopeModuleCtx } from "./validate-def-scope";
+import { validateDef, moduleConstTypes, validateEnvClause, type DefScopeModuleCtx } from "./validate-def-scope";
 import { validateConfigInto } from "./validate-config";
 import { validateTestBlocks } from "./validate-tests";
 import {
@@ -26,10 +27,6 @@ import {
   validateScriptReturns,
   validateTypeDecls,
 } from "./validate-prompt-def";
-
-export function resolveScriptImportPath(fromFile: string, importPath: string): string {
-  return resolve(dirname(fromFile), importPath);
-}
 
 /**
  * Legacy throwing entry. Builds a `Diagnostics` collector internally and
@@ -257,13 +254,19 @@ export function validateModuleInto(
 
   const modCtx: DefScopeModuleCtx = {
     baseCtx,
-    moduleScripts: localScripts,
+    moduleNames: moduleBindings(ast),
     moduleConstTypes: moduleConstTypes(diag, ast, typeWorld),
     resolvePromptReturnType,
     resolveScriptReturnType,
     resolveDefReturnType,
     resolveDefReturnOptional,
   };
+
+  // An `env { }` const path on a module script / `import script` / prompt reads
+  // a module const declared before the declaration (or the module record).
+  for (const decl of [...ast.scripts, ...(ast.scriptImports ?? []), ...(ast.prompts ?? [])]) {
+    validateEnvClause(diag, decl.env, { ast, line: decl.loc.line, recordTypes: modCtx.moduleConstTypes });
+  }
 
   for (const workflow of ast.defs) {
     validateDef(workflow, modCtx, new Set(), new Map());

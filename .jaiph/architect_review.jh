@@ -83,8 +83,8 @@ def review_one_header(header) {
     const updated_description = common.rest_lines_str(packed)
     const body_file = jaiph_review_body_file()
     common.mkdir_p_simple(common.jaiph_tmp_dir())
-    common.str_equals(verdict, "dev-ready") catch (err) {
-      common.arg_nonempty(updated_description) catch (err) {
+    common.str_equals(verdict, "dev-ready") catch (eq_err) {
+      common.arg_nonempty(updated_description) catch (desc_err) {
         fail "needs-work requires a non-empty updated_description (questions for the author)."
       }
       stdin "${updated_description}" -> common.save_string_to_file(body_file)
@@ -92,7 +92,7 @@ def review_one_header(header) {
       log "Needs work (description updated): ${header}"
       return ""
     }
-    common.arg_nonempty(updated_description) catch (err) {
+    common.arg_nonempty(updated_description) catch (desc_err) {
       queue.mark_task_dev_ready(header)
       log "Marked dev-ready: ${header}"
       return ""

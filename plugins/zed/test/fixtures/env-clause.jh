@@ -1,0 +1,22 @@
+# env { } on a script and on a named prompt, next to a leftover `use` list.
+const db = { name: "app", host: "localhost" }
+
+script migrate env {
+  DATABASE_URL: "postgres://${host.DB_USER}:${host.DB_PASSWORD}@${db.host}/${db.name}"
+} = 'psql "$DATABASE_URL" -f migrate.sql'
+
+script connect env { DATABASE_URL: host.DB_URL } = 'psql "$DATABASE_URL"'
+
+# A leftover flat `use` list (E_PARSE since env { } replaced it); never a clause keyword.
+script flat use GITHUB_TOKEN NPM_TOKEN = 'gh pr list'
+
+prompt work(task) env {
+  ANTHROPIC_API_KEY: host.ANTHROPIC_API_KEY_WORK
+  GITHUB_TOKEN
+} = """
+  ${task}
+"""
+
+export def main() {
+  connect()
+}

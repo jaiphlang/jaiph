@@ -55,7 +55,10 @@ function grammarBody(): { lines: string[]; text: string } {
 // decimal) — a token definition, not a semantic table.
 // 387 -> 388: the `opt_type` production (`type_expr [ "?" ]`), the one place
 // `T?` is defined for fields, parameters, def returns and fold accumulators.
-const GRAMMAR_BODY_CAP = 388;
+// 388 -> 396: the `env_clause` / `env_entry` / `env_binding` / `sep` productions
+// (the block spelling of `use`) and one paragraph of their E_PARSE rules; the
+// meaning of a binding lives in language.md#the-env-clause.
+const GRAMMAR_BODY_CAP = 396;
 
 test("docs-split: grammar.md body is at most 380 lines (semantic tables removed)", () => {
   const { lines } = grammarBody();

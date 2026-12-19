@@ -111,11 +111,11 @@ This skill is published independently of the Jaiph repository. Open the absolute
 - JSON-quoting a `string` argument on `jaiph run` (a `string` / `string?` / string-enum parameter takes the raw command-line text, so write `jaiph run f.jh hello`, not `'"hello"'`; only `number`, `boolean`, record, and array arguments are JSON) — see [https://jaiph.org/reference/cli](https://jaiph.org/reference/cli).
 - Using an optional value without `??` (reading a `T?` field, binding, or return bare is `E_VALIDATE`; write `<expr> ?? <default>`, where the default is a literal or a bare name) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Looping with `for` just to reach one element by position — index it directly with `xs[i] ?? <default>` (indexing is optional) or take the count with `xs.length` — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
-- Capturing without `const`, or rebinding an immutable name — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
+- Capturing without `const`, or reusing a name that is already visible (no shadowing) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - `$name`, `$(…)`, or `${var:-default}` in an orchestration string instead of a script body — use `${name}` for a reference, or `\$` for a literal `$` (`\${HOME}`, `cost \$5`) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Interpolating a prompt result into shell code instead of passing it through argv or `stdin` — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
 - Not forwarding a parameter to a called def (`impl(task)`, not `impl()`) — see [https://jaiph.org/reference/language](https://jaiph.org/reference/language).
-- Requesting a host env key without a `use` clause plus a matching `--env` grant — see [https://jaiph.org/reference/env-vars](https://jaiph.org/reference/env-vars).
+- Requesting a host env key without an `env { … }` clause plus a matching `--env` grant — see [https://jaiph.org/reference/env-vars](https://jaiph.org/reference/env-vars).
 - Leaving any prompt path unmocked in a `*.test.jh` file — see [https://jaiph.org/how-to/testing](https://jaiph.org/how-to/testing).
 
 ## Related

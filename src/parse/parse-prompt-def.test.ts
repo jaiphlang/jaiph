@@ -11,16 +11,16 @@ function roundtrip(src: string): string {
   return emitModule(ast, trivia);
 }
 
-test("parse: named prompt with params + use + single-line body", () => {
+test("parse: named prompt with params + env + single-line body", () => {
   const ast = parsejaiph(
-    'prompt analyze_ci(log) use GITHUB_TOKEN = "Look at ${log}"\n',
+    'prompt analyze_ci(log) env { GITHUB_TOKEN } = "Look at ${log}"\n',
     "t.jh",
   );
   assert.equal(ast.prompts?.length, 1);
   const p = ast.prompts![0];
   assert.equal(p.name, "analyze_ci");
   assert.deepEqual(p.params, ["log"]);
-  assert.deepEqual(p.use, ["GITHUB_TOKEN"]);
+  assert.deepEqual(p.env?.map((e) => e.name), ["GITHUB_TOKEN"]);
   assert.equal(p.raw, '"Look at ${log}"');
 });
 
@@ -41,8 +41,8 @@ test("parse: named prompt triple-quoted body with returns and zero params", () =
   assert.equal(printType(p.returns!), "{ summary: string }");
 });
 
-test("round-trip: single-line named prompt with use", () => {
-  const src = 'prompt analyze_ci(log) use GITHUB_TOKEN = "Look at ${log}"\n';
+test("round-trip: single-line named prompt with env", () => {
+  const src = 'prompt analyze_ci(log) env { GITHUB_TOKEN } = "Look at ${log}"\n';
   assert.equal(roundtrip(src), src);
 });
 
@@ -72,7 +72,7 @@ test("round-trip: export prompt and a named invocation inside a def", () => {
 
 test("round-trip: parse → format → parse → format converges", () => {
   const src = [
-    'prompt analyze_ci(log) use GITHUB_TOKEN NPM_TOKEN = "CI: ${log}"',
+    'prompt analyze_ci(log) env { GITHUB_TOKEN, NPM_TOKEN } = "CI: ${log}"',
     "",
     "export def main() {",
     "  const log = \"x\"",
@@ -98,13 +98,13 @@ test("parse: E_PARSE on non-string body (identifier is step-only sugar)", () => 
   );
 });
 
-test("parse: named prompt use rejects audit-chain keys (E_ENV_RESERVED)", () => {
+test("parse: named prompt env rejects audit-chain keys (E_ENV_RESERVED)", () => {
   assert.throws(
-    () => parsejaiph('prompt p() use JAIPH_CHAIN_KEY = "x"\n', "t.jh"),
+    () => parsejaiph('prompt p() env { JAIPH_CHAIN_KEY } = "x"\n', "t.jh"),
     /E_ENV_RESERVED/,
   );
   assert.throws(
-    () => parsejaiph('prompt p() use JAIPH_RUN_SUMMARY_FILE = "x"\n', "t.jh"),
+    () => parsejaiph('prompt p() env { JAIPH_RUN_SUMMARY_FILE } = "x"\n', "t.jh"),
     /E_ENV_RESERVED/,
   );
 });

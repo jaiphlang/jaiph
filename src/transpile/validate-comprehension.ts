@@ -9,7 +9,7 @@ import { isBooleanType, resolveForSource } from "./validate-field-path";
 import { optionalUseMessage, resolveSourceInfo, validateCoalesce } from "./validate-step-helpers";
 import { validateCondition } from "./validate-condition";
 export { validateCondition };
-import type { ValidatorCtx } from "./validate-step-ctx";
+import { nameCollisionMessage, type ValidatorCtx } from "./validate-step-ctx";
 
 /**
  * Validate a list comprehension: the source must be an array (reusing the `for`
@@ -24,7 +24,10 @@ export function validateComprehension(
   validateValue: (v: Expr, loc: { line: number; col: number }, ctx: ValidatorCtx) => void,
 ): void {
   const elementType = resolveComprehensionSource(expr, ctx);
-  const childCtx = comprehensionChildCtx(ctx, expr.iterVar, elementType);
+  // No shadowing: the loop variable may not reuse a name visible here.
+  const prev = ctx.bindingOf?.(expr.iterVar);
+  if (prev) ctx.diag.error(ctx.ast.filePath, expr.loc.line, expr.loc.col, "E_VALIDATE", nameCollisionMessage(expr.iterVar, prev, ctx.ast.filePath));
+  const childCtx = comprehensionChildCtx(ctx, expr, elementType);
   // The filter is the `if` grammar with the loop variable in scope (calls included).
   if (expr.filter) validateCondition(expr.filter, expr.sourceLoc, childCtx, validateValue);
   validateValue(expr.element, expr.loc, childCtx);
@@ -58,8 +61,11 @@ function resolveComprehensionSource(
   return src.element;
 }
 
-/** A child context that binds the comprehension loop variable to its element type. */
-function comprehensionChildCtx(ctx: ValidatorCtx, iterVar: string, el: TypeExpr | undefined): ValidatorCtx {
+/** A child context that binds the comprehension loop variable to its element type (and binding site). */
+function comprehensionChildCtx(ctx: ValidatorCtx, expr: Extract<Expr, { kind: "comprehension" }>, el: TypeExpr | undefined): ValidatorCtx {
+  const iterVar = expr.iterVar;
+  const site = { kind: "comprehension variable", line: expr.loc.line };
+  const bindingOf = (name: string) => (name === iterVar ? site : ctx.bindingOf?.(name));
   const knownVars = new Set(ctx.knownVars);
   knownVars.add(iterVar);
   const recordTypes = new Map(ctx.recordTypes);
@@ -71,5 +77,5 @@ function comprehensionChildCtx(ctx: ValidatorCtx, iterVar: string, el: TypeExpr 
     recordTypes.set(iterVar, el);
   }
   if (el && el.kind === "scalar" && el.type === "number") numberVars.add(iterVar);
-  return { ...ctx, knownVars, recordTypes, numberVars };
+  return { ...ctx, knownVars, recordTypes, numberVars, bindingOf };
 }

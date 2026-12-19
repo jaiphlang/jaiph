@@ -71,14 +71,14 @@ test("same-named module scripts with different `use`: each body sees only its ow
     // Both modules declare `script show`, each with a different `use` key, each
     // echoing BOTH keys so a cross-leak would show up.
     writeFile(root, "zlib.jh", [
-      "export script show use LIB_TOKEN = 'printf \"L=[${LIB_TOKEN:-unset}|${ENTRY_TOKEN:-unset}]\" > \"$JAIPH_WORKSPACE/lib_show.txt\"'",
+      "export script show env { LIB_TOKEN } = 'printf \"L=[${LIB_TOKEN:-unset}|${ENTRY_TOKEN:-unset}]\" > \"$JAIPH_WORKSPACE/lib_show.txt\"'",
       "export def lib_show() {",
       "  show()",
       "}",
     ]);
     const entry = writeFile(root, "entry.jh", [
       'import "zlib.jh" as zlib',
-      "script show use ENTRY_TOKEN = 'printf \"E=[${ENTRY_TOKEN:-unset}|${LIB_TOKEN:-unset}]\" > \"$JAIPH_WORKSPACE/entry_show.txt\"'",
+      "script show env { ENTRY_TOKEN } = 'printf \"E=[${ENTRY_TOKEN:-unset}|${LIB_TOKEN:-unset}]\" > \"$JAIPH_WORKSPACE/entry_show.txt\"'",
       "export def main() {",
       "  zlib.lib_show()",
       "  show()",

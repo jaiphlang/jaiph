@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
-# Contract: named prompts (prompt name(params) [use KEY] = body).
+# Contract: named prompts (prompt name(params) [env { KEY }] = body).
 #  - `prompt name(args)` invokes the named prompt; `${param}` interpolates in
 #    the body (observed via a custom agent that echoes its stdin);
-#  - `use KEY` + `--env KEY` injects the granted host key into that
+#  - `env { KEY }` + `--env KEY` injects the granted host key into that
 #    invocation's agent subprocess, while an anonymous prompt stays sterile;
-#  - `jaiph run` pre-flights the named-prompt `use` key (E_ENV_MISSING when
+#  - `jaiph run` pre-flights the named-prompt `env { }` key (E_ENV_MISSING when
 #    ungranted);
 #  - `run name()` on a named prompt is E_VALIDATE.
 
@@ -32,7 +32,7 @@ AGENT_EOF
 chmod 755 "${AGENT}"
 
 e2e::file "named.jh" <<'EOF'
-prompt privileged(x) use GH_TOKEN = "priv ${x}"
+prompt privileged(x) env { GH_TOKEN } = "priv ${x}"
 
 export def main() {
   const x = "arg-value"
@@ -42,7 +42,7 @@ export def main() {
 }
 EOF
 
-e2e::section "named prompt: interpolation + use GH_TOKEN reaches the agent; anonymous stays sterile"
+e2e::section "named prompt: interpolation + env { GH_TOKEN } reaches the agent; anonymous stays sterile"
 
 named_out="$(GH_TOKEN=e2e-gh-secret JAIPH_AGENT_BACKEND=cursor JAIPH_AGENT_COMMAND="${AGENT}" \
   e2e::run "named.jh" --env GH_TOKEN)"
@@ -53,19 +53,19 @@ e2e::assert_contains "${named_out}" "priv arg-value" \
   "named prompt interpolates \${x} in the body"
 # The secret value appears only where GH_TOKEN crossed — i.e. the named prompt.
 e2e::assert_contains "${named_out}" "GH=[e2e-gh-secret]" \
-  "named prompt use GH_TOKEN + --env reaches the agent child env"
+  "named prompt env { GH_TOKEN } + --env reaches the agent child env"
 # The anonymous prompt in the same def sees GH_TOKEN unset (named got the secret).
 e2e::assert_contains "${named_out}" "GH=[<unset>]" \
   "anonymous prompt in the same def does not receive GH_TOKEN"
 
-e2e::section "named prompt use without --env fails pre-flight"
+e2e::section "named prompt env without --env fails pre-flight"
 
 missing_out=""
 if missing_out="$(GH_TOKEN=e2e-gh-secret JAIPH_AGENT_BACKEND=cursor JAIPH_AGENT_COMMAND="${AGENT}" \
   e2e::run "named.jh" 2>&1)"; then
-  e2e::fail "named prompt: run should abort when a use key was not granted with --env"
+  e2e::fail "named prompt: run should abort when an env key was not granted with --env"
 fi
-e2e::assert_contains "${missing_out}" "E_ENV_MISSING" "named prompt: ungranted use key aborts with E_ENV_MISSING"
+e2e::assert_contains "${missing_out}" "E_ENV_MISSING" "named prompt: ungranted env key aborts with E_ENV_MISSING"
 e2e::assert_contains "${missing_out}" "prompt privileged" "named prompt: E_ENV_MISSING names the prompt"
 e2e::assert_contains "${missing_out}" "uses GH_TOKEN" "named prompt: E_ENV_MISSING names the requested key"
 
@@ -88,4 +88,4 @@ e2e::assert_contains "${run_prompt_out}" "E_VALIDATE" "run-on-prompt: rejected w
 e2e::assert_contains "${run_prompt_out}" 'prompt "classify" cannot be called as a script or def' \
   "run-on-prompt: message steers to prompt classify(...)"
 
-e2e::pass "named prompt use/env, interpolation, preflight, and run-rejection contracts hold"
+e2e::pass "named prompt env, interpolation, preflight, and run-rejection contracts hold"
