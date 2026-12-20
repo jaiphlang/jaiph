@@ -21,6 +21,7 @@ script git_push_head = '''
     git push -u origin HEAD
   fi
 '''
+
 export def in_git_repo() {
   git_mark_workspace_safe()
   git_inside_worktree() catch (err) {

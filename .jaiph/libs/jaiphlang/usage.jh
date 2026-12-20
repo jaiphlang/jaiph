@@ -1,6 +1,14 @@
 #!/usr/bin/env jaiph
 
-import script "./usage.py" as read use ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN CURSOR_API_KEY OPENAI_API_KEY JAIPH_USAGE_CLAUDE_CMD JAIPH_USAGE_CURSOR_CMD JAIPH_USAGE_TIMEOUT returns types.Usage
+import script "./usage.py" as read env {
+  ANTHROPIC_API_KEY
+  CLAUDE_CODE_OAUTH_TOKEN
+  CURSOR_API_KEY
+  OPENAI_API_KEY
+  JAIPH_USAGE_CLAUDE_CMD
+  JAIPH_USAGE_CURSOR_CMD
+  JAIPH_USAGE_TIMEOUT
+} returns types.Usage
 import "./usage_types.jh" as types
 
 #

@@ -11,7 +11,7 @@
 #   jaiph run --env GITHUB_TOKEN .jaiph/libs/jaiphlang/gh_actions.jh wait my-branch
 #   jaiph run --env GITHUB_TOKEN .jaiph/libs/jaiphlang/gh_actions.jh pull "" abc123 .jaiph/tmp/ci.log
 #
-import script "./gh_actions.sh" as gh use GITHUB_TOKEN
+import script "./gh_actions.sh" as gh env { GITHUB_TOKEN }
 
 export def token_set() {
   gh("require-token")

@@ -14,7 +14,11 @@
 #
 import "./usage.jh" as usage
 
-script write_standin use JAIPH_USAGE_CLAUDE_CMD JAIPH_USAGE_CURSOR_CMD JAIPH_USAGE_TIMEOUT = '''
+script write_standin env {
+  JAIPH_USAGE_CLAUDE_CMD
+  JAIPH_USAGE_CURSOR_CMD
+  JAIPH_USAGE_TIMEOUT
+} = '''
   if [ -z "${JAIPH_USAGE_CLAUDE_CMD:-}" ] || [ -z "${JAIPH_USAGE_CURSOR_CMD:-}" ] || [ -z "${JAIPH_USAGE_TIMEOUT:-}" ]; then
     echo "usage.test.jh needs the stand-in commands granted; see its header" >&2
     exit 1
