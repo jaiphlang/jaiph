@@ -1157,12 +1157,15 @@
 
         measureDrift();
         apply();
-        var img = logo.querySelector("img");
-        if (img && !img.complete) {
-            img.addEventListener("load", function () {
-                measureDrift();
-                apply();
-            });
+        // Light and dark mode each show their own image; re-measure when either loads.
+        var imgs = logo.querySelectorAll("img");
+        for (var i = 0; i < imgs.length; i++) {
+            if (!imgs[i].complete) {
+                imgs[i].addEventListener("load", function () {
+                    measureDrift();
+                    apply();
+                });
+            }
         }
         window.addEventListener("scroll", onScroll, { passive: true });
         window.addEventListener("resize", function () {

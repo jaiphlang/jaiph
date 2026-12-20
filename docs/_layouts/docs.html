@@ -10,7 +10,7 @@
         content="Jaiph — Open source language for AI-assisted development." />
     <link rel="icon" href="{{ '/favicon.png' | relative_url }}" type="image/png" />
     <title>{{ page.title | default: site.title }} — Jaiph</title>
-    <link rel="stylesheet" href="{{ '/assets/css/style.css' | relative_url }}" />
+    <link rel="stylesheet" href="{{ '/assets/css/style.css' | relative_url }}?v={{ site.time | date: '%s' }}" />
     <script>
         (function () {
             var saved = localStorage.getItem('jaiph-theme');
@@ -88,7 +88,7 @@
         © 2026 Jaiph — Open Source · Powerful · Friendly!
     </div>
 
-    <script src="{{ '/assets/js/main.js' | relative_url }}"></script>
+    <script src="{{ '/assets/js/main.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
     {% if page.mermaid %}<script type="module" src="{{ '/assets/js/graph-render.js' | relative_url }}"></script>{% endif %}
     <!-- Cloudflare Web Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "562e85f871544db4a71520a1b6ac317a"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
