@@ -89,7 +89,7 @@
     </div>
 
     <script src="{{ '/assets/js/main.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
-    {% if page.mermaid %}<script type="module" src="{{ '/assets/js/graph-render.js' | relative_url }}"></script>{% endif %}
+    {% if page.mermaid %}<script type="module" src="{{ '/assets/js/graph-render.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>{% endif %}
     <!-- Cloudflare Web Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "562e85f871544db4a71520a1b6ac317a"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 

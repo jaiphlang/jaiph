@@ -56,7 +56,13 @@ let generation = 0;
 async function renderAll() {
   const mine = ++generation;
   const dark = isDark();
-  mermaid.initialize({ startOnLoad: false, theme: dark ? "dark" : "default", securityLevel: "strict" });
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: dark ? "dark" : "default",
+    // Mermaid's dark theme puts edge labels on a mid-grey box; use the chart's own dark grey.
+    themeVariables: dark ? { edgeLabelBackground: "#262b29" } : {},
+    securityLevel: "strict",
+  });
   for (let i = 0; i < blocks.length; i += 1) {
     const block = blocks[i];
     const target = block.closest("[data-graph-sample]")?.querySelector(".graph-render");
