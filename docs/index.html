@@ -14,7 +14,7 @@ layout: null
     <link rel="icon" href="favicon.png" type="image/png" />
     <title>Jaiph — language for AI-assisted development</title>
 
-    <link rel="stylesheet" href="assets/css/style.css" />
+    <link rel="stylesheet" href="assets/css/style.css?v={{ site.time | date: '%s' }}" />
     <script>
         (function () {
             var saved = localStorage.getItem('jaiph-theme');
@@ -33,7 +33,8 @@ layout: null
                 <span class="top-nav-brand">J<span class="jaiph-accent">ai</span>ph</span>
             </a>
             <a href="/" class="top-nav-logo top-nav-logo-landing" aria-label="Jaiph">
-                <img src="logo-light.png" alt="" />
+                <img class="logo-for-light" src="logo-orange.png?v={{ site.time | date: '%s' }}" alt="" />
+                <img class="logo-for-dark" src="logo-light.png?v={{ site.time | date: '%s' }}" alt="" />
             </a>
             <div class="top-nav-links">
                 <a href="https://github.com/jaiphlang/jaiph" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -926,7 +927,7 @@ Jaiph: Running stdin.jh
         </p>
     </div>
 
-    <script src="assets/js/main.js"></script>
+    <script src="assets/js/main.js?v={{ site.time | date: '%s' }}"></script>
     <script type="module" src="assets/js/graph-render.js"></script>
     <!-- Cloudflare Web Analytics -->
     <script defer src='https://static.cloudflareinsights.com/beacon.min.js'

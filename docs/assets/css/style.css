@@ -196,7 +196,8 @@ body.landing {
 .top-nav-logo-landing {
     --logo-drift: 0px;
     position: absolute;
-    left: 50%;
+    /* A little right of centre. */
+    left: calc(50% + 0.5rem);
     top: 0.15rem;
     margin-left: 0;
     transform: translateX(calc(-50% - var(--logo-scroll) * var(--logo-drift))) scale(calc(1 - var(--logo-scroll) * 0.62));
@@ -226,8 +227,15 @@ body.landing header {
     }
 }
 
-/* The light logo has white fur; dim it so it does not glare on the dark nav. */
-[data-theme="dark"] .top-nav-logo-landing img {
+/* Orange mascot in light mode, white mascot in dark mode. */
+.top-nav-logo-landing .logo-for-dark,
+[data-theme="dark"] .top-nav-logo-landing .logo-for-light {
+    display: none;
+}
+
+[data-theme="dark"] .top-nav-logo-landing .logo-for-dark {
+    display: block;
+    /* The white fur would glare on the dark nav; dim it. */
     filter: brightness(0.72) contrast(1.1);
 }
 
