@@ -1757,13 +1757,16 @@ pre code .code-line::before {
         margin: 0.25rem 0;
     }
 
-    .top-nav-logo-landing img {
-        width: 9rem;
-        height: auto;
+    /* Phones: a larger mascot, exactly centred and a little lower so its
+       hands clear the nav links. */
+    .top-nav-logo-landing {
+        left: 50%;
+        top: 0.5rem;
     }
 
-    body.landing header {
-        padding-top: 3.2rem;
+    .top-nav-logo-landing img {
+        width: 12.5rem;
+        height: auto;
     }
 
     .top-nav-brand {
@@ -1808,11 +1811,11 @@ pre code .code-line::before {
     }
 
     body.landing header {
-        padding-top: 3.2rem;
+        padding-top: 2.6rem;
     }
 
     header h1 {
-        font-size: 3.2rem;
+        font-size: 4.4rem;
     }
 
     header h1 img {
@@ -1820,13 +1823,13 @@ pre code .code-line::before {
     }
 
     .value-prop {
-        font-size: 1.15rem;
+        font-size: 1rem;
         padding: 0 0.75rem;
         overflow-wrap: break-word;
     }
 
     .tagline {
-        font-size: 0.9rem;
+        font-size: 0.8rem;
         padding: 0 0.75rem;
     }
 
