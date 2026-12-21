@@ -266,7 +266,7 @@ Total worst-case wall-clock: ~2h41m.
 
 Only transport failures are retried (non-zero exit from cursor/claude, codex HTTP error, spawn failure). A usage or rate limit on the backend's account is a transport failure like any other, so it follows the same schedule, and its `PROMPT_END` `status` is the numeric exit status. Jaiph does not detect usage limits, and it does not record reset times, token counts, or cost. A workflow that needs to check plan usage before it starts work reads it with the stdlib `usage.jh`, which `jaiph install jaiphlang` installs (see [Use & publish a library](libraries.md)). Deterministic post-processing failures — invalid JSON, schema validation — fail on the first attempt and return `{ ok: false }`.
 
-Each attempt emits its own `PROMPT_START` / `PROMPT_END` and `STEP_START` / `STEP_END`. Each failure logs a `LOGERR` line; the final termination logs another. The captured value reflects the successful attempt.
+Each attempt emits its own `PROMPT_START` / `PROMPT_END` and `STEP_START` / `STEP_END`. Each failure logs a `LOGERR` line that names the backend's reason: its stderr, or the backend's final text when stderr is empty, as in `prompt attempt 1/6 failed (claude): Invalid API key · Fix external API key; retrying in …`. The final termination logs another. The captured value reflects the successful attempt.
 
 | Variable | Effect |
 |---|---|

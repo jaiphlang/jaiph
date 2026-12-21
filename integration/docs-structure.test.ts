@@ -9,6 +9,7 @@ const DOCS_DIR = join(REPO_ROOT, "docs");
 const NAV_LAYOUT = join(DOCS_DIR, "_layouts", "docs.html");
 
 const VALID_DIATAXIS = new Set([
+  "use-case",
   "tutorial",
   "how-to",
   "reference",
@@ -32,14 +33,15 @@ const SUMMARY_WINDOW = 20;
 // Body-line caps by Diátaxis type: keep pages loadable in one shot. Now that
 // the ADR 0003 copy-cutting is done (no non-owner page restates an owned
 // inventory), each page type gets a cap sized to its shape. A how-to is
-// numbered steps plus links (150); a reference is a single-owner inventory
-// (350); a tutorial/explanation/contributor page carries more connective prose
+// numbered steps plus links (150); a use-case page is one program, its chart,
+// and links (250); a reference is a single-owner inventory (350); a tutorial/explanation/contributor page carries more connective prose
 // (500). The caps sit below the surviving pages' sizes on purpose, so a page
 // that regrows an inventory fails this test. Splitting a page is preferred over
 // merging unrelated topics to dodge the cap. A page that legitimately must
 // exceed its cap goes on DOC_SIZE_ALLOWLIST with a one-line justification
 // instead of relaxing the number.
 const BODY_LINE_CAPS: Record<string, number> = {
+  "use-case": 250,
   "how-to": 150,
   reference: 350,
   tutorial: 500,

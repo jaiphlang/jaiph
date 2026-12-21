@@ -491,6 +491,59 @@ header h1 img {
     background: #30363d;
 }
 
+/* Hero use-case pills, styled like the jaiph-factory phase chips:
+   a mid uchu.style tone (https://uchu.style), a darker border of the same hue,
+   near-white text, and a soft shadow. */
+.hero-usecases {
+    margin-top: 1.5rem;
+    display: flex;
+    justify-content: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.usecase {
+    --uc-shadow: 0 1px 2px oklch(0.2511 0.006 258.36 / 0.3), 0 2px 6px oklch(0.2511 0.006 258.36 / 0.15);
+    display: inline-flex;
+    align-items: center;
+    padding: 0.45rem 1.1rem;
+    gap: 0.45rem;
+    border-radius: 6px;
+    border: 1px solid var(--uc-line);
+    background: var(--uc-bg);
+    color: oklch(0.9557 0.003 286.35); /* uchu-gray-1 */
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    text-decoration: none;
+    text-shadow: 0 1px 1px oklch(0.2511 0.006 258.36 / 0.45);
+    box-shadow: var(--uc-shadow);
+    transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.usecase-icon {
+    font-size: 1.3em;
+    line-height: 1;
+    opacity: 0.9;
+}
+
+.usecase:hover,
+.usecase:focus-visible {
+    color: white;
+    filter: brightness(1.1);
+    transform: translateY(-1px);
+    box-shadow: var(--uc-shadow), 0 4px 12px oklch(0.2511 0.006 258.36 / 0.2);
+}
+
+[data-theme="dark"] .usecase {
+    --uc-shadow: 0 1px 2px oklch(0.2511 0.006 258.36 / 0.7), 0 2px 6px oklch(0.2511 0.006 258.36 / 0.45);
+}
+
+.usecase-green  { --uc-bg: oklch(0.6424 0.175 144.92); --uc-line: oklch(0.5883 0.158 145.05); } /* green-7 / 8 */
+.usecase-blue   { --uc-bg: oklch(0.6239 0.181 258.33); --uc-line: oklch(0.4348 0.17 260.2); }   /* blue-4 / 8 */
+.usecase-purple { --uc-bg: oklch(0.5847 0.181 302.06); --uc-line: oklch(0.3946 0.164 298.29); } /* purple-4 / 8 */
+.usecase-orange { --uc-bg: oklch(0.6933 0.157 52.18);  --uc-line: oklch(0.5828 0.128 52.2); }   /* orange-6 / 8 */
+
 .button-outline {
     background: var(--btn-outline-bg);
     color: var(--navy);
@@ -1249,6 +1302,31 @@ pre code .code-line::before {
     line-height: 1.55;
 }
 
+.sample-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.25rem;
+    margin-top: 1rem;
+    font-weight: 600;
+}
+
+.sample-links a {
+    color: oklch(0.5487 0.222 260.33); /* uchu-blue-5 */
+    text-decoration: none;
+}
+
+.sample-links a::after {
+    content: " \2192";
+}
+
+.sample-links a:hover {
+    text-decoration: underline;
+}
+
+[data-theme="dark"] .sample-links a {
+    color: oklch(0.7094 0.136 258.06); /* uchu-blue-3 */
+}
+
 .card > .sample-split:first-child {
     margin-top: 0;
 }
@@ -1258,11 +1336,6 @@ pre code .code-line::before {
 .sample-view .code-tab-panel > p {
     margin: 0.85rem 0 1.25rem;
     line-height: 1.55;
-}
-
-.sample-split .graph-caption {
-    font-size: 0.85rem;
-    margin: 0.5rem 0 0;
 }
 
 /* ── Landing page: what an evaluator gets ── */
@@ -1804,6 +1877,11 @@ pre code .code-line::before {
         font-size: 1.1rem;
         height: 2.4rem;
         line-height: 2.4rem;
+    }
+
+    .usecase {
+        font-size: 0.95rem;
+        padding: 0.45rem 1rem;
     }
 
     header {
