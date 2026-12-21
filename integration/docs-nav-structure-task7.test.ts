@@ -5,8 +5,8 @@ import { join } from "node:path";
 
 // Task 7 acceptance: the docs nav is the Diátaxis spine — every published
 // docs/*.md with a `diataxis:` front-matter value must appear under the
-// matching section exactly once, the five section headings must appear in
-// the documented order, and miscategorisation / duplication / omission is a
+// matching section exactly once, the six section headings (Use cases, then
+// the five Diátaxis quadrants) must appear in the documented order, and miscategorisation / duplication / omission is a
 // hard failure. The redirect-coverage and clean-jekyll checks live in
 // docs-structure.test.ts and docs-legacy-quarantine.test.ts respectively; this
 // file owns the section-structure contract alone.
@@ -16,6 +16,7 @@ const DOCS_DIR = join(REPO_ROOT, "docs");
 const NAV_LAYOUT = join(DOCS_DIR, "_layouts", "docs.html");
 
 const SECTIONS: Array<{ heading: string; diataxis: string }> = [
+  { heading: "Use cases", diataxis: "use-case" },
   { heading: "Tutorials", diataxis: "tutorial" },
   { heading: "How-to guides", diataxis: "how-to" },
   { heading: "Reference", diataxis: "reference" },
@@ -86,11 +87,11 @@ function parseNav(): NavParse {
   return { headings, bySection };
 }
 
-test("task-7: nav contains the five Diátaxis section headings in the documented order", () => {
+test("task-7: nav contains the six section headings in the documented order", () => {
   const { headings } = parseNav();
   const expected = SECTIONS.map((s) => s.heading);
   // Slice to handle the case where the nav adds further <li class="docs-nav-group">
-  // headings in the future; the contract is "these five, in this order, before
+  // headings in the future; the contract is "these six, in this order, before
   // anything else". A simple equality is fine today and tightens the contract.
   assert.deepEqual(
     headings,

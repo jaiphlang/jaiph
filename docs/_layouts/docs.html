@@ -42,6 +42,10 @@
         <div id="docs-nav-panel" class="docs-nav-panel" role="region" aria-labelledby="docs-nav-toggle" hidden>
             <ul class="docs-nav-list">
                 <li><a href="{{ '/' | relative_url }}">jaiph.org</a></li>
+                <li class="docs-nav-group">Use cases</li>
+                <li><a href="{{ '/use-cases/coding-loops' | relative_url }}"{% if page.permalink == '/use-cases/coding-loops' %} class="docs-nav-active" aria-current="page"{% endif %}>Coding loops</a></li>
+                <li><a href="{{ '/use-cases/agentic-pipelines' | relative_url }}"{% if page.permalink == '/use-cases/agentic-pipelines' %} class="docs-nav-active" aria-current="page"{% endif %}>Agentic pipelines</a></li>
+                <li><a href="{{ '/use-cases/ai-backends' | relative_url }}"{% if page.permalink == '/use-cases/ai-backends' %} class="docs-nav-active" aria-current="page"{% endif %}>AI backends</a></li>
                 <li class="docs-nav-group">Tutorials</li>
                 <li><a href="{{ '/tutorials/first-run' | relative_url }}"{% if page.permalink == '/tutorials/first-run' %} class="docs-nav-active" aria-current="page"{% endif %}>Your first run</a></li>
                 <li><a href="{{ '/tutorials/first-agent-run' | relative_url }}"{% if page.permalink == '/tutorials/first-agent-run' %} class="docs-nav-active" aria-current="page"{% endif %}>Your first agent run</a></li>
