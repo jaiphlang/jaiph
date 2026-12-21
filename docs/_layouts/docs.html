@@ -6,10 +6,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#6b7280" />
     <meta name="theme-color" content="#1f2a37" media="(prefers-color-scheme: dark)" />
-    <meta name="description"
-        content="Jaiph — Open source language for AI-assisted development." />
+    {%- comment -%} The description is the page's own field, else its summary lead (the first paragraph after the H1, which every docs page has), else the site description. {%- endcomment -%}
+    {%- assign lead = content | split: '</h1>' | last | split: '</p>' | first | strip_html | strip_newlines | truncate: 160 -%}
+    {%- assign description = page.description | default: lead | default: site.description -%}
+    {%- assign page_title = page.title | default: site.title | append: ' — Jaiph' -%}
+    <title>{{ page_title }}</title>
+    <meta name="description" content="{{ description | escape }}" />
+    <link rel="canonical" href="{{ page.url | absolute_url }}" />
     <link rel="icon" href="{{ '/favicon.png' | relative_url }}" type="image/png" />
-    <title>{{ page.title | default: site.title }} — Jaiph</title>
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Jaiph" />
+    <meta property="og:url" content="{{ page.url | absolute_url }}" />
+    <meta property="og:title" content="{{ page_title | escape }}" />
+    <meta property="og:description" content="{{ description | escape }}" />
+    <meta property="og:image" content="{{ '/social-card.jpg' | absolute_url }}" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="{{ '/assets/css/style.css' | relative_url }}?v={{ site.time | date: '%s' }}" />
     <script>
         (function () {

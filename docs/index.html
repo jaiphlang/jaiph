@@ -9,10 +9,49 @@ layout: null
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#6b7280" />
     <meta name="theme-color" content="#1f2a37" media="(prefers-color-scheme: dark)" />
-    <meta name="description"
-        content="Jaiph — Open source language for AI-assisted development." />
+    <title>Jaiph: a language for repeatable AI agent programs</title>
+    <meta name="description" content="Jaiph is an open-source language for repeatable AI agent programs. Build coding loops, agentic pipelines, and AI backends you can review, test, and deploy." />
+    <link rel="canonical" href="https://jaiph.org/" />
     <link rel="icon" href="favicon.png" type="image/png" />
-    <title>Jaiph — language for AI-assisted development</title>
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Jaiph" />
+    <meta property="og:url" content="https://jaiph.org/" />
+    <meta property="og:title" content="Jaiph: a language for repeatable AI agent programs" />
+    <meta property="og:description" content="Jaiph is an open-source language for repeatable AI agent programs. Build coding loops, agentic pipelines, and AI backends you can review, test, and deploy." />
+    <meta property="og:image" content="https://jaiph.org/social-card.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Jaiph mascot above the words: Prompts and any language, composed into repeatable programs." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Jaiph: a language for repeatable AI agent programs" />
+    <meta name="twitter:description" content="Jaiph is an open-source language for repeatable AI agent programs. Build coding loops, agentic pipelines, and AI backends you can review, test, and deploy." />
+    <meta name="twitter:image" content="https://jaiph.org/social-card.jpg" />
+
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "WebSite",
+                "name": "Jaiph",
+                "url": "https://jaiph.org/",
+                "description": "Jaiph is an open-source language for repeatable AI agent programs. Build coding loops, agentic pipelines, and AI backends you can review, test, and deploy."
+            },
+            {
+                "@type": "SoftwareSourceCode",
+                "name": "Jaiph",
+                "url": "https://jaiph.org/",
+                "description": "Jaiph is an open-source language for repeatable AI agent programs. Build coding loops, agentic pipelines, and AI backends you can review, test, and deploy.",
+                "codeRepository": "https://github.com/jaiphlang/jaiph",
+                "programmingLanguage": "Jaiph",
+                "runtimePlatform": "Node.js",
+                "license": "https://www.apache.org/licenses/LICENSE-2.0",
+                "image": "https://jaiph.org/social-card.jpg"
+            }
+        ]
+    }
+    </script>
 
     <link rel="stylesheet" href="assets/css/style.css?v={{ site.time | date: '%s' }}" />
     <script>
@@ -33,8 +72,12 @@ layout: null
                 <span class="top-nav-brand">J<span class="jaiph-accent">ai</span>ph</span>
             </a>
             <a href="/" class="top-nav-logo top-nav-logo-landing" aria-label="Jaiph">
-                <img class="logo-for-light" src="logo-orange.png?v={{ site.time | date: '%s' }}" alt="" />
-                <img class="logo-for-dark" src="logo-light.png?v={{ site.time | date: '%s' }}" alt="" />
+                <img class="logo-for-light" src="logo-orange.webp?v={{ site.time | date: '%s' }}"
+                    srcset="logo-orange.webp?v={{ site.time | date: '%s' }} 1x, logo-orange@2x.webp?v={{ site.time | date: '%s' }} 2x"
+                    alt="" width="453" height="184" fetchpriority="high" />
+                <img class="logo-for-dark" src="logo-light.webp?v={{ site.time | date: '%s' }}"
+                    srcset="logo-light.webp?v={{ site.time | date: '%s' }} 1x, logo-light@2x.webp?v={{ site.time | date: '%s' }} 2x"
+                    alt="" width="453" height="184" loading="lazy" />
             </a>
             <div class="top-nav-links">
                 <a href="https://raw.githubusercontent.com/jaiphlang/jaiph/refs/heads/main/docs/jaiph-skill.md" target="_blank" class="no-mobile" rel="noopener noreferrer">Skill</a>

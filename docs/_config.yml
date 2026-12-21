@@ -1,6 +1,7 @@
-title: Jaiph — language for AI-assisted development
+title: Jaiph
+url: https://jaiph.org
 description: >-
-  Jaiph — Open source language for AI-assisted development.
+  Jaiph is an open-source language for repeatable AI agent programs. Build coding loops, agentic pipelines, and AI backends you can review, test, and deploy.
 
 markdown: kramdown
 kramdown:

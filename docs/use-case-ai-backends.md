@@ -1,6 +1,8 @@
 ---
 title: AI backends
 permalink: /use-cases/ai-backends
+description: >-
+  Turn a typed Jaiph def into an HTTP API with jaiph serve: schema-checked agent answers, OpenAPI and Swagger, auth, a run record per request, and MCP.
 diataxis: use-case
 ---
 
