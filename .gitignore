@@ -29,6 +29,7 @@ pnpm-debug.log*
 jaiph.key
 
 # OS/editor files
+.cursor/
 .DS_Store
 # Only the repo-root editor folder — do not blanket-ignore plugins/vscode/.vscode/
 /.vscode/
