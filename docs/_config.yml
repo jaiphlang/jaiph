@@ -27,6 +27,9 @@ defaults:
 
 exclude:
   - vendor
+  # Full-size mascot sources; the landing page serves the WebP versions.
+  - logo-orange.png
+  - logo-light.png
   # Keep install-from-local.sh out of the site (developer-only).
   - install-from-local.sh
   - CNAME
