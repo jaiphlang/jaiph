@@ -157,6 +157,7 @@ Channels are a deliberately small feature. A channel passes a message from one d
 
 ## Related
 
+- [Agentic pipelines](use-case-agentic-pipelines.md) shows a channel at the end of a plan, build, and review pipeline.
 - [Architecture](architecture.md#channels-and-hooks-in-context) explains where the in-memory queue and the dispatch loop live in the runtime.
 - [Spec: Async Handles](spec-async-handles.md) describes the implicit join that runs before a def's queue drains.
 - [Language](language.md#send-channel-message) and [Grammar](grammar.md) cover the `channel` and `send` syntax.

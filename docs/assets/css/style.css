@@ -409,7 +409,7 @@ header h1 img {
 
 .value-prop {
     font-size: 1.6rem;
-    font-weight: 700;
+    font-weight: 400;
     color: var(--navy);
     margin: 0.75rem 0 0.25rem;
 }

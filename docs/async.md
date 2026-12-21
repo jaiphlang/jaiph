@@ -87,6 +87,7 @@ An untyped (string) handle is a string, not an array, so iterating it is `E_VALI
 
 ## Related
 
+- [Agentic pipelines](use-case-agentic-pipelines.md) runs two reviewers at the same time with `async`.
 - [Async Handles](spec-async-handles.md) — eager start, lazy resolve, implicit join, and why there is no `await`.
 - [Language, `async`](language.md#run-async-concurrent-execution-with-handles) — surface syntax.
 - [Inbox](inbox.md) — channel drain runs after the entry def's implicit join.

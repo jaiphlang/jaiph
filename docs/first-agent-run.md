@@ -186,6 +186,7 @@ The record includes the resolved `backend`, the `model` (or `null` when the back
 
 You now have a working agent run. Here are some directions to go next:
 
+- [Coding loops](use-case-coding-loops.md), [Agentic pipelines](use-case-agentic-pipelines.md), and [AI backends](use-case-ai-backends.md) show three complete programs built from the same pieces.
 - [Pass a host key to a script](script-env.md) is the recipe for `env { }` and `--env`.
 - [Language reference](language.md) covers every step type, including `async`, `match`, `for`, `send`, and `if`.
 - [Run work concurrently](async.md) is the recipe for `async`. [Async handles](spec-async-handles.md) is the value model.

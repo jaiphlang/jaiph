@@ -1,6 +1,8 @@
 ---
 title: Coding loops
 permalink: /use-cases/coding-loops
+description: >-
+  Write a check-and-fix loop as a short Jaiph program: run a check, give failures to an agent, retry until it passes. Reviewable, testable, and safe in CI.
 diataxis: use-case
 mermaid: true
 ---

@@ -1,6 +1,8 @@
 ---
 title: Agentic pipelines
 permalink: /use-cases/agentic-pipelines
+description: >-
+  Build agentic pipelines in Jaiph: plan, build, and review stages that hand off typed records, run agents in parallel, and test every path with mocks.
 diataxis: use-case
 mermaid: true
 ---
